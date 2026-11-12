@@ -111,7 +111,7 @@ struct MessageSeparator: View {
             Spacer()
             Divider()
                 .frame(height: 1)
-                .background(Color.secondary.opacity(0.25))
+                .background(Color.primary.opacity(0.18))
                 .padding(.horizontal, 8)
             Spacer()
         }
@@ -348,19 +348,23 @@ struct MessageRow: View {
         .frame(minWidth: 0, maxWidth: .infinity, alignment: isFromUser ? .trailing : .leading)
         .padding(.leading, isFromUser ? 40 : 8)
         .padding(.trailing, isFromUser ? 8 : 40)
-        // Visual separation: thicker background band + content-aligned border.
-        // The border creates a subtle vertical line on the "gutter side" of each
-        // message — left border for assistant, right border for user — giving a
-        // clear left/right turn structure at a glance.
+        // Visual separation: background band + content-aligned border.
+        // The border creates a vertical line on the "gutter side" of each
+        // message — left border for assistant, right border for user — giving
+        // a clear left/right turn structure at a glance while scrolling.
+        // User messages use a more saturated accent background to distinguish
+        // them from assistant messages at a glance.
         .background(
             ZStack(alignment: isFromUser ? .trailing : .leading) {
-                // Background band.
-                (isFromUser ? Color.accentColor.opacity(0.12) : Color.secondary.opacity(0.12))
+                // Background band — user gets a warmer, more saturated tint;
+                // assistant gets a cooler, subtler tint.
+                (isFromUser ? Color.accentColor.opacity(0.18) : Color.secondary.opacity(0.10))
 
-                // Content-aligned border — thin vertical line on the gutter side.
+                // Content-aligned border — thicker and more opaque for
+                // clearer visual separation between message types.
                 Rectangle()
-                    .frame(width: 2)
-                    .foregroundColor(isFromUser ? Color.accentColor.opacity(0.30) : Color.secondary.opacity(0.30))
+                    .frame(width: 3)
+                    .foregroundColor(isFromUser ? Color.accentColor.opacity(0.50) : Color.secondary.opacity(0.35))
                     .allowsHitTesting(false)
             }
         )

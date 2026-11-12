@@ -311,14 +311,15 @@ class MarkdownViewRenderer {
             /// cycle (cell width depends on ScrollView width, which depends on
             /// cell width). Constraining to a reasonable max width breaks the cycle.
             Grid(alignment: .leading, horizontalSpacing: 1, verticalSpacing: 1) {
-                // Header row
+                // Header row — cells stretch to fill available width so the
+                // header background band connects to the table frame edge.
                 GridRow {
                     ForEach(Array(headers.enumerated()), id: \.offset) { index, header in
                         self.renderTableCellContent(header, isBold: true)
                             .foregroundColor(.primary)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 10)
-                            .frame(minWidth: 60, alignment: self.alignmentForTable(index: index, alignments: alignments))
+                            .frame(minWidth: 60, maxWidth: .infinity, alignment: self.alignmentForTable(index: index, alignments: alignments))
                             .background(Color.secondary.opacity(0.15))
                             .overlay(
                                 Rectangle()
@@ -327,7 +328,7 @@ class MarkdownViewRenderer {
                     }
                 }
 
-                // Data rows
+                // Data rows — cells also stretch to match header column widths
                 ForEach(Array(rows.enumerated()), id: \.offset) { rowIndex, row in
                     GridRow {
                         ForEach(Array(row.enumerated()), id: \.offset) { cellIndex, cell in
@@ -335,7 +336,7 @@ class MarkdownViewRenderer {
                                 .foregroundColor(.primary)
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 8)
-                                .frame(minWidth: 60, alignment: self.alignmentForTable(index: cellIndex, alignments: alignments))
+                                .frame(minWidth: 60, maxWidth: .infinity, alignment: self.alignmentForTable(index: cellIndex, alignments: alignments))
                                 .background(
                                     rowIndex % 2 == 0
                                     ? Color.clear
@@ -349,6 +350,12 @@ class MarkdownViewRenderer {
                     }
                 }
             }
+            /// Stretch the Grid to fill the ScrollView's width when content is
+            /// narrower than the viewport. The .background and cornerRadius
+            /// then span the full visible width, connecting the header band
+            /// to the table frame. When content is wider, the ScrollView
+            /// scrolls horizontally as before.
+            .frame(maxWidth: .infinity)
             .background(Color.primary.opacity(0.02))
             .cornerRadius(8)
             .overlay(

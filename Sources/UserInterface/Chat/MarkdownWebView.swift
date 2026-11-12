@@ -200,14 +200,17 @@ struct MarkdownWebView: NSViewRepresentable {
         table {
             border-collapse: collapse; margin: 0.5em 0;
             width: 100%;
+            table-layout: fixed;
         }
         th, td {
             border: 1px solid \(borderColor);
             padding: 6px 12px; text-align: left;
+            word-wrap: break-word; overflow-wrap: break-word;
         }
         th {
             background: \(thBgColor);
             font-weight: 600;
+            width: 100%;
         }
         tr:nth-child(even) { background: \(stripedBg); }
         ul, ol { margin: 0.3em 0; padding-left: 1.8em; }
