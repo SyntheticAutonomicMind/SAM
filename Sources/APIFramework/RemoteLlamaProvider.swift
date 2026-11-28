@@ -38,10 +38,6 @@ public class RemoteLlamaProvider: AIProvider {
             throw ProviderError.invalidConfiguration("Remote llama.cpp server requires a base URL (e.g., http://192.168.1.100:8080)")
         }
 
-        guard let apiKey = config.apiKey, !apiKey.isEmpty else {
-            throw ProviderError.authenticationFailed("API key required for remote llama.cpp server")
-        }
-
         let endpoint = buildEndpointURL(baseURL: baseURL, path: "chat/completions")
         guard let url = URL(string: endpoint) else {
             throw ProviderError.invalidConfiguration("Invalid base URL: \(baseURL)")
@@ -50,7 +46,7 @@ public class RemoteLlamaProvider: AIProvider {
         var urlRequest = URLRequest(url: url)
         urlRequest.httpMethod = "POST"
         urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        urlRequest.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        addAuthHeader(to: &urlRequest)
 
         // Build request using shared builder with deterministic serialization and cache_control
         let requestBody = request.buildOpenAICompatibleRequestBody(cacheControl: true)
@@ -100,10 +96,6 @@ public class RemoteLlamaProvider: AIProvider {
             throw ProviderError.invalidConfiguration("Remote llama.cpp server requires a base URL")
         }
 
-        guard let apiKey = config.apiKey, !apiKey.isEmpty else {
-            throw ProviderError.authenticationFailed("API key required for remote llama.cpp server")
-        }
-
         let endpoint = buildEndpointURL(baseURL: baseURL, path: "chat/completions")
         guard let url = URL(string: endpoint) else {
             throw ProviderError.invalidConfiguration("Invalid base URL: \(baseURL)")
@@ -112,7 +104,7 @@ public class RemoteLlamaProvider: AIProvider {
         var urlRequest = URLRequest(url: url)
         urlRequest.httpMethod = "POST"
         urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        urlRequest.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        addAuthHeader(to: &urlRequest)
 
         // Build request with streaming enabled, deterministic serialization, and cache_control
         let requestBody = request.buildOpenAICompatibleRequestBody(streamEnabled: true, cacheControl: true)
@@ -364,16 +356,22 @@ public class RemoteLlamaProvider: AIProvider {
             throw ProviderError.invalidConfiguration("Base URL is required for remote llama.cpp server")
         }
 
-        // API key is required but can be any non-empty string for some servers
-        guard let apiKey = config.apiKey, !apiKey.isEmpty else {
-            throw ProviderError.authenticationFailed("API key is required")
-        }
-
         return true
     }
 
     public func getLoadedStatus() async -> Bool {
         // Remote servers are always "loaded" - they manage their own models
         return true
+    }
+
+    // MARK: - Authentication
+
+    /// Attach a bearer token when one is configured.
+    ///
+    /// Unauthenticated llama-server endpoints are the common case, so the header
+    /// is added only when the user supplied a key.
+    private func addAuthHeader(to request: inout URLRequest) {
+        guard let apiKey = config.apiKey, !apiKey.isEmpty else { return }
+        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
     }
 }

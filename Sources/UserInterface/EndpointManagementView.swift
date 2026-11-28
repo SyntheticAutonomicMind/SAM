@@ -305,7 +305,7 @@ struct EndpointManagementView: View {
             return "No API key required - MLX models loaded from ~/Library/Caches/SAM/models"
 
         case .remoteLlama:
-            return "Enter the API key for your remote llama.cpp server"
+            return "Optional - only needed if your llama.cpp server was started with --api-key"
 
         case .ollamaCloud:
             return "Get your API key from ollama.com/cloud"
@@ -566,7 +566,7 @@ struct ProviderConfigurationSheet: View {
                     /// Configuration.
                     GroupBox("Configuration") {
                         VStack(alignment: .leading, spacing: 12) {
-                            if providerType.requiresApiKey {
+                            if providerType.showsApiKeyField {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text("API Key")
                                         .font(.headline)
@@ -768,19 +768,31 @@ struct ProviderConfigurationSheet: View {
     }
 
     func testConnection() {
+        guard !baseURL.isEmpty else {
+            connectionTestResult = "ERROR: Base URL required"
+            return
+        }
+
         testingConnection = true
         connectionTestResult = nil
 
-        /// Simulate connection test (replace with actual implementation).
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-            testingConnection = false
-
-            if providerType.requiresApiKey && apiKey.isEmpty {
-                connectionTestResult = "ERROR: API key required"
-            } else if baseURL.isEmpty {
-                connectionTestResult = "ERROR: Base URL required"
-            } else {
-                connectionTestResult = "SUCCESS: Connection successful"
+        Task {
+            do {
+                _ = try await fetchModelsFromProvider()
+                await MainActor.run {
+                    testingConnection = false
+                    connectionTestResult = "SUCCESS: Connection successful"
+                }
+            } catch {
+                await MainActor.run {
+                    testingConnection = false
+                    if let urlError = error as? URLError, urlError.code == .timedOut {
+                        connectionTestResult = "ERROR: Connection timed out"
+                    } else {
+                        connectionTestResult = "ERROR: \(error.localizedDescription)"
+                    }
+                    Self.logger.warning("Connection test failed for \(baseURL): \(error)")
+                }
             }
         }
     }
@@ -877,7 +889,7 @@ struct ProviderConfigurationSheet: View {
             return "No API key required for MLX models - models are loaded from ~/Library/Caches/SAM/models"
 
         case .remoteLlama:
-            return "Enter the API key for your remote llama.cpp server"
+            return "Optional - only needed if your llama.cpp server was started with --api-key"
 
         case .ollamaCloud:
             return "Get your API key fromollama.com/cloud - hosted Ollama models with API access"
@@ -949,7 +961,11 @@ struct ProviderConfigurationSheet: View {
         request.httpMethod = "GET"
 
         /// Add authentication if required.
-        if providerType.requiresApiKey && !apiKey.isEmpty {
+        if providerType.supportsOptionalApiKey {
+            if !apiKey.isEmpty {
+                request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+            }
+        } else if providerType.requiresApiKey && !apiKey.isEmpty {
             switch providerType {
             case .openai, .deepseek, .minimax, .cheaperInference, .apiRoute, .uberLLM, .custom:
                 request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
@@ -984,9 +1000,14 @@ struct ProviderConfigurationSheet: View {
 
         let (data, response) = try await URLSession.shared.data(for: request)
 
-        guard let httpResponse = response as? HTTPURLResponse,
-              200...299 ~= httpResponse.statusCode else {
+        guard let httpResponse = response as? HTTPURLResponse else {
             throw URLError(.badServerResponse)
+        }
+        guard 200...299 ~= httpResponse.statusCode else {
+            throw EndpointHTTPError(
+                statusCode: httpResponse.statusCode,
+                body: String(data: data, encoding: .utf8) ?? ""
+            )
         }
 
         /// Parse response - support both OpenAI and llama.cpp formats.
@@ -1048,6 +1069,27 @@ struct ProviderConfigurationSheet: View {
         config.apiKey = apiKey.isEmpty ? nil : apiKey
 
         onSave(config)
+    }
+}
+
+/// HTTP failure that keeps the status code, so callers can tell
+/// "needs a key" apart from "endpoint is wrong".
+private struct EndpointHTTPError: LocalizedError {
+    let statusCode: Int
+    let body: String
+
+    var errorDescription: String? {
+        switch statusCode {
+        case 401, 403:
+            return "Server rejected the request (\(statusCode)) - it needs an API key"
+        case 404:
+            return "No models endpoint at that URL (404) - check the base URL"
+        default:
+            let detail = body.trimmingCharacters(in: .whitespacesAndNewlines)
+            return detail.isEmpty
+                ? "Server returned HTTP \(statusCode)"
+                : "Server returned HTTP \(statusCode): \(detail.prefix(200))"
+        }
     }
 }
 

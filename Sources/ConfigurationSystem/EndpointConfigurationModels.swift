@@ -246,9 +246,27 @@ public enum ProviderType: String, CaseIterable, Codable {
 
     public var requiresApiKey: Bool {
         switch self {
-        case .localLlama, .localMLX: return false
-        case .openai, .githubCopilot, .deepseek, .gemini, .minimax, .openrouter, .ollamaCloud, .zai, .zaiCoding, .cheaperInference, .apiRoute, .uberLLM, .remoteLlama, .custom: return true
+        case .localLlama, .localMLX, .remoteLlama: return false
+        case .openai, .githubCopilot, .deepseek, .gemini, .minimax, .openrouter, .ollamaCloud, .zai, .zaiCoding, .cheaperInference, .apiRoute, .uberLLM, .custom: return true
         }
+    }
+
+    /// Whether an API key is accepted but not mandatory.
+    ///
+    /// `llama-server` only enforces `Authorization` when started with `--api-key`,
+    /// so a self-hosted endpoint is reachable with no credentials at all. Requiring
+    /// a key here previously meant such an endpoint could never be registered.
+    /// Providers in this group still send the key when the user supplies one.
+    public var supportsOptionalApiKey: Bool {
+        switch self {
+        case .remoteLlama: return true
+        default: return false
+        }
+    }
+
+    /// Whether the configuration UI should offer an API key field.
+    public var showsApiKeyField: Bool {
+        return requiresApiKey || supportsOptionalApiKey
     }
 
     public var defaultBaseURL: String? {

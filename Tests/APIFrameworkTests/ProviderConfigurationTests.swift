@@ -27,10 +27,89 @@ final class ProviderConfigurationTests: XCTestCase {
         XCTAssertEqual(ProviderType.openai.defaultBaseURL, "https://api.openai.com/v1")
     }
 
-    func testRemoteLlamaRequiresApiKey() {
-        // remoteLlama requires an API key (unlike localLlama/localMLX which don't)
-        XCTAssertTrue(ProviderType.remoteLlama.requiresApiKey,
-                      "remoteLlama should require API key")
+    func testRemoteLlamaDoesNotRequireApiKey() {
+        // llama-server only enforces Authorization when started with --api-key, so a
+        // self-hosted endpoint is reachable with no credentials. Requiring a key here
+        // meant such an endpoint was never registered and every request to its models
+        // failed with noProviderAvailable.
+        XCTAssertFalse(ProviderType.remoteLlama.requiresApiKey,
+                       "remoteLlama must not require an API key")
+    }
+
+    func testRemoteLlamaSupportsOptionalApiKey() {
+        // Keyless is allowed, but a supplied key must still be accepted and sent.
+        XCTAssertTrue(ProviderType.remoteLlama.supportsOptionalApiKey,
+                      "remoteLlama should accept an optional API key")
+    }
+
+    func testRemoteLlamaStillShowsApiKeyField() {
+        // The config sheet hides the key field when the type does not show one.
+        // remoteLlama must keep offering it for servers started with --api-key.
+        XCTAssertTrue(ProviderType.remoteLlama.showsApiKeyField,
+                      "remoteLlama should still offer an API key field")
+    }
+
+    func testCloudProvidersStillRequireApiKey() {
+        // Guard against loosening the flag for providers that genuinely need credentials.
+        for type in [ProviderType.openai, .deepseek, .gemini, .minimax, .openrouter,
+                     .ollamaCloud, .zai, .zaiCoding, .cheaperInference, .apiRoute,
+                     .uberLLM, .custom] {
+            XCTAssertTrue(type.requiresApiKey, "\(type) should still require an API key")
+            XCTAssertFalse(type.supportsOptionalApiKey,
+                           "\(type) should not be treated as key-optional")
+        }
+    }
+
+    func testOnlyRemoteLlamaIsKeyOptional() {
+        // New provider types default to not-key-optional, so adding one cannot
+        // silently inherit the llama.cpp exemption.
+        let keyOptional = ProviderType.allCases.filter { $0.supportsOptionalApiKey }
+        XCTAssertEqual(keyOptional, [.remoteLlama],
+                       "remoteLlama must remain the only key-optional provider type")
+    }
+
+    func testLocalProvidersNeverRequireApiKey() {
+        XCTAssertFalse(ProviderType.localLlama.requiresApiKey)
+        XCTAssertFalse(ProviderType.localMLX.requiresApiKey)
+        XCTAssertFalse(ProviderType.localLlama.showsApiKeyField)
+        XCTAssertFalse(ProviderType.localMLX.showsApiKeyField)
+    }
+
+    @MainActor
+    func testRemoteLlamaValidateConfigurationSucceedsWithoutKey() async throws {
+        // This is the exact path that used to throw authenticationFailed.
+        let provider = RemoteLlamaProvider(config: ProviderConfiguration(
+            providerId: "remote-llama-test",
+            providerType: .remoteLlama,
+            isEnabled: true,
+            baseURL: "http://127.0.0.1:8080/v1",
+            models: ["test-model"]
+        ))
+
+        let isValid = try await provider.validateConfiguration()
+        XCTAssertTrue(isValid, "keyless remote llama.cpp config should validate")
+    }
+
+    @MainActor
+    func testRemoteLlamaValidateConfigurationStillRequiresBaseURL() async throws {
+        let provider = RemoteLlamaProvider(config: ProviderConfiguration(
+            providerId: "remote-llama-test",
+            providerType: .remoteLlama,
+            isEnabled: true,
+            baseURL: nil,
+            models: ["test-model"]
+        ))
+
+        do {
+            _ = try await provider.validateConfiguration()
+            XCTFail("missing baseURL should still be rejected")
+        } catch let error as ProviderError {
+            if case .invalidConfiguration = error {
+                // expected
+            } else {
+                XCTFail("expected invalidConfiguration, got \(error)")
+            }
+        }
     }
 
     func testRemoteLlamaNormalizedProviderName() {

@@ -3090,7 +3090,26 @@ public struct ChatWidget: View {
                 } else {
                     logger.debug("ERROR_CLASSIFICATION: Not a context error (pattern mismatch)")
                 }
-                
+
+                /// A model with no registered provider fails before the assistant
+                /// message exists, so nothing would ever render it. Surface the
+                /// reason instead of dropping the turn silently.
+                let isNoProviderError = errorDesc.contains("no provider available")
+                if isNoProviderError {
+                    apiErrorMessage = """
+                    No provider is configured for \(selectedModel).
+
+                    The provider was skipped at startup, usually because it needs an API key that was never entered.
+
+                    Try:
+                    • Open Preferences → Remote Providers and check the provider for this model
+                    • Confirm the endpoint responds, then press Save to reload providers
+                    • Pick a different model from the model selector
+                    """
+                    showAPIError = true
+                    logger.error("NO_PROVIDER: Surfacing provider-unavailable error to user. Error: \(errorDesc)")
+                }
+
                 if let msgId = assistantMessageId,
                    messages.firstIndex(where: { $0.id == msgId }) != nil {
                     // Update message to show error
