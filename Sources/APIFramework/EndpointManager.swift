@@ -224,62 +224,14 @@ public class EndpointManager: ObservableObject {
         return (contextWindow, maxCompletionTokens, maxRequestTokens, category, vendor)
     }
     
-    /// Get default context window for known model patterns
+    /// Assumed context window for a model the provider did not describe.
+    ///
+    /// A private table of name fragments whose numbers disagreed with the three
+    /// others in the codebase (notably `remote_llama/` here returned 32_768 while
+    /// TokenCounter returned 8192 for the same model). Replaced with a lookup into
+    /// the shared `ModelDefaults` table so every caller assumes the same thing.
     private func getDefaultContextWindow(for modelId: String) -> Int? {
-        let normalized = modelId.lowercased()
-        
-        // GitHub Copilot models
-        if normalized.contains("gpt-4.1") || normalized.contains("gpt-4-turbo") {
-            return 128_000  // 128k
-        }
-        if normalized.contains("gpt-4o") {
-            return 128_000  // 128k
-        }
-        if normalized.contains("gpt-4") {
-            return 8_192    // 8k for base GPT-4
-        }
-        if normalized.contains("gpt-3.5-turbo") {
-            return 16_385   // 16k
-        }
-        if normalized.contains("o1") || normalized.contains("o3") {
-            return 200_000  // 200k for reasoning models
-        }
-        
-        // Claude models (via Copilot/OpenRouter)
-        if normalized.contains("claude-3.5") || normalized.contains("claude-3-5") {
-            return 200_000  // 200k
-        }
-        if normalized.contains("claude-3") {
-            return 200_000  // 200k for Claude 3 family
-        }
-        
-        // Gemini models
-        if normalized.contains("gemini-2") || normalized.contains("gemini-1.5") {
-            return 2_000_000  // 2M tokens
-        }
-        if normalized.contains("gemini") {
-            return 1_000_000  // 1M default for Gemini
-        }
-        
-        // DeepSeek models
-        if normalized.contains("deepseek") {
-            return 64_000  // 64k
-        }
-        
-        // OpenAI models
-        if normalized.contains("openai/gpt") {
-            return 128_000  // Default to newer models
-        }
-
-        // CRITICAL FIX: Remote llama.cpp models — use conservative default.
-        // The actual context size should be fetched from the server via
-        // getRemoteLlamaContextSize(), but as a last-resort fallback,
-        // assume a reasonable llama.cpp context window.
-        if normalized.hasPrefix("remote_llama/") {
-            return 32_768  // Conservative 32k default for llama.cpp models
-        }
-
-        return nil  // Unknown model
+        ModelDefaults.contextWindow(forModel: modelId)
     }
 
     /// Get metadata for a specific GitHub Copilot model
@@ -417,28 +369,46 @@ public class EndpointManager: ObservableObject {
 
         /// Try GGUF model - check if file name ends in .gguf
         if modelName.lowercased().hasSuffix(".gguf") {
-            logger.debug("LOCAL_MODEL_CONTEXT: GGUF model \(modelName) - using default 32768 (32k) tokens")
-            return 32768
+            let path = modelsDir.appendingPathComponent(modelName).path
+            if let declared = ModelProfiler.readContextLength(at: path) {
+                logger.info("LOCAL_MODEL_CONTEXT: GGUF \(modelName) declares \(declared) tokens")
+                return declared
+            }
+            logger.warning("LOCAL_MODEL_CONTEXT: GGUF \(modelName) declares no context length")
+            return nil
         }
 
         logger.warning("LOCAL_MODEL_CONTEXT: Unable to determine context size for \(modelName)")
         return nil
     }
 
-    /// Check if a directory contains GGUF files and return default context size
+    /// Context length declared by a GGUF file in a directory.
+    ///
+    /// Used to return 32768 for any directory containing a .gguf file, on the
+    /// theory that "most modern models support 32k+". The file itself states the
+    /// number, so read it: a 4k model no longer gets budgeted 8x what it has, and
+    /// a 262k model no longer gets clipped to 32k. Sharded models store the
+    /// window in the first shard (or the only one), so sorting by name and
+    /// reading until one answers is correct and cheap - headers only, no load.
     private func checkForGGUFModel(in directory: URL, modelName: String) -> Int? {
         let fileManager = FileManager.default
         guard let contents = try? fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else {
             return nil
         }
 
-        let ggufFiles = contents.filter { $0.pathExtension.lowercased() == "gguf" }
+        let ggufFiles = contents
+            .filter { $0.pathExtension.lowercased() == "gguf" }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+
+        for file in ggufFiles {
+            if let declared = ModelProfiler.readContextLength(at: file.path) {
+                logger.info("LOCAL_MODEL_CONTEXT: \(file.lastPathComponent) declares \(declared) tokens")
+                return declared
+            }
+        }
+
         if !ggufFiles.isEmpty {
-            /// GGUF model found - use a reasonable default
-            /// Most modern models (Qwen3, Llama 3, Mistral) support 32k+ context
-            /// Using 32k as safe default - user can adjust via optimization presets
-            logger.debug("LOCAL_MODEL_CONTEXT: Found GGUF model in \(directory.lastPathComponent) - using 32768 (32k) tokens default")
-            return 32768
+            logger.warning("LOCAL_MODEL_CONTEXT: \(ggufFiles.count) GGUF file(s) in \(directory.lastPathComponent), none declare a context length")
         }
         return nil
     }

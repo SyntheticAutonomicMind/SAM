@@ -147,4 +147,74 @@ final class ModelProfilerTests: XCTestCase {
         XCTAssertEqual(profile.temperature, 0.8)
         XCTAssertTrue(profile.cacheRamMiB ?? 0 > 512, "cache-ram budget should be set on constrained hosts")
     }
+
+    // MARK: - Context length from the header
+
+    /// The number is in the file. EndpointManager used to return a hardcoded
+    /// 32768 for any directory containing a .gguf, which clipped large models and
+    /// over-budgeted small ones.
+    func testReadContextLengthFromGeneralKey() throws {
+        let url = try makeContextGGUF(generalContext: 131_072, archContext: nil)
+        XCTAssertEqual(ModelProfiler.readContextLength(at: url.path), 131_072)
+    }
+
+    /// Some quantizations omit general.context_length and only carry the
+    /// architecture-scoped one.
+    func testReadContextLengthFallsBackToArchKey() throws {
+        let url = try makeContextGGUF(generalContext: nil, archContext: 4_096)
+        XCTAssertEqual(ModelProfiler.readContextLength(at: url.path), 4_096)
+    }
+
+    /// A file that declares nothing returns nil rather than an assumption.
+    func testReadContextLengthAbsentReturnsNil() throws {
+        let url = try makeContextGGUF(generalContext: nil, archContext: nil)
+        XCTAssertNil(ModelProfiler.readContextLength(at: url.path))
+    }
+
+    func testReadContextLengthRejectsNonGGUF() throws {
+        let tmp = FileManager.default.temporaryDirectory
+            .appendingPathComponent("sam-ctx-tests")
+            .appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: tmp.deletingLastPathComponent(),
+                                                withIntermediateDirectories: true)
+        try Data("not a gguf file at all".utf8).write(to: tmp)
+        XCTAssertNil(ModelProfiler.readContextLength(at: tmp.path))
+    }
+
+    func testReadContextLengthMissingFile() {
+        XCTAssertNil(ModelProfiler.readContextLength(at: "/nonexistent/model.gguf"))
+    }
+
+    /// Build a GGUF header carrying context_length metadata.
+    private func makeContextGGUF(generalContext: Int?, archContext: Int?) throws -> URL {
+        let tmp = FileManager.default.temporaryDirectory
+            .appendingPathComponent("sam-ctx-tests")
+            .appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: tmp.deletingLastPathComponent(),
+                                                withIntermediateDirectories: true)
+        let url = tmp.appendingPathExtension("gguf")
+
+        var data = Data()
+        data.append(contentsOf: [0x47, 0x46, 0x55, 0x46])
+        data.append(contentsOf: withUnsafeBytes(of: UInt32(3).littleEndian) { Array($0) })
+        data.append(contentsOf: withUnsafeBytes(of: UInt64(0).littleEndian) { Array($0) })
+
+        var keys: [(String, UInt32)] = []
+        if let v = generalContext { keys.append(("general.context_length", UInt32(v))) }
+        if let v = archContext { keys.append(("qwen2.context_length", UInt32(v))) }
+
+        data.append(contentsOf: withUnsafeBytes(of: UInt64(keys.count).littleEndian) { Array($0) })
+        data.append(contentsOf: withUnsafeBytes(of: UInt64(0).littleEndian) { Array($0) })
+
+        for (key, value) in keys {
+            data.append(contentsOf: withUnsafeBytes(of: UInt64(key.utf8.count).littleEndian) { Array($0) })
+            data.append(key.data(using: .utf8)!)
+            // UINT32
+            data.append(contentsOf: withUnsafeBytes(of: UInt32(1).littleEndian) { Array($0) })
+            data.append(contentsOf: withUnsafeBytes(of: value.littleEndian) { Array($0) })
+        }
+
+        try data.write(to: url)
+        return url
+    }
 }

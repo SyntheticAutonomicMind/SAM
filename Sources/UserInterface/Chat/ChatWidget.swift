@@ -1725,79 +1725,68 @@ public struct ChatWidget: View {
                 } else {
                     /// Fallback: no context size found - use safe defaults.
                     await MainActor.run {
-                        /// If it's a local model, use safe defaults when context is UNKNOWN
-                        if isMLXModel || isLlamaModel {
-                            /// Safe defaults: 4k context, 2k max tokens (user requested minimums)
-                            let safeContextDefault = 4096
-                            let safeMaxTokensDefault = 2048
+                        /// Nothing reported a context size, so apply the one shared
+                        /// assumption rather than a per-branch invention.
+                        ///
+                        /// Local models used 4096/2048 and remote models used
+                        /// 32768/16384 from this same block, which is what put "4k" in
+                        /// the header for a server hosting 262k. Both now read
+                        /// `ModelDefaults`, and the number is logged as assumed.
+                        ///
+                        /// Tools are no longer disabled here. That decision used to be
+                        /// triggered by the assumed 4k value crossing the 16k
+                        /// threshold, so a missing capability file silently turned off
+                        /// tool calling. Feature availability should not depend on a
+                        /// guess; if the context really is too small, the provider will
+                        /// say so.
+                        let assumedContext = ModelDefaults.globalContextWindow
+                        let assumedMaxTokens = ContextBudget.defaultMaxOutputTokens
+                        let previousMax = maxContextWindowSize
 
-                            if isMLXModel {
-                                let mlxConfig = getGlobalMLXConfiguration(modelPath: resolvedModelPath ?? "")
-
-                                /// Use safe defaults as both max AND current values
-                                maxContextWindowSize = safeContextDefault
-                                maxMaxTokens = safeMaxTokensDefault
-                                contextWindowSize = safeContextDefault
-                                self.maxTokens = safeMaxTokensDefault
-                                self.topP = mlxConfig.topP
-                                self.temperature = mlxConfig.temperature
-
-                                /// Auto-disable tools for models with <16k context (SAM prompts are large)
-                                enableTools = false
-                                logger.info("AUTO_DISABLE_TOOLS: Disabled tools for MLX model with unknown context (using safe \(safeContextDefault) default)")
-
-                                logger.debug("Model context UNKNOWN - Applied safe defaults: context=\(safeContextDefault), maxTokens=\(safeMaxTokensDefault), topP=\(mlxConfig.topP), temp=\(mlxConfig.temperature)")
-                            } else if isLlamaModel {
-                                let llamaConfig = getGlobalLlamaConfiguration(modelPath: resolvedModelPath ?? "")
-
-                                /// Use safe defaults as both max AND current values
-                                maxContextWindowSize = safeContextDefault
-                                maxMaxTokens = safeMaxTokensDefault
-                                contextWindowSize = safeContextDefault
-                                self.maxTokens = safeMaxTokensDefault
-                                self.topP = llamaConfig.topP
-                                self.temperature = llamaConfig.temperature
-
-                                /// Auto-disable tools for models with <16k context (SAM prompts are large)
-                                enableTools = false
-                                logger.info("AUTO_DISABLE_TOOLS: Disabled tools for llama.cpp model with unknown context (using safe \(safeContextDefault) default)")
-
-                                logger.debug("Model context UNKNOWN - Applied safe defaults: context=\(safeContextDefault), maxTokens=\(safeMaxTokensDefault), topP=\(llamaConfig.topP), temp=\(llamaConfig.temperature)")
-                            }
-
-                            /// Sync updated settings to conversation AFTER applying preset.
-                            syncSettingsToConversation()
-                        } else {
-                            /// Remote model fallback.
-                            maxContextWindowSize = 32768
-                            maxMaxTokens = 16384
-                            logger.debug("No context size found for \(selectedModel), using default 32k context, 16k max tokens")
-                            if contextWindowSize > maxContextWindowSize {
-                                contextWindowSize = maxContextWindowSize
-                            }
-                            if let currentMaxTokens = self.maxTokens, currentMaxTokens > maxMaxTokens {
-                                self.maxTokens = maxMaxTokens
-                            }
-
-                            /// Sync updated settings to conversation.
-                            syncSettingsToConversation()
+                        if isMLXModel {
+                            let mlxConfig = getGlobalMLXConfiguration(modelPath: resolvedModelPath ?? "")
+                            self.topP = mlxConfig.topP
+                            self.temperature = mlxConfig.temperature
+                        } else if isLlamaModel {
+                            let llamaConfig = getGlobalLlamaConfiguration(modelPath: resolvedModelPath ?? "")
+                            self.topP = llamaConfig.topP
+                            self.temperature = llamaConfig.temperature
                         }
+
+                        maxContextWindowSize = assumedContext
+                        maxMaxTokens = assumedMaxTokens
+
+                        /// Move the slider only when it was parked at the previous
+                        /// maximum or never touched; a deliberate lower setting survives.
+                        /// Always clamp, since the new maximum may be smaller.
+                        if contextWindowSize == previousMax
+                            || contextWindowSize == ConversationSettings().contextWindowSize {
+                            contextWindowSize = assumedContext
+                        }
+                        contextWindowSize = min(contextWindowSize, assumedContext)
+                        if let currentMaxTokens = self.maxTokens, currentMaxTokens > maxMaxTokens {
+                            self.maxTokens = maxMaxTokens
+                        }
+
+                        logger.warning("CONTEXT ASSUMED: \(selectedModel) reported no context size; using \(assumedContext / 1000)k. Configure the model or check that the provider exposes its capabilities.")
+
+                        syncSettingsToConversation()
                     }
                 }
             } catch {
                 logger.warning("Failed to query model capabilities for \(selectedModel): \(error)")
-                /// Fallback to default on error.
+                /// The query failed outright. Same shared assumption as the
+                /// no-data path, so the two cannot disagree about the same model.
                 await MainActor.run {
-                    maxContextWindowSize = 32768
-                    maxMaxTokens = 16384
-                    if contextWindowSize > maxContextWindowSize {
-                        contextWindowSize = maxContextWindowSize
-                    }
+                    let assumedContext = ModelDefaults.globalContextWindow
+                    maxContextWindowSize = assumedContext
+                    maxMaxTokens = ContextBudget.defaultMaxOutputTokens
+                    contextWindowSize = min(contextWindowSize, assumedContext)
                     if let currentMaxTokens = self.maxTokens, currentMaxTokens > maxMaxTokens {
                         self.maxTokens = maxMaxTokens
                     }
 
-                    /// Sync updated settings to conversation.
+                    logger.warning("CONTEXT ASSUMED: \(assumedContext / 1000)k for \(selectedModel) after capability query failed")
                     syncSettingsToConversation()
                 }
             }
