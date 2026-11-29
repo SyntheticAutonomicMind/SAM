@@ -71,12 +71,62 @@ public protocol AIProvider {
     /// CRITICAL FIX: RemoteLlamaProvider previously had no fetchModelCapabilities,
     /// so its models' context sizes were never learned from the server.
     func fetchModelCapabilities() async throws -> [String: Int]
+
+    /// Where this provider runs inference. See `ProviderDeployment`.
+    var deployment: ProviderDeployment { get }
+}
+
+// MARK: - Provider classification
+
+/// Where inference actually runs, and therefore where capability data comes from.
+///
+/// Classification used be `String(describing: type(of: provider))` combined with
+/// `.contains("LlamaProvider")`. `RemoteLlamaProvider` contains `LlamaProvider`
+/// as a substring, so every remote llama.cpp server was classified as a local
+/// model. ChatWidget then skipped the server query entirely and fell through to
+/// its "context unknown" default of 4096 - which is why a server hosting 262k of
+/// context displayed 4k. EndpointManager fixed its own copy of that check and
+/// documented why; the ChatWidget copy survived the fix.
+///
+/// An enum makes the substring mistake impossible to express.
+public enum ProviderDeployment: String, Sendable, CaseIterable {
+    /// GGUF model loaded in-process via llama.cpp.
+    case localLlama
+    /// MLX model loaded in-process.
+    case localMLX
+    /// OpenAI-compatible inference server on the network.
+    case remoteServer
+    /// Hosted API.
+    case cloudAPI
+
+    /// Inference runs on this machine, so capabilities come from model files
+    /// rather than a network endpoint.
+    public var isLocal: Bool {
+        self == .localLlama || self == .localMLX
+    }
 }
 
 /// Default implementation for providers that don't explicitly support it.
 public extension AIProvider {
     func fetchModelCapabilities() async throws -> [String: Int] {
         return [:]
+    }
+
+    /// Deployment derived from the concrete type by exact match.
+    ///
+    /// One switch, so a provider cannot be misclassified by name similarity.
+    /// Override only when a class is subclassed with a different deployment.
+    var deployment: ProviderDeployment {
+        switch self {
+        case is LlamaProvider:
+            return .localLlama
+        case is MLXProvider:
+            return .localMLX
+        case is RemoteLlamaProvider:
+            return .remoteServer
+        default:
+            return .cloudAPI
+        }
     }
 }
 

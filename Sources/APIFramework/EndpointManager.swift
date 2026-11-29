@@ -43,11 +43,18 @@ public class EndpointManager: ObservableObject {
     /// Model loading state tracking (for local models).
     @Published public var modelLoadingStatus: [String: ModelLoadingState] = [:]
 
-    /// Cache for remote llama.cpp model context sizes (fetched from /v1/models endpoint).
-    /// CRITICAL FIX: Previously context sizes for remote models were never cached on
-    /// EndpointManager — they were always nil, causing the 2048 fallback.
-    private var remoteLlamaCapabilityCache: [String: Int] = [:]
-    private var remoteLlamaCapabilitiesCacheTime: Date?
+    /// A capability table plus when it was learned.
+    private struct CachedCapabilities {
+        let table: [String: Int]
+        let fetchedAt: Date
+    }
+
+    /// Remote llama.cpp context sizes, keyed by provider identifier.
+    ///
+    /// Several llama.cpp servers can be configured at once with different
+    /// context windows. Keying by model name alone let whichever server was
+    /// queried first answer for all of them.
+    private var remoteLlamaCapabilityCache: [String: CachedCapabilities] = [:]
     private let remoteLlamaCacheValidityDuration: TimeInterval = 3600  // 1 hour
 
     /// Simple boolean properties for UI reactivity (SwiftUI observes these better than dictionaries).
@@ -518,39 +525,41 @@ public class EndpointManager: ObservableObject {
     public func getRemoteLlamaContextSize(for modelId: String) async -> Int? {
         let baseModelName = modelId.split(separator: "/").last.map(String.init) ?? modelId
 
-        // Check cache first
-        if let cacheTime = remoteLlamaCapabilitiesCacheTime,
-           Date().timeIntervalSince(cacheTime) < remoteLlamaCacheValidityDuration,
-           let cachedSize = remoteLlamaCapabilityCache[baseModelName] {
-            logger.debug("REMOTE_LLAMA_CONTEXT: Using cached context size for '\(baseModelName)': \(cachedSize) tokens")
-            return cachedSize
-        }
-
-        // Fetch from provider
-        guard let provider = getFirstRemoteLlamaProvider() else {
+        // Resolve the provider that will actually serve this model. A single
+        // process can hold several llama.cpp servers with different context
+        // windows, so the cache is keyed by provider identifier - one shared
+        // table let the first server queried answer for all of them.
+        guard let provider = provider(forModel: modelId, requireUsableEndpoint: true) as? RemoteLlamaProvider
+                ?? getFirstRemoteLlamaProvider() else {
             logger.debug("REMOTE_LLAMA_CONTEXT: No RemoteLlamaProvider found for '\(modelId)'")
             return nil
         }
 
+        let cacheKey = provider.identifier
+
+        if let cached = remoteLlamaCapabilityCache[cacheKey],
+           Date().timeIntervalSince(cached.fetchedAt) < remoteLlamaCacheValidityDuration {
+            if let cachedSize = LlamaServerCapabilities.lookup(baseModelName, in: cached.table) {
+                logger.debug("REMOTE_LLAMA_CONTEXT: Cached \(cachedSize) tokens for '\(baseModelName)' from \(cacheKey)")
+                return cachedSize
+            }
+        }
+
         do {
             let capabilities = try await provider.fetchModelCapabilities()
+            remoteLlamaCapabilityCache[cacheKey] =
+                CachedCapabilities(table: capabilities, fetchedAt: Date())
 
-            // Cache the results
-            remoteLlamaCapabilityCache = capabilities
-            remoteLlamaCapabilitiesCacheTime = Date()
+            logger.info("REMOTE_LLAMA_CONTEXT: Cached \(capabilities.count) keys from \(cacheKey)")
 
-            logger.info("REMOTE_LLAMA_CONTEXT: Cached \(capabilities.count) model context sizes from remote llama.cpp server")
-
-            // Look up our model — try both the full ID and the base name
-            let ctx = capabilities[baseModelName] ?? capabilities[modelId]
-            if let ctx = ctx {
-                logger.debug("REMOTE_LLAMA_CONTEXT: Resolved '\(baseModelName)' to \(ctx) tokens")
-            } else {
-                logger.warning("REMOTE_LLAMA_CONTEXT: Model '\(baseModelName)' not found in server capabilities")
+            if let ctx = LlamaServerCapabilities.lookup(baseModelName, in: capabilities) {
+                logger.info("REMOTE_LLAMA_CONTEXT: '\(baseModelName)' -> \(ctx) tokens (from \(cacheKey))")
+                return ctx
             }
-            return ctx
+            logger.warning("REMOTE_LLAMA_CONTEXT: '\(baseModelName)' not reported by \(cacheKey)")
+            return nil
         } catch {
-            logger.warning("REMOTE_LLAMA_CONTEXT: Failed to fetch capabilities: \(error)")
+            logger.warning("REMOTE_LLAMA_CONTEXT: Failed to fetch capabilities from \(cacheKey): \(error)")
             return nil
         }
     }
@@ -570,17 +579,42 @@ public class EndpointManager: ObservableObject {
         return nil
     }
 
+    /// The provider that owns `modelId`, for classification.
+    ///
+    /// Mirrors the resolution of `getProviderTypeForModel` exactly: local models
+    /// are registered under their own identifier, so an exact dictionary hit comes
+    /// first, then a scan of configured model lists. Unlike
+    /// `provider(forModel:)` this deliberately ignores `isEnabled` - asking what
+    /// kind of model something is should not depend on whether the user currently
+    /// has it switched on.
+    public func ownerProvider(forModel modelId: String) -> AIProvider? {
+        if let provider = providers[modelId] {
+            return provider
+        }
+        let stripped = ModelDefaults.bareModelName(modelId)
+        for (providerId, config) in providerConfigs
+        where config.models.contains(modelId) || config.models.contains(stripped) {
+            if let provider = providers[providerId] {
+                return provider
+            }
+        }
+        return nil
+    }
+
+    /// Where the provider serving `modelId` runs inference.
+    ///
+    /// Prefer this over `getProviderTypeForModel`, which returns a type name as a
+    /// string and invites substring matching.
+    public func deployment(forModel modelId: String) -> ProviderDeployment? {
+        ownerProvider(forModel: modelId)?.deployment
+    }
+
     /// Check if a model is a local model (MLX or GGUF) Returns true for local models, false for API-based models.
     /// CRITICAL FIX: Previously used `.contains("LlamaProvider")` which incorrectly matched
     /// `RemoteLlamaProvider` (a remote provider). Changed to exact type matching to
     /// distinguish local LlamaProvider from RemoteLlamaProvider.
     public func isLocalModel(_ modelId: String) -> Bool {
-        guard let providerType = getProviderTypeForModel(modelId) else {
-            return false
-        }
-
-        /// Check if it's an MLX or Llama provider (exact match to avoid RemoteLlamaProvider false positive).
-        return providerType == "MLXProvider" || providerType == "LlamaProvider"
+        deployment(forModel: modelId)?.isLocal ?? false
     }
 
     /// Load a local model into memory and return its capabilities.
@@ -1495,10 +1529,68 @@ public class EndpointManager: ObservableObject {
         return providers.values.first(where: { $0 is T }) as? T
     }
 
-    /// Get the first RemoteLlamaProvider instance.
-    /// Used by AgentOrchestrator for lazy capability fetching.
+    /// Get the first RemoteLlamaProvider that can actually answer a request.
+    ///
+    /// EndpointManager keeps a built-in `remote-llama` placeholder whose base URL
+    /// is nil until the user configures one. Dictionary order decides which
+    /// instance "first" meant, so this routinely returned the placeholder, whose
+    /// every call throws invalidConfiguration("...requires a base URL"). Capability
+    /// fetching failed with that error while the very next line routed the chat to
+    /// the real provider, which is why the header showed a context size that came
+    /// from nowhere.
+    ///
+    /// Dictionaries are unordered, so candidates are sorted by identifier to keep
+    /// the choice stable across launches.
     public func getFirstRemoteLlamaProvider() -> RemoteLlamaProvider? {
-        return providers.values.first(where: { $0 is RemoteLlamaProvider }) as? RemoteLlamaProvider
+        remoteLlamaProviders().first
+    }
+
+    /// Every configured RemoteLlamaProvider, most likely to serve first.
+    private func remoteLlamaProviders() -> [RemoteLlamaProvider] {
+        providers.values
+            .compactMap { $0 as? RemoteLlamaProvider }
+            .filter { provider in
+                guard let baseURL = provider.config.baseURL, !baseURL.isEmpty else {
+                    return false
+                }
+                return provider.config.isEnabled
+            }
+            .sorted { $0.identifier < $1.identifier }
+    }
+
+    /// The provider that will actually serve `model`, without its side effects.
+    ///
+    /// Mirrors the resolution order of `selectProvider(for:requestId:)` minus local
+    /// model loading. Capability lookups must ask the same provider the chat will
+    /// use: `selectProvider` is private and mutating, and type-based lookups pick
+    /// arbitrary instances out of an unordered dictionary.
+    ///
+    /// Handles the `provider_hint/model` form used across the codebase. Hints are
+    /// normalised because they are generated with underscores (`remote_llama`)
+    /// while provider identifiers use hyphens (`remote-llama-1787420124`), which
+    /// is why hint lookups silently missed and fell through to model matching.
+    ///
+    /// - Parameter requireUsableEndpoint: exclude providers with no base URL.
+    ///   Pass true when about to issue an HTTP request. Leave false for ownership
+    ///   questions: local GGUF/MLX providers load from disk and report no base URL,
+    ///   so requiring one would make them unresolvable.
+    public func provider(forModel model: String, requireUsableEndpoint: Bool = false) -> AIProvider? {
+        let facts = providers.values.map {
+            ProviderRoutingFacts(
+                identifier: $0.identifier,
+                isEnabled: $0.config.isEnabled,
+                models: $0.config.models,
+                hasBaseURL: $0.config.baseURL.map { !$0.isEmpty } ?? false
+            )
+        }
+        guard let chosen = ModelRouting.resolveProvider(
+            forModel: model,
+            providers: facts,
+            requireUsableEndpoint: requireUsableEndpoint
+        ) else {
+            return nil
+        }
+        return providers[chosen]
     }
 
     private func getProviderType(for providerId: String) -> ProviderType? {
@@ -1514,7 +1606,6 @@ public class EndpointManager: ObservableObject {
         /// Clear metadata cache when providers are reloaded
         metadataCache.removeAll()
         remoteLlamaCapabilityCache.removeAll()
-        remoteLlamaCapabilitiesCacheTime = nil
         logger.debug("Cleared GitHub Copilot metadata cache + remoteLlama capability cache (provider reload)")
 
         /// Clear ALL providers including local models - we'll recreate them from current registry

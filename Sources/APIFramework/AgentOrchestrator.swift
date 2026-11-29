@@ -441,8 +441,36 @@ public class AgentOrchestrator: ObservableObject, IterationController {
         currentIteration = value
     }
 
-    /// Track if we've already fetched model capabilities for each provider type.
-    private var hasAttemptedCapabilitiesFetch: [String: Bool] = [:]
+    /// Outcome of capability fetching per provider.
+    private enum CapabilitiesFetchState {
+        /// Learned; never fetch again.
+        case succeeded
+        /// Failed at the given time; retry once the backoff elapses.
+        case failedAt(Date)
+    }
+
+    /// Per-provider capability fetch state.
+    ///
+    /// Used to be `[String: Bool]` set *before* the fetch ran, so a single
+    /// failure - a server still booting, a laptop still asleep - marked the
+    /// provider as permanently unknown and SAM budgeted against a fabricated
+    /// context size for the rest of the process's life.
+    private var capabilitiesFetchState: [String: CapabilitiesFetchState] = [:]
+
+    /// How long to wait before retrying a failed capability fetch.
+    private let capabilitiesFetchRetryBackoff: TimeInterval = 30
+
+    /// Whether a fetch is worth attempting for this key right now.
+    private func mayAttemptCapabilitiesFetch(_ key: String) -> Bool {
+        switch capabilitiesFetchState[key] {
+        case .none:
+            return true
+        case .succeeded:
+            return false
+        case .failedAt(let when):
+            return Date().timeIntervalSince(when) >= capabilitiesFetchRetryBackoff
+        }
+    }
 
     /// Lazy fetch model capabilities from provider API on first use This ensures the provider is fully initialized before we attempt to fetch capabilities Supports: - GitHub Copilot: /models endpoint with max_input_tokens - OpenAI: /v1/models endpoint - Gemini: models.list API with inputTokenLimit - OpenRouter: /v1/models endpoint with context_length.
     func lazyFetchModelCapabilitiesIfNeeded(for model: String) async {
@@ -477,11 +505,17 @@ public class AgentOrchestrator: ObservableObject, IterationController {
             return
         }
 
-        /// Only fetch once per provider.
-        guard hasAttemptedCapabilitiesFetch[providerType] != true else { return }
+        /// Remote llama.cpp is resolved per provider instance rather than by
+        /// provider type: one process can hold several servers with different
+        /// context windows, and a shared "already fetched" flag let the first one
+        /// queried answer for all of them.
+        if providerType == "remoteLlama" {
+            await lazyFetchRemoteLlamaCapabilities(for: model)
+            return
+        }
 
-        // MARK: - as attempted (even if it fails, don't retry on every request)
-        hasAttemptedCapabilitiesFetch[providerType] = true
+        /// Only fetch once per provider.
+        guard mayAttemptCapabilitiesFetch(providerType) else { return }
 
         logger.debug("LAZY_FETCH: First \(providerType) model request (\(model)), fetching capabilities from API")
 
@@ -506,23 +540,6 @@ public class AgentOrchestrator: ObservableObject, IterationController {
                     logger.debug("LAZY_FETCH: Fetched \(capabilities?.count ?? 0) model context sizes from OpenRouter")
                 }
 
-            case "remoteLlama":
-                /// CRITICAL FIX: Fetch context sizes from the remote llama.cpp server.
-                /// Previously this case didn't exist, so remoteLlama models always
-                /// used hardcoded fallbacks (8192 or 2048), ignoring the server's
-                /// actual configured context length (e.g., 65k).
-                if let provider = endpointManager.getProvider(id: "remote-llama") as? RemoteLlamaProvider {
-                    capabilities = try await provider.fetchModelCapabilities()
-                    logger.debug("LAZY_FETCH: Fetched \(capabilities?.count ?? 0) model context sizes from remote llama.cpp")
-                } else {
-                    /// Try any RemoteLlamaProvider if the default ID doesn't match
-                    /// (handles custom provider IDs like "remote-llama-1234567890")
-                    if let provider = endpointManager.getFirstRemoteLlamaProvider() {
-                        capabilities = try await provider.fetchModelCapabilities()
-                        logger.debug("LAZY_FETCH: Fetched \(capabilities?.count ?? 0) model context sizes from remote llama.cpp (custom ID)")
-                    }
-                }
-
             default:
                 logger.debug("LAZY_FETCH: Unknown provider type '\(providerType)', skipping")
                 return
@@ -530,12 +547,48 @@ public class AgentOrchestrator: ObservableObject, IterationController {
 
             if let capabilities = capabilities {
                 await tokenCounter.setContextSizes(capabilities)
+                capabilitiesFetchState[providerType] = .succeeded
                 logger.debug("LAZY_FETCH: Successfully fetched \(capabilities.count) model capabilities from \(providerType) API")
             } else {
                 logger.debug("LAZY_FETCH: \(providerType) provider not available - using hardcoded context sizes")
+                capabilitiesFetchState[providerType] = .failedAt(Date())
             }
         } catch {
+            capabilitiesFetchState[providerType] = .failedAt(Date())
             logger.warning("LAZY_FETCH: Failed to fetch \(providerType) model capabilities: \(error) - using hardcoded fallbacks")
+        }
+    }
+
+    /// Learn context sizes from the llama.cpp server that will serve this model.
+    ///
+    /// Previously this asked for the built-in `remote-llama` provider by id,
+    /// falling back to "whichever RemoteLlamaProvider came first" in an unordered
+    /// dictionary. Both routinely returned the unconfigured placeholder, whose
+    /// every call throws invalidConfiguration("...requires a base URL") - so the
+    /// fetch failed while the very next line routed the chat to the real server.
+    /// The log shows exactly that: the fetch error and a successful provider
+    /// selection for the same model, milliseconds apart.
+    private func lazyFetchRemoteLlamaCapabilities(for model: String) async {
+        // The cast to RemoteLlamaProvider already excludes local providers, so
+        // requiring a reachable endpoint here is safe and correct: this provider
+        // is about to be queried over HTTP.
+        guard let provider = endpointManager.provider(forModel: model, requireUsableEndpoint: true) as? RemoteLlamaProvider
+                ?? endpointManager.getFirstRemoteLlamaProvider() else {
+            logger.debug("LAZY_FETCH: no configured remote llama.cpp provider for \(model)")
+            return
+        }
+
+        let key = "remoteLlama:\(provider.identifier)"
+        guard mayAttemptCapabilitiesFetch(key) else { return }
+
+        do {
+            let capabilities = try await provider.fetchModelCapabilities()
+            await tokenCounter.setContextSizes(capabilities)
+            capabilitiesFetchState[key] = .succeeded
+            logger.info("LAZY_FETCH: learned \(capabilities.count) context sizes from \(provider.identifier)")
+        } catch {
+            capabilitiesFetchState[key] = .failedAt(Date())
+            logger.warning("LAZY_FETCH: \(provider.identifier) capabilities unavailable: \(error)")
         }
     }
 /// **Architecture**: - **Model-Agnostic**: Works with MLX, OpenAI, GitHub Copilot, OpenRouter - **Autonomous**: No user prompting needed between tool executions - **Safe**: Iteration limits prevent infinite loops - **Transparent**: Full tool execution history tracked.

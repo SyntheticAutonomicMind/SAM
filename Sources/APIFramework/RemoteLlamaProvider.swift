@@ -184,55 +184,23 @@ public class RemoteLlamaProvider: AIProvider {
             throw ProviderError.invalidConfiguration("Remote llama.cpp server requires a base URL (e.g., http://192.168.1.100:8080)")
         }
 
-        // CRITICAL FIX: Use buildEndpointURL to handle baseURL with/without /v1 suffix
-        let modelsURL = buildEndpointURL(baseURL: baseURL, path: "models")
-
-        guard let url = URL(string: modelsURL) else {
-            throw ProviderError.invalidConfiguration("Invalid base URL: \(baseURL)")
+        let data: Data
+        do {
+            data = try await fetchJSON(path: "models", baseURL: baseURL)
+        } catch let error as ProviderError {
+            throw error
+        } catch {
+            throw ProviderError.networkError("Failed to fetch models: \(error.localizedDescription)")
         }
 
-        var urlRequest = URLRequest(url: url)
-        urlRequest.httpMethod = "GET"
-        urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
-
-        if let apiKey = config.apiKey, !apiKey.isEmpty {
-            urlRequest.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
-        }
-
-        urlRequest.timeoutInterval = 30
-
-        let (data, response) = try await URLSession.shared.data(for: urlRequest)
-
-        guard let httpResponse = response as? HTTPURLResponse else {
-            throw ProviderError.networkError("Invalid response type")
-        }
-
-        guard 200...299 ~= httpResponse.statusCode else {
-            if let errorData = String(data: data, encoding: .utf8) {
-                logger.error("Remote llama.cpp models fetch error [req:\(requestId)]: \(errorData)")
-            }
-            throw ProviderError.networkError("Remote llama.cpp server returned status \(httpResponse.statusCode) when fetching models")
-        }
-
-        // CRITICAL FIX: llama.cpp's /v1/models returns "context_length" per model,
-        // but ServerOpenAIModel's CodingKeys expect "context_window". We parse the
-        // JSON manually to extract context_length (and context_window for OpenAI compat)
-        // before decoding, then inject the values into the decoded models.
-        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw ProviderError.responseNormalizationFailed("Failed to parse remote llama.cpp /models response")
-        }
-
-        // Extract context sizes from raw JSON before decoding.
+        // llama.cpp reports the context size under several different keys
+        // depending on build. Parse them all through the shared reader so this
+        // path and fetchModelCapabilities() cannot drift apart.
+        let entries = LlamaServerCapabilities.parseModelsResponse(data)
         var contextLengths: [String: Int] = [:]
-        if let modelsArray = json["data"] as? [[String: Any]] {
-            for model in modelsArray {
-                if let id = model["id"] as? String {
-                    let ctxLen = model["context_length"] as? Int ??
-                                 model["context_window"] as? Int
-                    if let ctxLen = ctxLen {
-                        contextLengths[id] = ctxLen
-                    }
-                }
+        for entry in entries {
+            for key in entry.keys {
+                contextLengths[key] = entry.contextWindow
             }
         }
 
@@ -241,7 +209,7 @@ public class RemoteLlamaProvider: AIProvider {
 
         // Re-inject context_length into the decoded models (CodingKey mismatch fix).
         let enrichedModels = modelsResponse.data.map { model -> ServerOpenAIModel in
-            if let ctxLen = contextLengths[model.id] {
+            if let ctxLen = LlamaServerCapabilities.lookup(model.id, in: contextLengths) {
                 return ServerOpenAIModel(
                     id: model.id,
                     object: model.object,
@@ -265,82 +233,77 @@ public class RemoteLlamaProvider: AIProvider {
 
     // MARK: - Model Capabilities Fetching
 
-    /// Fetch model capabilities (context sizes) from the remote llama.cpp server.
-    /// llama.cpp's /v1/models endpoint includes `context_length` per model.
-    /// This method extracts those values for use by TokenCounter and getModelCapabilityData.
-    /// CRITICAL FIX: Previously RemoteLlamaProvider had NO fetchModelCapabilities method,
-    /// so context sizes were never learned from the server — they defaulted to 8192 or
-    /// the hardcoded 2048 fallback, ignoring the server's actual configured context.
+    /// Context sizes reported by the server, keyed for lookup.
+    ///
+    /// Queries both `/v1/models` and `/props` because llama.cpp builds disagree
+    /// about where the number lives: some publish `context_length` on the model
+    /// entry, others only `meta.n_ctx`. `/props` reports `n_ctx` on every build
+    /// observed and describes the model actually loaded, so it wins on conflict.
+    ///
+    /// Never fabricates a value. A server that reports nothing produces an empty
+    /// table, and the caller decides what to assume and labels it as assumed -
+    /// the old code returned 8192 for servers configured with 131072.
     public func fetchModelCapabilities() async throws -> [String: Int] {
         guard let baseURL = config.baseURL else {
             throw ProviderError.invalidConfiguration("Remote llama.cpp server requires a base URL")
         }
 
-        let modelsURL = buildEndpointURL(baseURL: baseURL, path: "models")
+        let modelsEntries = (try? await fetchJSON(path: "models", baseURL: baseURL))
+            .map { LlamaServerCapabilities.parseModelsResponse($0) } ?? []
 
-        guard let url = URL(string: modelsURL) else {
-            throw ProviderError.invalidConfiguration("Invalid base URL: \(baseURL)")
+        let propsEntry = (try? await fetchRootJSON(path: "props", baseURL: baseURL))
+            .flatMap { LlamaServerCapabilities.parsePropsResponse($0) }
+
+        guard !modelsEntries.isEmpty || propsEntry != nil else {
+            throw ProviderError.responseNormalizationFailed(
+                "llama.cpp server at \(baseURL) reported no context sizes"
+            )
         }
 
+        let capabilities = LlamaServerCapabilities.merge(models: modelsEntries, props: propsEntry)
+        logger.info("Remote llama.cpp [\(requestId)] learned \(capabilities.count) context-size keys from \(baseURL)")
+        return capabilities
+    }
+
+    /// GET a path under the OpenAI-compatible `/v1` prefix.
+    private func fetchJSON(path: String, baseURL: String) async throws -> Data {
+        let endpoint = buildEndpointURL(baseURL: baseURL, path: path)
+        guard let url = URL(string: endpoint) else {
+            throw ProviderError.invalidConfiguration("Invalid base URL: \(baseURL)")
+        }
+        return try await performGET(url: url)
+    }
+
+    /// GET a path at the server root. llama.cpp exposes `/props` and `/health`
+    /// outside `/v1`, so the version prefix must not be applied here.
+    private func fetchRootJSON(path: String, baseURL: String) async throws -> Data {
+        var cleanBase = baseURL.hasSuffix("/") ? String(baseURL.dropLast()) : baseURL
+        if cleanBase.hasSuffix("/v1") {
+            cleanBase = String(cleanBase.dropLast(3))
+        }
+        guard let url = URL(string: "\(cleanBase)/\(path)") else {
+            throw ProviderError.invalidConfiguration("Invalid base URL: \(baseURL)")
+        }
+        return try await performGET(url: url)
+    }
+
+    private func performGET(url: URL) async throws -> Data {
         var urlRequest = URLRequest(url: url)
         urlRequest.httpMethod = "GET"
         urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
-
-        if let apiKey = config.apiKey, !apiKey.isEmpty {
-            urlRequest.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
-        }
-
-        urlRequest.timeoutInterval = 30
+        addAuthHeader(to: &urlRequest)
+        // Capability lookups happen on the interactive path. A slow or offline
+        // host must fail fast rather than stall a turn behind the request timeout.
+        urlRequest.timeoutInterval = 10
 
         let (data, response) = try await URLSession.shared.data(for: urlRequest)
-
         guard let httpResponse = response as? HTTPURLResponse else {
             throw ProviderError.networkError("Invalid response type")
         }
-
         guard 200...299 ~= httpResponse.statusCode else {
-            throw ProviderError.networkError("Remote llama.cpp server returned status \(httpResponse.statusCode)")
+            throw ProviderError.networkError("Status \(httpResponse.statusCode) from \(url.path)")
         }
-
-        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw ProviderError.responseNormalizationFailed("Failed to parse remote llama.cpp /models response")
-        }
-
-        var capabilities: [String: Int] = [:]
-
-        // Try OpenAI-compatible format (data array) — llama.cpp returns this from /v1/models
-        if let modelsArray = json["data"] as? [[String: Any]] {
-            for model in modelsArray {
-                guard let id = model["id"] as? String else { continue }
-                // llama.cpp returns "context_length", OpenAI uses "context_window"
-                let contextSize = model["context_length"] as? Int ??
-                                  model["context_window"] as? Int ??
-                                  8192  // Conservative fallback if not provided
-                capabilities[id] = contextSize
-                logger.debug("Remote llama.cpp model '\(id)': \(contextSize) tokens")
-            }
-        }
-        // Try llama.cpp native format (models array)
-        else if let modelsArray = json["models"] as? [[String: Any]] {
-            for model in modelsArray {
-                let id = model["model"] as? String ?? model["name"] as? String ?? ""
-                guard !id.isEmpty else { continue }
-
-                let cleanId = URL(fileURLWithPath: id).lastPathComponent
-
-                // llama.cpp native format may include context_length
-                let contextSize = model["context_length"] as? Int ??
-                                  model["context_window"] as? Int ??
-                                  8192  // Conservative fallback
-                capabilities[cleanId] = contextSize
-                logger.debug("Remote llama.cpp model '\(cleanId)': \(contextSize) tokens")
-            }
-        } else {
-            throw ProviderError.responseNormalizationFailed("Unknown /models response format from \(baseURL)")
-        }
-
-        logger.debug("Successfully fetched \(capabilities.count) model capabilities from remote llama.cpp server")
-        return capabilities
+        return data
     }
 
     public func supportsModel(_ model: String) -> Bool {
