@@ -135,148 +135,41 @@ public actor TokenCounter {
     }
 
     /// Get context size for a model First checks API-provided sizes, then model config, then falls back to hardcoded defaults.
+    /// Assumed context window for a model nobody can describe.
+    ///
+    /// Held a 36-entry table of `modelLower.contains(...)` literals with an 8192
+    /// floor. Two problems: the floor was small enough to silently strangle
+    /// long-context models, and the table disagreed with three other tables in
+    /// the codebase, so the header, the trim budget and the outbound request
+    /// could each run on a different number for the same model.
+    ///
+    /// Now: API value, then config, then the shared `ModelDefaults` family table,
+    /// then one global assumption that is logged as an assumption.
     public func getContextSize(modelName: String) -> Int {
-        /// PRIORITY 1: Check API-provided context size (most accurate).
-        /// Try full model name first (e.g., "github_copilot/gpt-5-mini").
+        /// PRIORITY 1: value reported by the provider.
         if let apiSize = apiContextSizes[modelName] {
-            logger.debug("CONTEXT_SIZE: Using API-provided size for '\(modelName)': \(apiSize) tokens")
-            return apiSize
-        }
-        
-        /// Try without provider prefix (e.g., "gpt-5-mini" when cache has "gpt-5-mini").
-        /// GitHub Copilot API returns model names without prefix, but we query with prefix.
-        let modelWithoutProvider = modelName.components(separatedBy: "/").last ?? modelName
-        if modelWithoutProvider != modelName, let apiSize = apiContextSizes[modelWithoutProvider] {
-            logger.debug("CONTEXT_SIZE: Using API-provided size for '\(modelName)' (found as '\(modelWithoutProvider)'): \(apiSize) tokens")
             return apiSize
         }
 
-        /// PRIORITY 2: Check ModelConfigurationManager (config-driven approach).
+        /// Providers report bare model ids while callers use `provider/model`.
+        let bare = ModelDefaults.bareModelName(modelName)
+        if bare != modelName, let apiSize = apiContextSizes[bare] {
+            return apiSize
+        }
+
+        /// PRIORITY 2: model_config.json.
         if let contextWindow = ModelConfigurationManager.shared.getContextWindow(for: modelName) {
-            logger.debug("CONTEXT_SIZE: Using model config for '\(modelName)': \(contextWindow) tokens")
             return contextWindow
         }
 
-        /// PRIORITY 3: Fall back to hardcoded defaults (legacy pattern matching).
-        let modelLower = modelName.lowercased()
-
-        /// Local llama.cpp models: 32k standard.
-        if modelLower.contains("local-llama") || modelLower.contains("gguf") {
-            return 32768
+        /// PRIORITY 3: the one shared defaults table.
+        if let known = ModelDefaults.contextWindow(forModel: modelName) {
+            logger.debug("CONTEXT_SIZE: assuming \(known) for '\(modelName)' (known family, provider did not report)")
+            return known
         }
 
-        /// GPT-4 Turbo: 128k context CRITICAL: Check for gpt-4.1 before general gpt-4 check.
-        if modelLower.contains("gpt-4-turbo") || modelLower.contains("gpt-4-1106") || modelLower.contains("gpt-4.1") {
-            return 128000
-        }
-
-        /// GPT-4: 8k context.
-        if modelLower.contains("gpt-4") {
-            return 8192
-        }
-
-        /// GPT-3.5 Turbo: 16k context.
-        if modelLower.contains("gpt-3.5-turbo-16k") {
-            return 16385
-        }
-
-        /// GPT-3.5 Turbo: 4k context.
-        if modelLower.contains("gpt-3.5-turbo") {
-            return 4096
-        }
-
-        /// Claude models - ACCURATE context sizes (not inflated fallbacks!) Based on published specifications.
-
-        /// Claude 3.5 Sonnet: 90k context (NOT 200k - that causes 400 errors!).
-        if modelLower.contains("claude-3.5-sonnet") || modelLower.contains("claude-3-5-sonnet") {
-            logger.info("CONTEXT_SIZE: claude-3.5-sonnet = 90k tokens (hardcoded fallback)")
-            return 90000
-        }
-
-        /// Claude 4 Sonnet: 216k context (per GitHub API).
-        if modelLower.contains("claude-sonnet-4") && !modelLower.contains("4.5") && !modelLower.contains("4-5") {
-            logger.info("CONTEXT_SIZE: claude-sonnet-4 = 216k tokens (conservative hardcoded fallback, prefer API)")
-            return 216000
-        }
-
-        /// Claude 4.5 models: 144k context (GitHub API reports 144k for claude-sonnet-4.5) Conservative fallback - actual limit confirmed via API.
-        if modelLower.contains("claude-4.5") || modelLower.contains("claude-4-5") || modelLower.contains("claude-sonnet-4.5") || modelLower.contains("sonnet-4.5") || modelLower.contains("haiku-4.5") {
-            logger.info("CONTEXT_SIZE: claude-4.5/sonnet-4.5/haiku-4.5 = 144k tokens (hardcoded fallback, prefer API value)")
-            return 144000
-        }
-
-        /// Claude Opus 4.1: 80k context (per GitHub API).
-        if modelLower.contains("claude-opus-41") || modelLower.contains("opus-4.1") {
-            logger.info("CONTEXT_SIZE: claude-opus-41 = 80k tokens (hardcoded fallback)")
-            return 80000
-        }
-
-        /// Other Claude 3 variants: 100k fallback.
-        if modelLower.contains("claude-3") {
-            logger.warning("CONTEXT_SIZE: Unknown claude-3 variant '\(modelName)', using 100k fallback")
-            return 100000
-        }
-
-        /// Claude 2: 100k context.
-        if modelLower.contains("claude-2") {
-            return 100000
-        }
-
-        /// Google Gemini models Reference: Gemini API documentation and model metadata.
-
-        /// Gemini 2.0 Flash: 1M context.
-        if modelLower.contains("gemini-2.0-flash") {
-            logger.info("CONTEXT_SIZE: gemini-2.0-flash = 1M tokens")
-            return 1000000
-        }
-
-        /// Gemini 1.5 Pro: 2M context (long-context variant).
-        if modelLower.contains("gemini-1.5-pro") {
-            logger.info("CONTEXT_SIZE: gemini-1.5-pro = 2M tokens")
-            return 2000000
-        }
-
-        /// Gemini 1.5 Flash: 1M context.
-        if modelLower.contains("gemini-1.5-flash") {
-            logger.info("CONTEXT_SIZE: gemini-1.5-flash = 1M tokens")
-            return 1000000
-        }
-
-        /// Gemini 1.0 Pro: 32k context.
-        if modelLower.contains("gemini-1.0-pro") || modelLower.contains("gemini-pro") {
-            logger.info("CONTEXT_SIZE: gemini-1.0-pro = 32k tokens")
-            return 32768
-        }
-
-        /// Generic Gemini fallback: 32k (conservative).
-        if modelLower.contains("gemini") {
-            logger.warning("CONTEXT_SIZE: Unknown gemini variant '\(modelName)', using 32k fallback")
-            return 32768
-        }
-
-        /// xAI Grok models (OpenAI-compatible API) Reference: xAI API documentation Note: Grok uses OpenAIProvider with baseURL set to xAI endpoint.
-
-        /// Grok 2: 128k context.
-        if modelLower.contains("grok-2") || modelLower.contains("grok2") {
-            logger.info("CONTEXT_SIZE: grok-2 = 128k tokens")
-            return 128000
-        }
-
-        /// Grok Beta/Vision: 128k context.
-        if modelLower.contains("grok-vision") || modelLower.contains("grok-beta") {
-            logger.info("CONTEXT_SIZE: grok-vision/beta = 128k tokens")
-            return 128000
-        }
-
-        /// Generic Grok fallback: 128k.
-        if modelLower.contains("grok") {
-            logger.info("CONTEXT_SIZE: grok (generic) = 128k tokens")
-            return 128000
-        }
-
-        /// Default: Conservative 8k.
-        logger.warning("CONTEXT_SIZE: Unknown model '\(modelName)', using default 8192 tokens - consider fetching from API")
-        return 8192
+        logger.warning("CONTEXT_SIZE: ASSUMED \(ModelDefaults.globalContextWindow) tokens for '\(modelName)' - no provider value, no config entry, unknown family")
+        return ModelDefaults.globalContextWindow
     }
 
     // MARK: - Token Budget Calculation
@@ -395,51 +288,18 @@ public actor TokenCounter {
 
     // MARK: - Model Capabilities Resolution (ported from CLIO TokenEstimator)
 
-    /// Get max output tokens for a model by family.
-    /// Ported from CLIO Defaults.pm (maxOutputTokens logic).
+    /// Assumed output cap for a model.
+    ///
+    /// Was a second private table of name fragments, disagreeing with
+    /// `ContextBudget.defaultMaxOutputTokens` and with the context table above.
+    /// Both now come from `ModelDefaults`, where context and output live on the
+    /// same row and cannot drift apart.
+    ///
     /// Marked nonisolated: pure function, no actor-isolated state accessed.
     nonisolated public func getMaxOutputTokens(_ model: String) -> Int {
-        let modelLower = model.lowercased()
-
-        // Claude 4.5 / Opus 4.1
-        if modelLower.contains("claude-4.5") || modelLower.contains("claude-4-5") ||
-           modelLower.contains("claude-sonnet-4.5") || modelLower.contains("sonnet-4.5") ||
-           modelLower.contains("claude-opus-41") || modelLower.contains("opus-4.1") {
-            return 8192
+        if let known = ModelDefaults.maxOutputTokens(forModel: model) {
+            return known
         }
-        // Claude 3.5 / Claude 4
-        if modelLower.contains("claude-3.5") || modelLower.contains("claude-3-5") ||
-           modelLower.contains("claude-sonnet-4") || modelLower.contains("claude-4") {
-            return 8192
-        }
-        // Other Claude
-        if modelLower.contains("claude") { return 4096 }
-        // GPT-4 Turbo / GPT-4.1
-        if modelLower.contains("gpt-4-turbo") || modelLower.contains("gpt-4.1") { return 4096 }
-        // GPT-4o
-        if modelLower.contains("gpt-4o") { return 16384 }
-        // GPT-4
-        if modelLower.contains("gpt-4") { return 8192 }
-        // GPT-3.5
-        if modelLower.contains("gpt-3.5") { return 4096 }
-        // MiniMax
-        if modelLower.contains("minimax-m3") { return 131072 }
-        if modelLower.contains("minimax-m2") || modelLower.contains("minimax-m2.1") ||
-           modelLower.contains("minimax-m2.5") || modelLower.contains("minimax-m2.7") {
-            return 8192
-        }
-        // Gemini
-        if modelLower.contains("gemini-2.5-pro") { return 8192 }
-        if modelLower.contains("gemini-2.5-flash") { return 16384 }
-        if modelLower.contains("gemini-1.5-pro") { return 8192 }
-        if modelLower.contains("gemini") { return 8192 }
-        // DeepSeek
-        if modelLower.contains("deepseek") { return 32768 }
-        // Grok
-        if modelLower.contains("grok") { return 131072 }
-        // Local llama.cpp
-        if modelLower.contains("local-llama") || modelLower.contains("gguf") { return 4096 }
-        // Default
         return ContextBudget.defaultMaxOutputTokens
     }
 

@@ -314,6 +314,70 @@ public enum ModelProfiler {
         return found
     }
 
+    /// Context length declared in a GGUF file's header, in tokens.
+    ///
+    /// Reads only the header, so no model is loaded and the cost is a single
+    /// small read. llama.cpp writes the trained window as
+    /// `general.context_length` and the architecture-specific value as
+    /// `<arch>.context_length`; either is a real number from the file rather
+    /// than an assumption about what "most modern models" support.
+    ///
+    /// Returns nil for anything that is not a readable GGUF header. The caller
+    /// decides what to assume and says so.
+    public static func readContextLength(at path: String) -> Int? {
+        guard let file = fopen(path, "rb") else { return nil }
+        defer { fclose(file) }
+
+        let buf = UnsafeMutableRawPointer(mutating: malloc(headerScanSize))!
+        defer { free(buf) }
+        let read = fread(buf, 1, headerScanSize, file)
+        guard read >= 32 else { return nil }
+
+        let base = buf.assumingMemoryBound(to: UInt8.self)
+        guard base[0] == 0x47, base[1] == 0x46, base[2] == 0x55, base[3] == 0x46 else {
+            return nil
+        }
+
+        let nKV = readUInt64(base, at: 16)
+        var offset = 32
+        var generalValue: Int?
+        var archValue: Int?
+
+        for _ in 0..<min(nKV, 512) {
+            guard offset + 8 <= read else { break }
+            let keyLen = Int(readUInt64(base, at: offset))
+            offset += 8
+            guard offset + keyLen <= read else { break }
+            let key = String(decoding: UnsafeBufferPointer(start: base + offset, count: keyLen), as: UTF8.self)
+            offset += keyLen
+            guard offset + 4 <= read else { break }
+            let type = GguValueType(rawValue: readUInt32(base, at: offset)) ?? .uint32
+            offset += 4
+
+            if type == .uint32, offset + 4 <= read {
+                let value = Int(readUInt32(base, at: offset))
+                if key == "general.context_length" {
+                    generalValue = value > 0 ? value : nil
+                } else if key.hasSuffix(".context_length") {
+                    archValue = value > 0 ? value : nil
+                }
+            }
+            // Architecture flags are not needed here; discard them.
+            var discarded: ModelArchitecture = []
+            offset = consumeGguValue(base, offset: offset, type: type, read: read, key: key, found: &discarded)
+
+            if generalValue != nil { break }
+        }
+
+        let result = generalValue ?? archValue
+        if let result {
+            profilerLogger.debug("GGUF_SCAN: \(path) declares \(result) token context")
+        } else {
+            profilerLogger.debug("GGUF_SCAN: \(path) declares no context length")
+        }
+        return result
+    }
+
     /// Read a single GGUF KV value at `offset`, apply its meaning to `found`,
     /// and return the offset advanced past the value.
     private static func consumeGguValue(_ base: UnsafePointer<UInt8>,

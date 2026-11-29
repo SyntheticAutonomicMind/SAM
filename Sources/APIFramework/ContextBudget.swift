@@ -238,19 +238,16 @@ public final class DriftTracker: @unchecked Sendable {
 /// Centralized constants for context budget management.
 /// Ported from CLIO::Core::Defaults and CLIO::Memory::TokenEstimator.
 public enum ContextBudget {
-    // MARK: Context window fallbacks
+    // MARK: Fallbacks
 
-    /// Cloud models - used when model capabilities are unavailable from the API.
-    public static let defaultContextWindow: Int = 128_000
-
-    /// Local inference models - smaller because the model's max context
-    /// is bounded by host RAM.
-    public static let defaultLocalContextWindow: Int = 65_536
-
-    // MARK: Output token fallbacks
-
-    /// Output reserve fallback when no output limit is known.
-    public static let defaultMaxOutputTokens: Int = 16_384
+    /// Output reserve when no output limit is known.
+    ///
+    /// Defined once in `ModelDefaults` alongside the context-window assumption.
+    /// There used to be a `defaultContextWindow` (128k) and a
+    /// `defaultLocalContextWindow` (64k) here as well; nothing read them, and
+    /// having a second set of global assumptions is how the header, the trim
+    /// budget and the outbound request ended up disagreeing about the same model.
+    public static let defaultMaxOutputTokens: Int = ModelDefaults.globalMaxOutputTokens
 
     // MARK: Output reservation
 
@@ -353,63 +350,9 @@ public enum ContextBudget {
 
     // MARK: Model family max output tokens defaults
 
-    /// Per-model-family max output token defaults.
-    /// Used when the model config doesn't specify max_output_tokens.
-    /// Ported from CLIO Defaults.pm (maxOutputTokens logic).
-    public static func defaultMaxOutputTokens(for model: String) -> Int? {
-        let modelLower = model.lowercased()
-
-        // Claude models
-        if modelLower.contains("claude-3.5") || modelLower.contains("claude-3-5") ||
-           (modelLower.contains("claude-sonnet-4") && !modelLower.contains("4.5")) {
-            return 8192
-        }
-        if modelLower.contains("claude-4.5") || modelLower.contains("claude-sonnet-4.5") ||
-           modelLower.contains("claude-opus-41") || modelLower.contains("opus-4.1") {
-            return 8192
-        }
-        if modelLower.contains("claude") {
-            return 4096
-        }
-
-        // GPT-4 family
-        if modelLower.contains("gpt-4-turbo") || modelLower.contains("gpt-4.1") {
-            return 4096
-        }
-        if modelLower.contains("gpt-4o") {
-            return 16384
-        }
-        if modelLower.contains("gpt-4") {
-            return 8192
-        }
-        if modelLower.contains("gpt-3.5") {
-            return 4096
-        }
-
-        // MiniMax
-        if modelLower.contains("minimax-m3") { return 131072 }
-        if modelLower.contains("minimax-m2") || modelLower.contains("minimax-m2.1") ||
-           modelLower.contains("minimax-m2.5") || modelLower.contains("minimax-m2.7") {
-            return 8192
-        }
-
-        // Gemini
-        if modelLower.contains("gemini-2.5-pro") { return 8192 }
-        if modelLower.contains("gemini-2.5-flash") { return 16384 }
-        if modelLower.contains("gemini-1.5-pro") { return 8192 }
-        if modelLower.contains("gemini") { return 8192 }
-
-        // DeepSeek
-        if modelLower.contains("deepseek") { return 32768 }
-
-        // Grok
-        if modelLower.contains("grok") { return 131072 }
-
-        // Local llama.cpp models
-        if modelLower.contains("local-llama") || modelLower.contains("gguf") {
-            return 4096
-        }
-
-        return nil
-    }
+    /// Family output caps live in `ModelDefaults`, which pairs each family's
+    /// context window and output cap on one row. This used to be a second table
+    /// of name fragments here and a third in `TokenCounter`, all three
+    /// disagreeing - so the trim budget and the outbound request could reserve
+    /// different amounts of the same context window.
 }

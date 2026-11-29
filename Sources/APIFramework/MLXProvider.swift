@@ -362,7 +362,15 @@ public class MLXProvider: AIProvider {
         guard let configJson = try JSONSerialization.jsonObject(with: configData) as? [String: Any] else {
             throw MLXError.invalidModelStructure("Invalid config.json format")
         }
-        let contextSize = configJson["max_position_embeddings"] as? Int ?? 32768
+        // config.json states the trained window. When it does not, assume the
+        // shared default and say so, rather than inventing a number per provider.
+        let contextSize: Int
+        if let declared = configJson["max_position_embeddings"] as? Int, declared > 0 {
+            contextSize = declared
+        } else {
+            contextSize = ModelDefaults.globalContextWindow
+            providerLogger.warning("MLX CAPABILITIES: \(configPath.lastPathComponent) declares no max_position_embeddings; assuming \(contextSize) tokens")
+        }
         let maxTokens = contextSize / 2
         let modelName = URL(fileURLWithPath: modelPath).lastPathComponent
         return ModelCapabilities(
