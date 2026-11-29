@@ -75,6 +75,54 @@ final class StreamingCleanupTests: XCTestCase {
         XCTAssertEqual(conversation.messageBus?.messages.count, 0)
     }
 
+    /// The return value exists so callers can tell "committed" from "the message
+    /// was deleted under the stream". The original no-reply bug ended with
+    /// `ERROR: COMPLETE_STREAMING message not found` followed by a log line
+    /// claiming the response had been saved.
+    @MainActor
+    func testCompleteStreamingMessage_ReportsMissingMessage() {
+        let conversation = ConversationModel()
+        conversation.initializeMessageBus(conversationManager: makeStubManager())
+
+        XCTAssertEqual(
+            conversation.messageBus?.completeStreamingMessage(id: UUID()),
+            false,
+            "a missing message must be reported as not committed"
+        )
+    }
+
+    @MainActor
+    func testCompleteStreamingMessage_ReportsSuccessWhenCommitted() {
+        let conversation = ConversationModel()
+        conversation.initializeMessageBus(conversationManager: makeStubManager())
+
+        let id = conversation.messageBus?.addAssistantMessage(
+            content: "Full response",
+            timestamp: Date(),
+            isStreaming: true
+        )
+        XCTAssertEqual(conversation.messageBus?.completeStreamingMessage(id: id!), true)
+    }
+
+    /// A stream that finished with nothing in it is pruned, but that is not the
+    /// silent-loss case - there was no content to lose.
+    @MainActor
+    func testCompleteStreamingMessage_EmptyArtifactCountsAsHandled() {
+        let conversation = ConversationModel()
+        conversation.initializeMessageBus(conversationManager: makeStubManager())
+
+        let id = conversation.messageBus?.addAssistantMessage(
+            content: "",
+            timestamp: Date(),
+            isStreaming: true
+        )
+        XCTAssertEqual(
+            conversation.messageBus?.completeStreamingMessage(id: id!),
+            true,
+            "an empty artifact is resolved, not lost"
+        )
+    }
+
     @MainActor
     private func makeStubManager() -> ConversationManager {
         return ConversationManager()

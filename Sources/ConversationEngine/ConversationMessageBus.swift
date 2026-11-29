@@ -220,18 +220,24 @@ public class ConversationMessageBus: ObservableObject {
     }
 
     /// Complete streaming message (marks as no longer streaming)
+    /// Finalise a streaming message.
+    ///
+    /// - Returns: true if the message was found and committed, false if it was
+    ///   no longer in the cache. Callers must check this: a missing message means
+    ///   the streamed text went nowhere, and treating that as success lets the
+    ///   turn report a saved response that was never written.
+    @discardableResult
     public func completeStreamingMessage(
         id: UUID,
         performanceMetrics: MessagePerformanceMetrics? = nil,
         processingTime: TimeInterval? = nil
-    ) {
+    ) -> Bool {
         logger.debug("COMPLETE_STREAMING: id=\(id.uuidString.prefix(8)), found=\(messageCache[id] != nil)")
 
         guard let index = messageCache[id] else {
             logger.error("ERROR: COMPLETE_STREAMING message not found id=\(id.uuidString.prefix(8))")
             logger.error("ERROR: Cache keys: \(messageCache.keys.map { $0.uuidString.prefix(8) }.joined(separator: ", "))")
-            logger.error("COMPLETE_STREAMING: Message not found id=\(id.uuidString.prefix(8))")
-            return
+            return false
         }
 
         let current = messages[index]
@@ -291,7 +297,9 @@ public class ConversationMessageBus: ObservableObject {
             rebuildCache()
             scheduleSave()
             notifyConversationOfChanges()
-            return
+            // Found and resolved: there was no content to commit, so this is not
+            // the silent-loss case the return value exists to detect.
+            return true
         }
 
         scheduleSave()
@@ -301,6 +309,7 @@ public class ConversationMessageBus: ObservableObject {
         notifyConversationOfMessageUpdate(id: id, index: index, message: updated)
 
         logger.debug("COMPLETE_STREAMING: id=\(id.uuidString.prefix(8)), metrics=\(performanceMetrics != nil)")
+        return true
     }
 
     /// Update non-streaming message (for tool completions, status changes, content parts, tool calls)
