@@ -87,18 +87,20 @@ public class DeepSeekProvider: AIProvider {
             throw ProviderError.responseNormalizationFailed("Failed to parse DeepSeek /models response")
         }
 
+        // Report only what the endpoint states. This used to attach 128000 to
+        // any id containing "deepseek-chat"/"deepseek-coder" and 8192 to
+        // everything else, so every model looked described while the numbers
+        // came from a literal. When DeepSeek adds context_length to /models it
+        // is picked up with no change here; until then the shared ModelDefaults
+        // table supplies the assumption, in one place, logged as an assumption.
         var capabilities: [String: Int] = [:]
-        for model in models {
-            guard let id = model["id"] as? String else { continue }
-            // DeepSeek doesn't expose context length in /v1/models; use known defaults.
-            let contextSize: Int
-            if id.contains("deepseek-chat") || id.contains("deepseek-coder") {
-                contextSize = 128000
-            } else {
-                contextSize = 8192
+        for entry in LlamaServerCapabilities.parseModelsResponse(data) {
+            for key in entry.keys where !key.isEmpty {
+                capabilities[key] = entry.contextWindow
             }
-            capabilities[id] = contextSize
-            logger.debug("DeepSeek model '\(id)': \(contextSize) tokens")
+        }
+        if capabilities.isEmpty {
+            logger.info("DeepSeek /models reports no context sizes; falling back to shared defaults")
         }
 
         logger.debug("Successfully fetched \(capabilities.count) DeepSeek model capabilities")
@@ -816,6 +818,20 @@ public class MiniMaxProvider: AIProvider {
         return config.models.contains(model) || model.hasPrefix("MiniMax-")
     }
 
+    /// Context sizes from the provider's /v1/models endpoint.
+    ///
+    /// Was absent, so the protocol default returned an empty table and SAM
+    /// assumed a context size silently. Reports what the endpoint says, or
+    /// nothing when it says nothing.
+    public func fetchModelCapabilities() async throws -> [String: Int] {
+        await OpenAICompatibleCapabilities.fetch(
+            baseURL: config.baseURL ?? ProviderType.minimax.defaultBaseURL,
+            apiKey: config.apiKey,
+            label: "MiniMax",
+            log: logger
+        )
+    }
+
     
 
     // MARK: - Message Transformation
@@ -1072,42 +1088,21 @@ public class CustomProvider: AIProvider {
             throw ProviderError.networkError("Custom provider /models API returned status \(httpResponse.statusCode)")
         }
 
-        /// Parse response - support both OpenAI and llama.cpp formats.
-        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw ProviderError.responseNormalizationFailed("Failed to parse custom provider /models response")
+        // Both response shapes go through the shared reader. This used to
+        // attach `?? 8192` to every OpenAI-shaped entry and a flat 8192 to every
+        // llama.cpp entry, so a server hosting 131072 was reported as 8192 and
+        // nothing distinguished a real measurement from the filler.
+        let entries = LlamaServerCapabilities.parseModelsResponse(data)
+        guard !entries.isEmpty else {
+            logger.warning("Custom provider '\(self.identifier)' /models reported no context sizes; falling back to shared defaults")
+            return [:]
         }
 
         var capabilities: [String: Int] = [:]
-
-        /// Try OpenAI format first (data array).
-        if let models = json["data"] as? [[String: Any]] {
-            for model in models {
-                guard let id = model["id"] as? String else { continue }
-                /// OpenAI doesn't always provide context size - use sensible default.
-                let contextSize = model["context_length"] as? Int ?? 8192
-                capabilities[id] = contextSize
-                logger.debug("Custom provider model '\(id)': \(contextSize) tokens")
+        for entry in entries {
+            for key in entry.keys where !key.isEmpty {
+                capabilities[key] = entry.contextWindow
             }
-        }
-        /// Try llama.cpp format (models array).
-        else if let models = json["models"] as? [[String: Any]] {
-            for model in models {
-                /// llama.cpp uses "model" or "name" field.
-                let id = model["model"] as? String ?? model["name"] as? String ?? ""
-                guard !id.isEmpty else { continue }
-
-                /// Extract clean model name from path if needed.
-                let cleanId = URL(fileURLWithPath: id).lastPathComponent
-
-                /// llama.cpp doesn't provide context size - use conservative default.
-                /// Users can override in configuration if needed.
-                let contextSize = 8192
-                capabilities[cleanId] = contextSize
-                logger.debug("Custom provider model '\(cleanId)': \(contextSize) tokens")
-            }
-        } else {
-            logger.warning("Custom provider '\(self.identifier)' returned unknown /models format")
-            throw ProviderError.responseNormalizationFailed("Unknown /models response format")
         }
 
         logger.debug("Successfully fetched \(capabilities.count) model(s) from custom provider '\(self.identifier)'")
@@ -1671,6 +1666,20 @@ public class OllamaCloudProvider: AIProvider {
     public func supportsModel(_ model: String) -> Bool {
         return config.models.contains(model) || model.contains("ollama")
     }
+
+    /// Context sizes from the provider's /v1/models endpoint.
+    ///
+    /// Was absent, so the protocol default returned an empty table and SAM
+    /// assumed a context size silently. Reports what the endpoint says, or
+    /// nothing when it says nothing.
+    public func fetchModelCapabilities() async throws -> [String: Int] {
+        await OpenAICompatibleCapabilities.fetch(
+            baseURL: config.baseURL ?? ProviderType.ollamaCloud.defaultBaseURL,
+            apiKey: config.apiKey,
+            label: "Ollama Cloud",
+            log: logger
+        )
+    }
 }
 
 // MARK: - Cheaper Inference Provider
@@ -1720,6 +1729,20 @@ public class CheaperInferenceProvider: AIProvider {
 
     public func supportsModel(_ model: String) -> Bool {
         return config.models.contains(model)
+    }
+
+    /// Context sizes from the provider's /v1/models endpoint.
+    ///
+    /// Was absent, so the protocol default returned an empty table and SAM
+    /// assumed a context size silently. Reports what the endpoint says, or
+    /// nothing when it says nothing.
+    public func fetchModelCapabilities() async throws -> [String: Int] {
+        await OpenAICompatibleCapabilities.fetch(
+            baseURL: config.baseURL ?? ProviderType.cheaperInference.defaultBaseURL,
+            apiKey: config.apiKey,
+            label: "CheaperInference",
+            log: logger
+        )
     }
 }
 
@@ -1771,6 +1794,20 @@ public class UberLLMProvider: AIProvider {
 
     public func supportsModel(_ model: String) -> Bool {
         return config.models.contains(model)
+    }
+
+    /// Context sizes from the provider's /v1/models endpoint.
+    ///
+    /// Was absent, so the protocol default returned an empty table and SAM
+    /// assumed a context size silently. Reports what the endpoint says, or
+    /// nothing when it says nothing.
+    public func fetchModelCapabilities() async throws -> [String: Int] {
+        await OpenAICompatibleCapabilities.fetch(
+            baseURL: config.baseURL ?? ProviderType.uberLLM.defaultBaseURL,
+            apiKey: config.apiKey,
+            label: "UberLLM",
+            log: logger
+        )
     }
 }
 
@@ -1901,6 +1938,20 @@ public class ZAIProvider: AIProvider {
 
     public func supportsModel(_ model: String) -> Bool {
         return config.models.contains(model) || model.lowercased().contains("glm")
+    }
+
+    /// Context sizes from the provider's /v1/models endpoint.
+    ///
+    /// Was absent, so the protocol default returned an empty table and SAM
+    /// assumed a context size silently. Reports what the endpoint says, or
+    /// nothing when it says nothing.
+    public func fetchModelCapabilities() async throws -> [String: Int] {
+        await OpenAICompatibleCapabilities.fetch(
+            baseURL: config.baseURL,
+            apiKey: config.apiKey,
+            label: "Z.AI",
+            log: logger
+        )
     }
 }
 

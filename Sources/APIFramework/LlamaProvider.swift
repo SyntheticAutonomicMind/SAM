@@ -230,6 +230,29 @@ public class LlamaProvider: AIProvider {
         )
     }
 
+    /// Context size declared by the GGUF file this provider owns.
+    ///
+    /// Was absent, so the protocol's default returned an empty table and
+    /// callers fell back to hardcoded guesses. The file states its own window, so
+    /// report it. Keyed by both the registered identifier and the filename
+    /// because callers use whichever the UI happened to have.
+    public func fetchModelCapabilities() async throws -> [String: Int] {
+        guard let declared = ModelProfiler.readContextLength(at: modelPath) else {
+            providerLogger.warning("CAPABILITIES: \(modelPath) declares no context length")
+            return [:]
+        }
+
+        var table: [String: Int] = [:]
+        table[modelPath] = declared
+        let fileName = (modelPath as NSString).lastPathComponent
+        table[fileName] = declared
+        if let registered = config.models.first {
+            table[registered] = declared
+        }
+        providerLogger.info("CAPABILITIES: \(fileName) declares \(declared) tokens")
+        return table
+    }
+
     public func supportsModel(_ model: String) -> Bool {
         /// Check if model matches our loaded model (support both identifiers).
         let modelName = (modelPath as NSString).lastPathComponent

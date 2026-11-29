@@ -42,4 +42,17 @@ public class ApiRouteProvider: AIProvider {
     public func supportsModel(_ model: String) -> Bool {
         return config.models.contains(model)
     }
+
+    /// Context sizes from the route's /v1/models endpoint.
+    ///
+    /// Was absent, so the protocol default returned an empty table and SAM
+    /// assumed a context size silently.
+    public func fetchModelCapabilities() async throws -> [String: Int] {
+        await OpenAICompatibleCapabilities.fetch(
+            baseURL: config.baseURL ?? ProviderType.apiRoute.defaultBaseURL,
+            apiKey: config.apiKey,
+            label: "API Route",
+            log: logger
+        )
+    }
 }
