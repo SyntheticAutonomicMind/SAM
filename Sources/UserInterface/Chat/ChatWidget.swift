@@ -1540,11 +1540,17 @@ public struct ChatWidget: View {
                 var isMLXModel = false
                 var isLlamaModel = false
 
-                /// CORRECT: Determine model type by checking which PROVIDER handles it NOT by checking filename patterns.
-                if let providerType = endpointManager.getProviderTypeForModel(selectedModel) {
-                    logger.debug("Provider type for \(selectedModel): \(providerType)")
-                    isMLXModel = providerType.contains("MLXProvider")
-                    isLlamaModel = providerType.contains("LlamaProvider")
+                /// Determine model type from the provider that owns it.
+                ///
+                /// Was `providerType.contains("LlamaProvider")` against a type name
+                /// string, and "RemoteLlamaProvider" contains "LlamaProvider" - so a
+                /// remote server was classified as a local GGUF model. The server was
+                /// then never asked its context size and the header fell back to the
+                /// 4k "unknown" default.
+                if let deployment = endpointManager.deployment(forModel: selectedModel) {
+                    logger.debug("Deployment for \(selectedModel): \(deployment.rawValue)")
+                    isMLXModel = deployment == .localMLX
+                    isLlamaModel = deployment == .localLlama
                 }
 
                 /// For local models, try reading config files first.
@@ -1553,6 +1559,21 @@ public struct ChatWidget: View {
                     maxTokens = await endpointManager.getLocalModelContextSize(modelName: selectedModel)
                     if let tokens = maxTokens {
                         logger.debug("Read local model context size from config: \(tokens/1000)k tokens")
+                    }
+                }
+
+                /// Ask a llama.cpp server what it is actually running.
+                ///
+                /// Nothing did this before: the discovery chain covered Gemini, Copilot
+                /// and OpenRouter, then gave up. A server configured with 262k of
+                /// context reported 4k because no code ever read the number from it.
+                if maxTokens == nil,
+                   endpointManager.deployment(forModel: selectedModel) == .remoteServer {
+                    if let tokens = await endpointManager.getRemoteLlamaContextSize(for: selectedModel) {
+                        maxTokens = tokens
+                        logger.info("Read context size from llama.cpp server: \(tokens / 1000)k for \(selectedModel)")
+                    } else {
+                        logger.warning("CONTEXT: server for \(selectedModel) reported no context size; using assumed default")
                     }
                 }
 
