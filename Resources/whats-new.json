@@ -1,6 +1,53 @@
 {
   "releases": [
     {
+      "version": "20261129.1",
+      "release_date": "November 29, 2026",
+      "introduction": "Three new model providers are built in, each one giving you access to models from several labs behind a single API key. A llama.cpp server on another machine now works without any key at all, which is how most people run one at home. And conversations are a little easier to read: table headers fill the table, and your messages stand apart from SAM's more clearly.",
+      "highlights": [
+        {
+          "id": "three-new-model-providers",
+          "icon": "arrow.triangle.swap",
+          "title": "Three New Model Providers",
+          "description": "Cheaper Inference, API Route, and UberLLM are now supported directly. Each is an OpenAI-compatible gateway, so one API key gets you models from several labs - GPT, Claude, DeepSeek, GLM - without setting each one up on its own. Add any of them under Preferences -> Remote Providers and paste your key. Cheaper Inference and UberLLM ship a starter model list; API Route leaves the list empty until you press Fetch, which pulls the models your key can actually reach."
+        },
+        {
+          "id": "remote-llama-cpp-works-without-a-key",
+          "icon": "server.rack",
+          "title": "Remote llama.cpp Works Without A Key",
+          "description": "A llama.cpp server running on another machine would not appear in the model list unless you had entered an API key for it - and llama-server does not ask for one unless you start it with --api-key, so the common home setup was blocked for no reason. That requirement is gone. Servers that do expect a key still get it: enter one and SAM sends it with every request."
+        }
+      ],
+      "improvements": [
+        {
+          "id": "table-headers-span-the-table",
+          "icon": "tablecells",
+          "title": "Table Headers Span The Table",
+          "description": "Markdown tables in responses had header rows that stopped short of the table's own width, leaving the header shading looking detached from the rows below it. Headers now stretch edge to edge, in both the native view and the web-rendered one."
+        },
+        {
+          "id": "clearer-distinction-between-messages",
+          "icon": "bubble.left.and.bubble.right.fill",
+          "title": "Clearer Distinction Between Messages",
+          "description": "Your messages and SAM's now sit on more distinct backgrounds, with firmer borders and a divider between turns that is actually visible. Long conversations are quicker to scan and easier to follow."
+        }
+      ],
+      "bugfixes": [
+        {
+          "id": "test-connection-now-actually-tests",
+          "icon": "checkmark.seal",
+          "title": "Test Connection Now Actually Tests",
+          "description": "The Test Connection button in the endpoint settings waited two seconds and then reported success, without ever contacting the server - a mistyped URL or a machine that was switched off still looked healthy. It now makes a real request and tells you what came back, including when the server is asking for an API key."
+        },
+        {
+          "id": "missing-provider-says-so",
+          "icon": "exclamationmark.triangle.fill",
+          "title": "A Missing Provider Says So",
+          "description": "When no provider was configured for the model you had selected, your message disappeared with no reply and no error - it looked like SAM had stopped working. SAM now names the model that has no provider and points you to Preferences -> Remote Providers."
+        }
+      ]
+    },
+    {
       "version": "20261106.1",
       "release_date": "November 6, 2026",
       "introduction": "This release fixes the conversations that use tools - the ones that stopped at the tool output with no answer - and rebuilds how SAM manages long conversations. History carries forward properly, your latest message always survives compression, and providers that cache prompts now actually get cache hits. If SAM stalled mid-task, forgot earlier work, or seemed to run the same thing over and over, this release is for that.",
