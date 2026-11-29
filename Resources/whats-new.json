@@ -1,6 +1,59 @@
 {
   "releases": [
     {
+      "version": "20261129.2",
+      "release_date": "November 29, 2026",
+      "introduction": "Two things made models served over a llama.cpp endpoint look broken: replies that never showed up, and a context size stuck at 4k no matter how much room the server actually had. Both are fixed. They turned out to share a root - SAM was guessing at numbers the server had already told it, and in one case deleting its own half-finished reply before the first word arrived. Getting that right meant going through how SAM learns anything about a model, so capability discovery is now a lookup rather than a set of built-in assumptions.",
+      "highlights": [
+        {
+          "id": "replies-from-llama-cpp-servers-arrive-again",
+          "icon": "bubble.left.and.bubble.right.fill",
+          "title": "Replies From llama.cpp Servers Arrive Again",
+          "description": "When you sent a message to a model on a llama.cpp server, the header would update as though work was happening, and then nothing. The reply was being generated and thrown away: SAM creates an empty message first and fills it in as text arrives, and the periodic save was treating that empty message as junk and deleting it out from under the reply. Servers that take more than half a second to produce their first token hit this, which is most of them once a real model is loaded. The message now stays where the reply is going."
+        },
+        {
+          "id": "your-servers-real-context-size",
+          "icon": "server.rack",
+          "title": "Your Server's Real Context Size",
+          "description": "A server hosting a model with 262k of context was showing 4k, and SAM was squeezing conversations down to fit the smaller number - so long histories were being trimmed far earlier than they needed to be. SAM now asks the server what it is actually running and uses that. Two servers on the same machine can now each report their own window instead of the first one queried answering for both."
+        }
+      ],
+      "improvements": [
+        {
+          "id": "sam-asks-instead-of-assuming",
+          "icon": "magnifyingglass.circle.fill",
+          "title": "SAM Asks Instead of Assuming",
+          "description": "How SAM decides a model's context size has been rebuilt. It now checks, in order: anything you have configured, then the provider itself, then one shared table of known models, and only then a single default of 64k - which is written to the log as an assumption rather than quietly passed off as a measurement. Several providers had been reporting a context size they had never measured, filling in 8192 or 128000 for every model behind them. Those numbers are gone, so a model that is genuinely large is no longer clipped to a number nobody checked."
+        },
+        {
+          "id": "local-models-report-their-own-limits",
+          "icon": "memorychip",
+          "title": "Local Models Report Their Own Limits",
+          "description": "A GGUF file states its own context length, and SAM was ignoring it in favor of assuming 32k for anything on disk. It reads the file now. A small model is no longer given eight times the room it has, and a large one is no longer capped at 32k. MLX models are read the same way from their own config."
+        }
+      ],
+      "bugfixes": [
+        {
+          "id": "a-lost-reply-is-no-longer-reported-as-saved",
+          "icon": "checkmark.seal",
+          "title": "A Lost Reply Is No Longer Reported As Saved",
+          "description": "When a reply went missing mid-generation, SAM logged that the response had been saved successfully and showed nothing. It now notices the message is gone and commits the reply anyway, so the text reaches you instead of vanishing with a clean bill of health."
+        },
+        {
+          "id": "servers-that-start-late-are-picked-up",
+          "icon": "arrow.clockwise",
+          "title": "Servers That Start Late Are Picked Up",
+          "description": "If a remote server was still booting, or a machine was asleep, when SAM started, that server's models stayed on assumed settings until you quit and reopened SAM. A failed lookup is now retried, so a server that comes up later is understood properly without a restart."
+        },
+        {
+          "id": "the-right-server-answers",
+          "icon": "arrow.triangle.branch",
+          "title": "The Right Server Answers",
+          "description": "With more than one llama.cpp server configured, questions about a model could go to a placeholder entry that had no address, which failed and left the model on assumed settings. Lookups now go to the server that will actually handle the conversation."
+        }
+      ]
+    },
+    {
       "version": "20261129.1",
       "release_date": "November 29, 2026",
       "introduction": "Three new model providers are built in, each one giving you access to models from several labs behind a single API key. A llama.cpp server on another machine now works without any key at all, which is how most people run one at home. And conversations are a little easier to read: table headers fill the table, and your messages stand apart from SAM's more clearly.",
