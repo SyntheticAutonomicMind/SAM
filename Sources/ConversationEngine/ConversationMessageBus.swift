@@ -20,12 +20,6 @@ public class ConversationMessageBus: ObservableObject {
     /// Fast lookup cache (messageId → array index)
     private var messageCache: [UUID: Int] = [:]
 
-    /// Non-blocking persistence queue
-    private let persistenceQueue = DispatchQueue(
-        label: "com.sam.messageBus.persistence",
-        qos: .utility
-    )
-
     /// Debounce timer for batched saves (prevent excessive disk I/O)
     private var saveTimer: Timer?
     private let saveDebounceDuration: TimeInterval = 0.5
@@ -286,6 +280,20 @@ public class ConversationMessageBus: ObservableObject {
         )
 
         messages[index] = updated
+
+        /// A stream that finished with no text, tool calls, attachments or reasoning
+        /// is a dead artifact. Remove it here rather than at save time: this is the
+        /// only place that knows the stream is over, and removing earlier would
+        /// delete messages still awaiting deltas.
+        if updated.isPrunableEmptyArtifact {
+            logger.debug("COMPLETE_STREAMING: Removing empty artifact id=\(id.uuidString.prefix(8))")
+            messages.remove(at: index)
+            rebuildCache()
+            scheduleSave()
+            notifyConversationOfChanges()
+            return
+        }
+
         scheduleSave()
 
         /// PERFORMANCE: Use delta sync instead of full sync
@@ -790,65 +798,22 @@ public class ConversationMessageBus: ObservableObject {
             return
         }
 
-        /// Capture messages on MainActor before dispatching
-        let messagesToSave = self.messages
-
-        /// Non-blocking async save (never blocks UI)
-        persistenceQueue.async { [weak self, conversation, conversationManager] in
-            guard let self = self else { return }
-
-            /// Filter empty messages before persisting
-            let nonEmptyMessages = messagesToSave.filter { message in
-                /// Always keep user messages
-                if message.isFromUser {
-                    return true
-                }
-
-                let contentIsEmpty = message.content
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                    .isEmpty
-
-                /// Filter empty streaming artifacts
-                if message.isStreaming && contentIsEmpty {
-                    self.logger.warning("SAVE_FILTER: Removing empty streaming message id=\(message.id.uuidString.prefix(8)), isStreaming=\(message.isStreaming)")
-                    return false
-                }
-
-                /// Keep messages with reasoning or tool metadata
-                if message.hasReasoning || message.isToolMessage {
-                    return true
-                }
-
-                /// CRITICAL: Keep messages with contentParts (images, videos, etc.)
-                if let parts = message.contentParts, !parts.isEmpty {
-                    return true
-                }
-
-                /// Filter empty assistant messages
-                if contentIsEmpty {
-                    self.logger.warning("SAVE_FILTER: Removing empty assistant message id=\(message.id.uuidString.prefix(8)), isStreaming=\(message.isStreaming), contentLength=0")
-                    return false
-                }
-                
-                return true
-            }
-
-            /// Update on main thread (ConversationModel is @MainActor)
-            Task { @MainActor in
-                let beforeCount = conversation.messages.count
-                conversation.messages = nonEmptyMessages
-
-                /// CRITICAL FIX: Use saveConversationsImmediately() instead of saveConversations()
-                /// to avoid double debounce (MessageBus already has 500ms debounce).
-                /// Double debounce was causing 1000ms total delay, risking message loss on crash.
-                conversationManager.saveConversationsImmediately()
-
-                if beforeCount != nonEmptyMessages.count {
-                    self.logger.warning("SAVE: Message count changed from \(beforeCount) to \(nonEmptyMessages.count) - FILTERED OUT \(beforeCount - nonEmptyMessages.count) messages")
-                }
-                self.logger.debug("SAVE: Persisted \(nonEmptyMessages.count) messages")
-            }
-        }
+        /// Persistence must never write back into live state.
+        ///
+        /// This used to filter empty messages and then assign the filtered array
+        /// through `conversation.messages`, which forwards to
+        /// `loadMessagesDirectly()` and replaces the live message list. An
+        /// assistant message is empty between creation and its first text delta,
+        /// so the debounce firing inside that window deleted the message being
+        /// streamed into; every later delta then failed with "message not found"
+        /// and the turn rendered nothing. Slow first-token hosts (large local
+        /// models) hit this almost every time, fast cloud hosts rarely.
+        ///
+        /// Empty-message pruning is a serialization concern, so it lives in
+        /// `ConversationConfigurationManager.saveConversation`. Dead artifacts are
+        /// also dropped in `completeStreamingMessage`, which is where a stream is
+        /// known to have finished.
+        conversationManager.saveConversationImmediately(conversation)
     }
 
     /// Throttled notification of message changes (for streaming).

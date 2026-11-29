@@ -53,10 +53,44 @@ public class ConversationConfigurationManager: ObservableObject {
         try FileManager.default.createDirectory(at: conversationDir, withIntermediateDirectories: true)
 
         let fileURL = conversationDir.appendingPathComponent("conversation.json")
-        let conversationData = conversation.toConversationData()
+        let conversationData = prunedForPersistence(conversation.toConversationData())
         try saveJSON(conversationData, to: fileURL)
 
         logger.debug("Saved conversation \(conversation.id) to per-file storage")
+    }
+
+    /// Drop finished-but-empty assistant messages from a snapshot before it hits disk.
+    ///
+    /// Operates on the value returned by `toConversationData()`, never on the live
+    /// conversation. Applying this to live state deletes messages that are still
+    /// receiving stream deltas.
+    private func prunedForPersistence(_ data: ConversationData) -> ConversationData {
+        let kept = data.messages.filter { !$0.isPrunableEmptyArtifact }
+
+        let dropped = data.messages.count - kept.count
+        if dropped > 0 {
+            logger.debug("SAVE_FILTER: Omitted \(dropped) empty message(s) from \(data.id) during serialization")
+        }
+
+        guard dropped > 0 else { return data }
+
+        return ConversationData(
+            id: data.id,
+            title: data.title,
+            created: data.created,
+            updated: data.updated,
+            messages: kept,
+            settings: data.settings ?? ConversationSettings(),
+            sessionId: data.sessionId,
+            lastGitHubCopilotResponseId: data.lastGitHubCopilotResponseId,
+            isPinned: data.isPinned ?? false,
+            workingDirectory: data.workingDirectory,
+            workingDirectoryBookmark: data.workingDirectoryBookmark,
+            enabledCustomInstructionIds: data.enabledCustomInstructionIds,
+            folderId: data.folderId,
+            isFromAPI: data.isFromAPI ?? false,
+            performanceMetrics: data.performanceMetrics
+        )
     }
 
     /// Load single conversation from per-file storage.

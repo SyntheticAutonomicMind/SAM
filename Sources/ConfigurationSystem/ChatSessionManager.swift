@@ -353,6 +353,41 @@ public struct EnhancedMessage: Identifiable, Codable, Hashable, Sendable {
         return false
     }
 
+    /// Whether the message carries anything worth persisting: text, attachments,
+    /// reasoning, or tool calls.
+    ///
+    /// An assistant turn that only calls tools has empty content but real state in
+    /// `toolCalls`. Dropping it orphans the matching tool results on reload and
+    /// breaks the role alternation providers expect.
+    public var hasPersistableContent: Bool {
+        if !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return true
+        }
+        if let toolCalls, !toolCalls.isEmpty {
+            return true
+        }
+        if let contentParts, !contentParts.isEmpty {
+            return true
+        }
+        if hasReasoning {
+            return true
+        }
+        return false
+    }
+
+    /// True when an assistant message is a dead artifact: its stream ended and it
+    /// produced nothing.
+    ///
+    /// In-flight messages are never prunable. An empty message is the normal state
+    /// between creation and the first text delta, and removing one orphans every
+    /// delta that follows it.
+    public var isPrunableEmptyArtifact: Bool {
+        guard !isFromUser, !isToolMessage, !isStreaming else {
+            return false
+        }
+        return !hasPersistableContent
+    }
+
     // MARK: - Properties
     private enum CodingKeys: String, CodingKey {
         case id, type, content, contentParts, timestamp, isFromUser
