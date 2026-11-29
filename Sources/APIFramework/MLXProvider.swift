@@ -292,6 +292,31 @@ public class MLXProvider: AIProvider {
         return model == modelName || model.contains(modelName) || model == registeredModelId || model.contains(registeredModelId)
     }
 
+    /// Context size declared by the model's config.json.
+    ///
+    /// Was absent, so the protocol default returned an empty table and callers
+    /// guessed. MLX models state their window as max_position_embeddings.
+    /// Returns empty when the field is missing rather than inventing a number;
+    /// getCapabilities logs the assumption when it has to make one.
+    public func fetchModelCapabilities() async throws -> [String: Int] {
+        let configPath = URL(fileURLWithPath: modelPath).appendingPathComponent("config.json")
+        guard let data = try? Data(contentsOf: configPath),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let declared = json["max_position_embeddings"] as? Int,
+              declared > 0 else {
+            providerLogger.warning("CAPABILITIES: \(modelPath) declares no max_position_embeddings")
+            return [:]
+        }
+
+        let modelName = (modelPath as NSString).lastPathComponent
+        var table: [String: Int] = [modelPath: declared, modelName: declared]
+        if let registered = config.models.first {
+            table[registered] = declared
+        }
+        providerLogger.info("CAPABILITIES: \(modelName) declares \(declared) tokens")
+        return table
+    }
+
     public func getAvailableModels() async throws -> ServerOpenAIModelsResponse {
         let modelId = config.models.first ?? (modelPath as NSString).lastPathComponent
         return ServerOpenAIModelsResponse(

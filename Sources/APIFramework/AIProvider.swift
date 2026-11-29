@@ -63,13 +63,17 @@ public protocol AIProvider {
     /// Unload the model from memory No-op for remote providers.
     func unload() async
 
-    /// Fetch model capabilities (context window sizes) from the provider's API.
-    /// Returns a dictionary of model name -> context window size in tokens.
-    /// Has a default implementation returning empty so providers that don't
-    /// override it still compile. This enables the AgentOrchestrator to learn
-    /// context sizes from any provider at lazy-fetch time.
-    /// CRITICAL FIX: RemoteLlamaProvider previously had no fetchModelCapabilities,
-    /// so its models' context sizes were never learned from the server.
+    /// Context window sizes this provider can report, keyed by model name.
+    ///
+    /// Required, with no default. A default returning an empty dictionary let
+    /// seven of fifteen providers claim to have answered while saying nothing,
+    /// and empty is indistinguishable downstream from "the server reported
+    /// nothing" - so SAM silently budgeted against an assumed context size.
+    ///
+    /// Implementations must return what the provider actually states, and an
+    /// empty dictionary when it states nothing. Inventing a number here is what
+    /// produced a 262k server reporting 4k. `ModelDefaults` is the single place
+    /// assumptions live, and they are applied by callers that log them.
     func fetchModelCapabilities() async throws -> [String: Int]
 
     /// Where this provider runs inference. See `ProviderDeployment`.
@@ -106,12 +110,12 @@ public enum ProviderDeployment: String, Sendable, CaseIterable {
     }
 }
 
-/// Default implementation for providers that don't explicitly support it.
+/// Default implementation for the classification member.
+///
+/// Deliberately does NOT default `fetchModelCapabilities`. It used to return an
+/// empty dictionary here, which is what let providers quietly opt out of
+/// reporting context sizes.
 public extension AIProvider {
-    func fetchModelCapabilities() async throws -> [String: Int] {
-        return [:]
-    }
-
     /// Deployment derived from the concrete type by exact match.
     ///
     /// One switch, so a provider cannot be misclassified by name similarity.
