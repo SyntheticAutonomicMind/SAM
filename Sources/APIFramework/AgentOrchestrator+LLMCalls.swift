@@ -1510,10 +1510,24 @@ extension AgentOrchestrator {
                 logger.debug("MESSAGEBUS_TOOLCALLS: Added \(simpleToolCalls.count) tool calls to message id=\(msgId.uuidString.prefix(8))")
             }
             
-            conversation.messageBus?.completeStreamingMessage(
+            let committed = conversation.messageBus?.completeStreamingMessage(
                 id: msgId
             )
-            logger.debug("MESSAGEBUS_COMPLETE: Completed streaming for message id=\(msgId.uuidString.prefix(8)) with final content length=\(finalContent.count)")
+            if committed == true {
+                logger.debug("MESSAGEBUS_COMPLETE: Completed streaming for message id=\(msgId.uuidString.prefix(8)) with final content length=\(finalContent.count)")
+            } else {
+                /// The message the stream was writing into is gone - deleted from
+                /// under the turn. Committing a fresh one keeps the reply on screen
+                /// instead of reporting a successful save of content nobody stored.
+                logger.error("MESSAGEBUS_COMPLETE: message id=\(msgId.uuidString.prefix(8)) missing at completion; committing \(finalContent.count) chars as a new message")
+                if !finalContent.isEmpty {
+                    conversation.messageBus?.addAssistantMessage(
+                        content: finalContent,
+                        timestamp: Date(),
+                        toolCalls: finalToolCalls.map { AgentOrchestrator.makeSimpleToolCalls($0) }
+                    )
+                }
+            }
         } else if let toolCalls = finalToolCalls, !toolCalls.isEmpty {
             /// No assistant message was created during streaming (response had only tool_calls,
             /// no content chunks ever arrived). Create one now with just the tool_calls so the

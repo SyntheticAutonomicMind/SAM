@@ -1679,7 +1679,14 @@ public class AgentOrchestrator: ObservableObject, IterationController {
                             )
                             logger.debug("MESSAGE_PERSISTENCE: Created message via MessageBus (non-streaming mode)")
                         } else {
-                            /// Streaming mode - MessageBus already created message during chunking
+                            /// Streaming mode - MessageBus already created the message
+                            /// during chunking, and commits it in
+                            /// AgentOrchestrator+LLMCalls. That commit now verifies the
+                            /// message still exists and re-adds the content if it does
+                            /// not, which is the authoritative place for it: only there
+                            /// is the message id known. Matching on content here instead
+                            /// would double-insert whenever MessageCleaner has stripped
+                            /// anything from the stored copy.
                             logger.debug("MESSAGE_PERSISTENCE: Message already created during streaming (skipping)")
                         }
                         conversationManager.saveConversations()
