@@ -1093,12 +1093,37 @@ public class ConversationManager: ObservableObject {
     /// Immediately save conversations to disk (bypasses debouncing).
     /// Use this for critical operations like app termination.
     public func saveConversationsImmediately() {
+        /// Callers use this to assert "there is something to write". Without it the
+        /// dirty guard in performSave() can skip the write entirely.
+        isDirty = true
+
         /// Cancel any pending debounced save.
         saveTask?.cancel()
 
         /// Perform save synchronously.
         Task {
             await performSave()
+        }
+    }
+
+    /// Persist one conversation now, bypassing both the debounce and the
+    /// all-conversations sweep.
+    ///
+    /// Used by ConversationMessageBus, which knows exactly which conversation
+    /// changed. Saving every conversation on each debounce tick would serialize
+    /// the whole store on the main actor several times a second during streaming.
+    ///
+    /// Per-conversation files are independent, so this cannot lose another
+    /// conversation's changes; anything still dirty stays dirty for the next
+    /// debounced sweep.
+    public func saveConversationImmediately(_ conversation: ConversationModel) {
+        do {
+            try conversationConfig.saveConversation(conversation)
+            logger.debug("SAVE_ONE: Persisted conversation \(conversation.id.uuidString.prefix(8))")
+        } catch {
+            /// Leave the store dirty so the debounced sweep retries.
+            isDirty = true
+            logger.error("SAVE_ONE_ERROR: Failed to persist \(conversation.id.uuidString.prefix(8)): \(error)")
         }
     }
 
