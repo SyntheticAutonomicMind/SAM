@@ -110,7 +110,7 @@ public class WebOperationsTool: ConsolidatedMCP, @unchecked Sendable {
             /// Research depth and type parameters.
             "depth": MCPToolParameter(
                 type: .string,
-                description: "Research depth for 'research' operation: shallow (3-5 sources, quick overview), standard (10-15 sources), comprehensive (20+ sources, cross-referenced). Use comprehensive for recommendations. Default: standard",
+                description: "Research depth for 'research' operation: shallow (3-5 sources, quick overview), standard (10-15 sources), comprehensive (20+ sources, cross-referenced and slow). Default: standard. Only use comprehensive when the user explicitly asked for in-depth research or the decision is consequential - for a simple factual lookup prefer the web_search operation instead of research.",
                 required: false,
                 enumValues: ["shallow", "standard", "comprehensive"]
             ),

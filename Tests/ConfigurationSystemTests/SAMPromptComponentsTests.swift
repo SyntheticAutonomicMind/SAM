@@ -31,6 +31,7 @@ final class SAMPromptComponentsTests: XCTestCase {
     private let componentTitles: [(name: String, value: String)] = [
         ("Current Date Context", SAMPromptComponents.currentDateContext()),
         ("Core Identity", SAMPromptComponents.coreIdentity()),
+        ("Effort Proportionality", SAMPromptComponents.effortProportionality()),
         ("Tool Usage", SAMPromptComponents.toolUsage()),
         ("Workflow Loop Principles", SAMPromptComponents.workflowLoopPrinciples()),
         ("Safety", SAMPromptComponents.safety()),
@@ -165,6 +166,7 @@ final class SAMPromptComponentsTests: XCTestCase {
         // long-form explanations of routing/tool selection/multi-step
         // (those are not in the SAM Minimal compact set).
         let sharedTitles = [
+            "Effort Proportionality",
             "User Autonomy",
             "Scope Honesty",
             "Tool-Backed Claims",
@@ -185,5 +187,93 @@ final class SAMPromptComponentsTests: XCTestCase {
                 "SAM Minimal should include \(title). If you intentionally dropped it, update this test and document the reason."
             )
         }
+    }
+
+    /// v28: the "SAM-Specific Patterns" slot re-rendered
+    /// `workflowLoopPrinciples()` a second time, duplicating ~900 tokens and
+    /// reading to the model as emphasis on the same instruction. Pin that no
+    /// component content appears twice in the generated SAM Default prompt.
+    func testNoComponentContentIsDuplicatedInSAMDefault() {
+        guard let samDefault = SystemPromptConfiguration.defaultConfigurations().first(where: { $0.id == UUID(uuidString: "00000000-0000-0000-0000-000000000001") }) else {
+            XCTFail("SAM Default configuration missing.")
+            return
+        }
+        let bodies = samDefault.components.filter { $0.isEnabled }.map { $0.content }
+        var seen: [String: Int] = [:]
+        for body in bodies { seen[body, default: 0] += 1 }
+        let duplicates = seen.filter { $0.value > 1 }
+        XCTAssertTrue(
+            duplicates.isEmpty,
+            "SAM Default contains duplicated component content (\(duplicates.count) duplicated block(s)). Each rule should be stated once."
+        )
+    }
+
+    /// v28: SAM Default previously mandated a web call as the FIRST action for
+    /// "ANY question about real-world information", listed `recipes` as a
+    /// trigger, and closed with "Depth over speed". That combination made the
+    /// model research trivial questions for minutes. Pin the removals and the
+    /// presence of the counterweight.
+    func testResearchMandateIsProportional() {
+        let toolUsage = SAMPromptComponents.toolUsage()
+        let checklist = SAMPromptComponents.preResponseChecklist()
+        let proportionality = SAMPromptComponents.effortProportionality()
+        let combined = toolUsage + checklist + SAMPromptComponents.coreIdentity()
+
+        XCTAssertFalse(
+            combined.contains("Your FIRST action must be a web_operations tool call"),
+            "The unconditional research-first mandate must stay removed - it caused minutes of research on simple questions."
+        )
+        XCTAssertFalse(
+            toolUsage.contains("Depth over speed"),
+            "'Depth over speed' must stay removed; it explicitly told the model to prefer thoroughness over the user's time."
+        )
+        XCTAssertFalse(
+            toolUsage.contains("comparisons, recipes, products"),
+            "`recipes` must not be listed as a trigger for mandatory web research."
+        )
+        XCTAssertTrue(
+            proportionality.contains("## Effort Proportionality"),
+            "Effort Proportionality must exist as the counterweight to the tool-mandating rules."
+        )
+    }
+
+    /// Ordering matters: the effort budget has to be read before the rules that
+    /// mandate tool calls, otherwise the model triages after it has already
+    /// committed to researching.
+    func testEffortProportionalityPrecedesToolUsage() {
+        guard let samDefault = SystemPromptConfiguration.defaultConfigurations().first(where: { $0.id == UUID(uuidString: "00000000-0000-0000-0000-000000000001") }) else {
+            XCTFail("SAM Default configuration missing.")
+            return
+        }
+        let prompt = samDefault.generateSystemPrompt()
+        guard let budgetIndex = prompt.range(of: "## Effort Proportionality"),
+              let toolIndex = prompt.range(of: "## Tool Usage") else {
+            XCTFail("Expected both Effort Proportionality and Tool Usage sections in the prompt.")
+            return
+        }
+        XCTAssertTrue(
+            budgetIndex.lowerBound < toolIndex.lowerBound,
+            "Effort Proportionality must appear before Tool Usage so the model reads its effort budget before any tool mandate."
+        )
+    }
+
+    /// Prompt size ratchet. SAM Default renders at ~40.8k characters (~10.2k
+    /// tokens) both before and after v28: removing the duplicated
+    /// `workflowLoopPrinciples` block and the duplicated Scope Honesty bullet paid
+    /// for the new Effort Proportionality component. The v28 fix is behavioral -
+    /// it changes what the prompt *mandates*, not how long it is - so this test is
+    /// purely a regression guard against silent re-inflation, not a scoreboard.
+    /// Lower it as the prompt is slimmed; raise it only deliberately, with the
+    /// reason in the commit message.
+    func testSAMDefaultPromptStaysUnderCharacterBudget() {
+        guard let samDefault = SystemPromptConfiguration.defaultConfigurations().first(where: { $0.id == UUID(uuidString: "00000000-0000-0000-0000-000000000001") }) else {
+            XCTFail("SAM Default configuration missing.")
+            return
+        }
+        let prompt = samDefault.generateSystemPrompt()
+        XCTAssertLessThan(
+            prompt.count, 42_000,
+            "SAM Default system prompt is \(prompt.count) characters. Ratchet is 42,000. If this growth is intentional, raise the ratchet with a reason in the commit message."
+        )
     }
 }
