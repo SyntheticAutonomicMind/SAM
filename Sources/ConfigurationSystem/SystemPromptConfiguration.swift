@@ -64,9 +64,11 @@ public struct SystemPromptConfiguration: Codable, Identifiable, Hashable, Sendab
     public var source: SystemPromptSource
     public var isDefault: Bool
 
-    /// Auto-enable settings when this prompt is selected
-    public var autoEnableWorkflowMode: Bool
-    public var autoEnableTools: Bool
+    /// `autoEnableWorkflowMode` and `autoEnableTools` were removed in v28. Both
+    /// were declared, defaulted, assigned in `init`, and set on SAM Minimal - and
+    /// read by nothing. Persisted user prompts that still carry the keys decode
+    /// unchanged because `JSONDecoder` ignores unknown keys. If auto-enable is
+    /// ever implemented, re-add the properties where the consuming code lands.
 
     /// Current version of the prompt system (increment when making breaking changes).
     /// Version 19: Restructured Conversational Mode to make tool assessment the default step (not conditional),
@@ -106,7 +108,20 @@ public struct SystemPromptConfiguration: Codable, Identifiable, Hashable, Sendab
     /// model cannot call). Routed `UniversalToolRegistry.getToolsDescriptionMainActor`
     /// through `ToolPromptSummaryRegistry` so the HTTP API server sees the same curated
     /// tool listing as the chat UI.
-    public static let currentVersion = 27
+    /// Version 28: Effort rebalance. SAM Default was mandating a web research call as
+    /// the FIRST action for "ANY question about real-world information", with `recipes`
+    /// in the trigger list, `Depth over speed` as rule 6, and zero stated cost for
+    /// over-researching. Simple questions were spending minutes in the research pipeline
+    /// (depth=standard fetches and RAG-analyzes up to 30 pages) before answering. Added
+    /// the `Effort Proportionality` component immediately after Core Identity, rewrote
+    /// the RESEARCH block to branch on whether the answer depends on information that
+    /// changes, demoted the five separate "self-check BEFORE responding" gates to one
+    /// triage pass in Pre-Response Checklist, and removed the duplicate
+    /// `workflowLoopPrinciples` wiring (the "SAM-Specific Patterns" slot re-rendered the
+    /// "Workflow Loop Principles" component verbatim, ~900 tokens per request). Also
+    /// wired `currentDateContext()` into the Current Date Context slot, which had been a
+    /// bare one-line literal while the real guidance sat unreferenced.
+    public static let currentVersion = 28
 
     public init(
         id: UUID = UUID(),
@@ -115,8 +130,6 @@ public struct SystemPromptConfiguration: Codable, Identifiable, Hashable, Sendab
         isDefault: Bool = false,
         source: SystemPromptSource = .user,
         version: Int? = nil,
-        autoEnableWorkflowMode: Bool = false,
-        autoEnableTools: Bool = false,
         components: [SystemPromptComponent] = []
     ) {
         self.id = id
@@ -128,8 +141,6 @@ public struct SystemPromptConfiguration: Codable, Identifiable, Hashable, Sendab
         self.version = version ?? Self.currentVersion
         self.isDefault = isDefault
         self.source = source
-        self.autoEnableWorkflowMode = autoEnableWorkflowMode
-        self.autoEnableTools = autoEnableTools
     }
 
     /// Generates the final system prompt by combining enabled components.
@@ -441,7 +452,7 @@ public struct SystemPromptConfiguration: Codable, Identifiable, Hashable, Sendab
                 // PRIORITY 1 - CRITICAL OPERATIONAL
                 SystemPromptComponent(
                     title: "Current Date Context",
-                    content: "Current date and time are provided in each user message for accuracy.",
+                    content: SAMPromptComponents.currentDateContext(),
                     isEnabled: true,
                     order: 0
                 ),
@@ -451,6 +462,17 @@ public struct SystemPromptConfiguration: Codable, Identifiable, Hashable, Sendab
                     content: SAMPromptComponents.coreIdentity(),
                     isEnabled: true,
                     order: 1
+                ),
+
+                /// Placed immediately after Core Identity and before Tool Usage so
+                /// the model reads its effort budget before it reads any rule that
+                /// mandates a tool call. `sorted(by:)` is stable, so at equal `order`
+                /// this precedes Tool Usage by array position.
+                SystemPromptComponent(
+                    title: "Effort Proportionality",
+                    content: SAMPromptComponents.effortProportionality(),
+                    isEnabled: true,
+                    order: 2
                 ),
 
                 SystemPromptComponent(
@@ -569,12 +591,14 @@ public struct SystemPromptConfiguration: Codable, Identifiable, Hashable, Sendab
                 ),
 
                 // PRIORITY 5 - SAM-SPECIFIC PATTERNS
-                SystemPromptComponent(
-                    title: "SAM-Specific Patterns",
-                    content: SAMPromptComponents.workflowLoopPrinciples(),
-                    isEnabled: true,
-                    order: 7
-                ),
+                /// Removed in v28. This slot pointed at
+                /// `SAMPromptComponents.workflowLoopPrinciples()`, which is already
+                /// included at order 2 as "Workflow Loop Principles". The duplicate
+                /// cost 3,538 characters (~900 tokens) per request and delivered the
+                /// same instruction twice, which the model reads as emphasis rather
+                /// than as a wiring error. If a genuinely SAM-specific pattern set is
+                /// needed later, author it as its own component instead of re-pointing
+                /// this slot at a component that is already in the prompt.
 
                 // PRIORITY 6 - COMMUNICATION
                 SystemPromptComponent(
@@ -624,7 +648,6 @@ public struct SystemPromptConfiguration: Codable, Identifiable, Hashable, Sendab
             isDefault: false,
             source: .builtin,
             version: 15,
-            autoEnableTools: true,
             components: [
                 SystemPromptComponent(
                     title: "Current Date",
@@ -640,6 +663,13 @@ public struct SystemPromptConfiguration: Codable, Identifiable, Hashable, Sendab
                     """,
                     isEnabled: true,
                     order: 1
+                ),
+
+                SystemPromptComponent(
+                    title: "Effort Proportionality",
+                    content: SAMMinimalComponents.effortProportionality,
+                    isEnabled: true,
+                    order: 2
                 ),
 
                 SystemPromptComponent(

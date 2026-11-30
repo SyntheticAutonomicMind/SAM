@@ -74,6 +74,13 @@ public enum SAMMinimalComponents {
 
     // MARK: - Atomic rules (compressed)
 
+    /// Compressed counterpart of SAMPromptComponents.effortProportionality().
+    /// Local models were the original victims of over-research, so the budget
+    /// rule belongs in the minimal set too.
+    public static let effortProportionality = """
+    Match effort to the question. Answer simple questions directly from what you know: cookery, definitions, explanations, technique, things that do not change. Only use web tools when the answer depends on information that changes (prices, availability, news, versions, "near me"). One small search that answers the question beats three that do not. Do not build a todo list or a research plan for a one-line question.
+    """
+
     public static let dataIntegrity = """
     NEVER fabricate, invent, or estimate numerical data, financial figures, or statistics.
     If documents are imported, use search_memory to look up data before answering.

@@ -29,11 +29,11 @@ final class SystemPromptConfigurationTests: XCTestCase {
 
     // MARK: - Version
 
-    func testCurrentVersionIs27() {
+    func testCurrentVersionIs28() {
         XCTAssertEqual(
             SystemPromptConfiguration.currentVersion,
-            27,
-            "Prompt system must be on version 27 after the prompt architecture refactor: component content moved to SAMPromptComponents.swift and SAMMinimalComponents.swift, buildSAMCoreIdentity removed (dead), Dynamic Iterations component removed (referenced nonexistent increase_max_iterations tool), UniversalToolRegistry routes through ToolPromptSummaryRegistry."
+            28,
+            "Prompt system must be on version 28 after the effort rebalance: Effort Proportionality component added, unconditional research-first mandate rewritten, duplicate workflowLoopPrinciples wiring removed, dead autoEnable* properties dropped, currentDateContext() wired into its slot."
         )
     }
 
