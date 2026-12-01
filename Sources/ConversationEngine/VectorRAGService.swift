@@ -149,10 +149,16 @@ public class VectorRAGService: ObservableObject {
     /// Chunk document by page boundaries to preserve document structure.
     private func chunkDocumentByPages(_ document: RAGDocument, pages: [PageContent]) async throws -> [DocumentChunk] {
         var chunks: [DocumentChunk] = []
-        let targetChunkSize = 2500
-        let chunkOverlap = 300
-        let minChunkSize = 500
-        let smallPageThreshold = 2000
+        /// Apple's sentence embedding averages every sentence in the text it
+        /// is given, so a chunk carrying navigation or cookie boilerplate
+        /// dilutes the topical signal: a 2.5k-char recipe page scored 0.10
+        /// against "taco pie recipe" while its 1k-char recipe body scored
+        /// 0.32. Keeping chunks small keeps the embedding on-topic, and the
+        /// whole chunk fits inside the 2000-char embedding window.
+        let targetChunkSize = 800
+        let chunkOverlap = 100
+        let minChunkSize = 150
+        let smallPageThreshold = 800
 
         logger.debug("WARNING: Page-aware chunking starting for \(pages.count) pages")
 
@@ -765,10 +771,11 @@ public class DocumentChunker: @unchecked Sendable {
     }
 
     private func chunkTextDocument(_ document: RAGDocument) async throws -> [DocumentChunk] {
-        /// IMPROVED CHUNKING STRATEGY based on SAM collaboration findings: - Larger chunks to preserve context (2000-3000 chars) - Overlap between chunks (200 chars) to preserve semantic continuity - Respect semantic boundaries (sentences, paragraphs).
-
-        let targetChunkSize = 2500
-        let chunkOverlap = 300
+        /// Chunks stay small enough that the sentence embedding is dominated by
+        /// the topic rather than by surrounding boilerplate. See
+        /// chunkDocumentByPages for the measurement behind the 800-char target.
+        let targetChunkSize = 800
+        let chunkOverlap = 100
         let minChunkSize = 200
 
         /// Check if content is too small to chunk meaningfully.

@@ -642,9 +642,12 @@ extension AgentOrchestrator {
     /// (before MessageValidator's byte-stability fast path) to preserve cache stability.
     func finalizeRequestWithToolsAndAlternation(
         baseRequest: OpenAIChatRequest,
-        loggerPrefix: String
+        loggerPrefix: String,
+        includeTools: Bool = true
     ) async -> OpenAIChatRequest {
-        let requestWithTools = await conversationService.injectMCPToolsIntoRequest(baseRequest)
+        let requestWithTools = includeTools
+            ? await conversationService.injectMCPToolsIntoRequest(baseRequest)
+            : baseRequest
 
         // ensureMessageAlternation was already applied in validateAndArchiveContext
         // (before MessageValidator's byte-stability fast path), so we only need
