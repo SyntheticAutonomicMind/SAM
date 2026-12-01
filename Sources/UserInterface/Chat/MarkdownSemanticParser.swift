@@ -791,11 +791,13 @@ class MarkdownSemanticParser {
         /// Quick checks.
         guard text.count > 1 else { return text }
         let maxScan = min(30, text.count)
-        let prefix = String(text.prefix(maxScan))
-        guard let colonIndex = prefix.firstIndex(of: ":") else { return text }
+        /// Search within the original string. Indices taken from a separately
+        /// created `prefix` copy are not valid in `text`.
+        let scanEnd = text.index(text.startIndex, offsetBy: maxScan)
+        guard let colonIndex = text[..<scanEnd].firstIndex(of: ":") else { return text }
 
         /// Ensure prefix before colon contains no spaces (single-word label).
-        let beforeColon = prefix[..<colonIndex]
+        let beforeColon = text[..<colonIndex]
         if beforeColon.contains(" ") { return text }
 
         /// Ensure character after colon exists and is not whitespace.

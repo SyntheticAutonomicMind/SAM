@@ -1012,7 +1012,8 @@ struct MermaidParser {
         
         // Extract text from parentheses: "root((Project))" -> "Project"
         if let openParen = rootLabel.firstIndex(of: "("),
-           let closeParen = rootLabel.lastIndex(of: ")") {
+           let closeParen = rootLabel.lastIndex(of: ")"),
+           openParen < closeParen {
             let labelStart = rootLabel.index(after: openParen)
             let labelEnd = closeParen
             rootLabel = String(rootLabel[labelStart..<labelEnd])
@@ -1349,7 +1350,8 @@ struct MermaidParser {
                 let rest = line.replacingOccurrences(of: "x-axis ", with: "")
                 // Check for array format: x-axis [Jan, Feb, Mar]
                 if let bracketStart = rest.firstIndex(of: "["),
-                   let bracketEnd = rest.lastIndex(of: "]") {
+                   let bracketEnd = rest.lastIndex(of: "]"),
+                   bracketStart < bracketEnd {
                     // Extract label (before brackets)
                     let labelPart = String(rest[..<bracketStart]).trimmingCharacters(in: .whitespaces)
                     if !labelPart.isEmpty {
@@ -1475,7 +1477,8 @@ struct MermaidParser {
 
         // Parse values from brackets
         guard let bracketStart = valuesStr.firstIndex(of: "["),
-              let bracketEnd = valuesStr.lastIndex(of: "]") else {
+              let bracketEnd = valuesStr.lastIndex(of: "]"),
+              bracketStart < bracketEnd else {
             return nil
         }
 

@@ -302,7 +302,13 @@ public class ToolResultStorage: @unchecked Sendable {
 
         // Calculate chunk bounds
         let startIndex = fullContent.index(fullContent.startIndex, offsetBy: offset)
-        let endOffset = min(offset + length, totalLength)
+        /// Clamp the length before computing the end offset. A negative length
+        /// produces end < start (invalid range), and `offset + length` can
+        /// overflow for very large lengths.
+        let safeLength = max(0, length)
+        let endOffset = safeLength >= totalLength - offset
+            ? totalLength
+            : offset + safeLength
         let endIndex = fullContent.index(fullContent.startIndex, offsetBy: endOffset)
 
         let chunk = String(fullContent[startIndex..<endIndex])

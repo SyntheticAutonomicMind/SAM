@@ -121,7 +121,9 @@ public class ReadToolResultTool: MCPTool, @unchecked Sendable {
             defaultChunkSize = ToolResultStorage.defaultChunkSize()
         }
 
-        let length = min(requestedLength ?? defaultChunkSize, ToolResultStorage.maxChunkSize)
+        /// Clamp both ends: a zero or negative request must not reach the
+        /// storage layer, where it would produce an inverted range.
+        let length = max(1, min(requestedLength ?? defaultChunkSize, ToolResultStorage.maxChunkSize))
 
         if let requestedLength = requestedLength, requestedLength > ToolResultStorage.maxChunkSize {
             logger.warning("Requested length \(requestedLength) exceeds max \(ToolResultStorage.maxChunkSize), capped to \(ToolResultStorage.maxChunkSize)")

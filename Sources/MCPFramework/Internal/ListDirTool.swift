@@ -223,7 +223,11 @@ public class ListDirTool: MCPTool, @unchecked Sendable {
 
         /// Apply pagination.
         let totalCount = allEntries.count
-        let endIndex = min(offset + limit, totalCount)
+        /// Compute the end from the remaining entry count so `offset + limit`
+        /// cannot overflow when offset approaches Int.max.
+        let endIndex = offset >= totalCount
+            ? totalCount
+            : offset + min(limit, totalCount - offset)
         let paginatedEntries = offset < totalCount ? Array(allEntries[offset..<endIndex]) : []
         let hasMore = endIndex < totalCount
 

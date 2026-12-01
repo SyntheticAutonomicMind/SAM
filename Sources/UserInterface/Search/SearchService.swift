@@ -26,9 +26,17 @@ struct GlobalSearchResult: Identifiable {
         }
 
         /// Calculate context window around query.
-        let queryStart = lowercasedContent.distance(from: lowercasedContent.startIndex, to: range.lowerBound)
+        ///
+        /// Lowercasing is not guaranteed to preserve character counts (e.g.
+        /// "İ" lowercases to two characters). Clamp every offset computed from
+        /// the lowercased copy against the original content before using it.
+        let queryStart = min(
+            lowercasedContent.distance(from: lowercasedContent.startIndex, to: range.lowerBound),
+            messageContent.count
+        )
+        let queryLength = min(query.count, max(0, messageContent.count - queryStart))
         let contextBefore = max(0, queryStart - (maxLength / 2))
-        let contextAfter = min(messageContent.count, queryStart + query.count + (maxLength / 2))
+        let contextAfter = min(messageContent.count, queryStart + queryLength + (maxLength / 2))
 
         /// Extract excerpt with context.
         let startIndex = messageContent.index(messageContent.startIndex, offsetBy: contextBefore)
@@ -61,8 +69,18 @@ struct GlobalSearchResult: Identifiable {
             let startDistance = lowercasedExcerpt.distance(from: lowercasedExcerpt.startIndex, to: range.lowerBound)
             let endDistance = lowercasedExcerpt.distance(from: lowercasedExcerpt.startIndex, to: range.upperBound)
 
-            let attrStart = attributed.index(attributed.startIndex, offsetByCharacters: startDistance)
-            let attrEnd = attributed.index(attributed.startIndex, offsetByCharacters: endDistance)
+            /// Lowercased and original excerpts can differ in length; never
+            /// index past the attributed string.
+            let maxDistance = attributed.characters.count
+            let clampedStart = min(startDistance, maxDistance)
+            let clampedEnd = min(max(endDistance, clampedStart), maxDistance)
+
+            let attrStart = attributed.index(attributed.startIndex, offsetByCharacters: clampedStart)
+            let attrEnd = attributed.index(attributed.startIndex, offsetByCharacters: clampedEnd)
+            guard attrStart < attrEnd else {
+                searchStart = range.upperBound
+                continue
+            }
             attributed[attrStart..<attrEnd].backgroundColor = .yellow.opacity(0.3)
             attributed[attrStart..<attrEnd].foregroundColor = .primary
 
