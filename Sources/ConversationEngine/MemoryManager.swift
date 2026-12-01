@@ -124,7 +124,8 @@ public class MemoryManager: ObservableObject {
         for query: String,
         conversationId: UUID,
         limit: Int = 10,
-        similarityThreshold: Double = 0.3
+        similarityThreshold: Double = 0.3,
+        contentTypes: [MemoryContentType]? = nil
     ) async throws -> [ConversationMemory] {
         /// Use per-conversation database for memory isolation.
         let db = try getDatabaseConnection(for: conversationId)
@@ -135,8 +136,20 @@ public class MemoryManager: ObservableObject {
             let queryEmbedding = try await generateEmbedding(for: query)
             var relevantMemories: [ConversationMemory] = []
 
-            /// Get all memories from this conversation's isolated database No filter needed - the per-conversation database already contains only this conversation's memories.
-            for row in try db.prepare(memories) {
+            /// Restrict the scan in SQL when the caller only wants specific
+            /// content types. Document/RAG search otherwise scans every chat
+            /// message in the conversation and discards them afterwards.
+            let scopedMemories: Table
+            if let contentTypes, !contentTypes.isEmpty {
+                let rawValues = contentTypes.map { $0.rawValue }
+                scopedMemories = rawValues.count == 1
+                    ? memories.filter(contentType == rawValues[0])
+                    : memories.filter(rawValues.contains(contentType))
+            } else {
+                scopedMemories = memories
+            }
+
+            for row in try db.prepare(scopedMemories) {
                 guard let memoryId = UUID(uuidString: row[id]) else { continue }
                 let storedEmbedding = row[embedding]
 
@@ -154,9 +167,6 @@ public class MemoryManager: ObservableObject {
 
                 /// Include memories above similarity threshold (with keyword boost).
                 if finalSimilarity >= similarityThreshold {
-                    /// Update access statistics.
-                    try updateAccessStatistics(memoryId: memoryId, in: db)
-
                     let memory = ConversationMemory(
                         id: memoryId,
                         conversationId: conversationId,
@@ -177,6 +187,14 @@ public class MemoryManager: ObservableObject {
             relevantMemories.sort { $0.similarity > $1.similarity }
             let limitedResults = Array(relevantMemories.prefix(limit))
 
+            /// Record access only for the memories actually returned. Updating
+            /// every above-threshold row made each search do one synchronous
+            /// SQLite write per match, which dominates the scan on large
+            /// conversations.
+            for memory in limitedResults {
+                try updateAccessStatistics(memoryId: memory.id, in: db)
+            }
+
             logger.debug("SUCCESS: MEMORY_ISOLATION: Retrieved \(limitedResults.count) memories from conversation \(conversationId) isolated database")
             return limitedResults
 
@@ -191,18 +209,32 @@ public class MemoryManager: ObservableObject {
     public func searchAllConversations(
         query: String,
         limit: Int = 10,
-        similarityThreshold: Double = 0.3
+        similarityThreshold: Double = 0.3,
+        contentTypes: [MemoryContentType]? = nil
     ) async throws -> [ConversationMemory] {
         logger.debug("WARNING: MEMORY_ISOLATION: Cross-conversation search requested (searches active conversation databases)")
 
         do {
             let queryEmbedding = try await generateEmbedding(for: query)
             var relevantMemories: [ConversationMemory] = []
+            /// Track which database each hit came from so access statistics can
+            /// be updated after limiting, instead of once per match.
+            var hitDatabases: [UUID: Connection] = [:]
+
+            let scopedMemories: Table
+            if let contentTypes, !contentTypes.isEmpty {
+                let rawValues = contentTypes.map { $0.rawValue }
+                scopedMemories = rawValues.count == 1
+                    ? memories.filter(contentType == rawValues[0])
+                    : memories.filter(rawValues.contains(contentType))
+            } else {
+                scopedMemories = memories
+            }
 
             /// Search across all ACTIVE per-conversation databases.
             for (conversationId, db) in conversationDatabases {
                 do {
-                    for row in try db.prepare(memories) {
+                    for row in try db.prepare(scopedMemories) {
                         guard let memoryId = UUID(uuidString: row[id]) else { continue }
                         guard let memoryConversationId = UUID(uuidString: row[self.conversationId]) else { continue }
                         let storedEmbedding = row[embedding]
@@ -217,8 +249,6 @@ public class MemoryManager: ObservableObject {
                         let finalSimilarity = similarity + keywordBoost
 
                         if finalSimilarity >= similarityThreshold {
-                            try updateAccessStatistics(memoryId: memoryId, in: db)
-
                             let memory = ConversationMemory(
                                 id: memoryId,
                                 conversationId: memoryConversationId,
@@ -232,6 +262,7 @@ public class MemoryManager: ObservableObject {
                             context: row[context] ?? ""
                             )
                             relevantMemories.append(memory)
+                            hitDatabases[memoryId] = db
                         }
                     }
                 } catch {
@@ -243,7 +274,7 @@ public class MemoryManager: ObservableObject {
             /// Also search legacy shared database if it exists and has content.
             if let legacyDb = database {
                 do {
-                    for row in try legacyDb.prepare(memories) {
+                    for row in try legacyDb.prepare(scopedMemories) {
                         guard let memoryId = UUID(uuidString: row[id]) else { continue }
                         guard let memoryConversationId = UUID(uuidString: row[conversationId]) else { continue }
                         let storedEmbedding = row[embedding]
@@ -258,8 +289,6 @@ public class MemoryManager: ObservableObject {
                         let finalSimilarity = similarity + keywordBoost
 
                         if finalSimilarity >= similarityThreshold {
-                            try updateAccessStatistics(memoryId: memoryId, in: legacyDb)
-
                             let memory = ConversationMemory(
                                 id: memoryId,
                                 conversationId: memoryConversationId,
@@ -273,6 +302,7 @@ public class MemoryManager: ObservableObject {
                             context: row[context] ?? ""
                             )
                             relevantMemories.append(memory)
+                            hitDatabases[memoryId] = legacyDb
                         }
                     }
                 } catch {
@@ -283,6 +313,13 @@ public class MemoryManager: ObservableObject {
             /// Sort by similarity and limit results.
             relevantMemories.sort { $0.similarity > $1.similarity }
             let limitedResults = Array(relevantMemories.prefix(limit))
+
+            /// Record access only for the memories actually returned.
+            for memory in limitedResults {
+                if let db = hitDatabases[memory.id] {
+                    try updateAccessStatistics(memoryId: memory.id, in: db)
+                }
+            }
 
             logger.debug("WARNING: MEMORY_ISOLATION: Cross-conversation search found \(limitedResults.count) results across \(conversationDatabases.count) active conversations")
             return limitedResults

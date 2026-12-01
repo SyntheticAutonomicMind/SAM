@@ -24,10 +24,10 @@ public class ResearchSynthesizer {
         let ragDocuments = try await ingestContentIntoRAG(contents, conversationId: conversationId)
 
         /// Step 2: Identify key themes using semantic search.
-        let keyThemes = try await identifyKeyThemes(ragDocuments, topic: topic)
+        let keyThemes = try await identifyKeyThemes(ragDocuments, topic: topic, conversationId: conversationId)
 
         /// Step 3: Extract supporting evidence for each theme.
-        let keyFindings = try await generateKeyFindings(from: keyThemes, documents: ragDocuments, originalTopic: topic)
+        let keyFindings = try await generateKeyFindings(from: keyThemes, documents: ragDocuments, originalTopic: topic, conversationId: conversationId)
 
         /// Step 4: Calculate synthesis confidence based on source diversity and agreement.
         let confidence = calculateSynthesisConfidence(keyFindings, sourceCount: contents.count)
@@ -57,10 +57,10 @@ public class ResearchSynthesizer {
     // MARK: - Helper Methods
 
     private func ingestContentIntoRAG(_ contents: [WebPageContent], conversationId: UUID?) async throws -> [RAGDocument] {
-        /// WebResearchService.processContentThroughRAG() already ingests documents
-        /// This method just creates RAGDocument instances for semantic search queries
-        /// Duplicate ingestion would cause unnecessary processing and memory usage
-        logger.debug("Creating RAGDocument instances for synthesis (already ingested in processContentThroughRAG)")
+        /// WebResearchService.extractAndIngest() already stored every page in
+        /// memory, so this only builds the document list used to map search
+        /// hits back to their source URL and title.
+        logger.debug("Creating RAGDocument instances for synthesis (already ingested by extractAndIngest)")
 
         var ragDocuments: [RAGDocument] = []
 
@@ -79,15 +79,14 @@ public class ResearchSynthesizer {
                 ]
             )
 
-            /// NO INGESTION HERE - already done in WebResearchService.processContentThroughRAG()
-            /// Just collect RAGDocument instances for semantic search queries
+            /// No ingestion here: that would duplicate every chunk in memory.
             ragDocuments.append(ragDoc)
         }
 
         return ragDocuments
     }
 
-    private func identifyKeyThemes(_ documents: [RAGDocument], topic: String) async throws -> [ResearchTheme] {
+    private func identifyKeyThemes(_ documents: [RAGDocument], topic: String, conversationId: UUID?) async throws -> [ResearchTheme] {
         logger.debug("Identifying key themes for topic: '\(topic)'")
 
         /// Generate semantic queries to explore different aspects of the topic.
@@ -98,13 +97,14 @@ public class ResearchSynthesizer {
             do {
                 let results = try await vectorRAGService.semanticSearch(
                     query: query,
+                    conversationId: conversationId,
                     limit: 15,
                     similarityThreshold: 0.3
                 )
 
                 if !results.isEmpty {
                     let relevantDocuments = results.compactMap { result in
-                        documents.first { $0.id == result.documentId }
+                        matchDocument(for: result.content, in: documents)
                     }
 
                     let theme = ResearchTheme(
@@ -165,7 +165,7 @@ public class ResearchSynthesizer {
         guard !results.isEmpty && totalDocuments > 0 else { return 0.0 }
 
         /// Calculate strength based on: 1.
-        let documentCoverage = Double(results.count) / Double(totalDocuments)
+        let documentCoverage = min(1.0, Double(results.count) / Double(totalDocuments))
 
         /// 2.
         let averageSimilarity = results.map { $0.similarity }.reduce(0, +) / Double(results.count)
@@ -178,7 +178,7 @@ public class ResearchSynthesizer {
         return (documentCoverage * 0.4) + (averageSimilarity * 0.4) + (sourceDiversity * 0.2)
     }
 
-    private func generateKeyFindings(from themes: [ResearchTheme], documents: [RAGDocument], originalTopic: String) async throws -> [KeyFinding] {
+    private func generateKeyFindings(from themes: [ResearchTheme], documents: [RAGDocument], originalTopic: String, conversationId: UUID?) async throws -> [KeyFinding] {
         var keyFindings: [KeyFinding] = []
 
         for theme in themes.prefix(6) {
@@ -188,6 +188,7 @@ public class ResearchSynthesizer {
             do {
                 let insightResults = try await vectorRAGService.semanticSearch(
                     query: insightQuery,
+                    conversationId: conversationId,
                     limit: 10,
                     similarityThreshold: 0.4
                 )
@@ -200,7 +201,7 @@ public class ResearchSynthesizer {
 
                     /// Get supporting sources.
                     let supportingSources = insightResults.compactMap { result in
-                        documents.first { $0.id == result.documentId }
+                        matchDocument(for: result.content, in: documents)
                     }.compactMap { (doc: RAGDocument) -> ResearchSource? in
                         guard let urlString = doc.metadata["sourceURL"] as? String,
                               let url = URL(string: urlString) else {
@@ -230,6 +231,15 @@ public class ResearchSynthesizer {
         }
 
         return keyFindings.sorted { $0.confidence > $1.confidence }
+    }
+
+    /// Map a search hit back to the document it came from. SemanticSearchResult
+    /// carries no document identifier (its documentId field holds the
+    /// conversation id), so match on content: a chunk is always a substring of
+    /// the document it was created from.
+    private func matchDocument(for chunkContent: String, in documents: [RAGDocument]) -> RAGDocument? {
+        guard !chunkContent.isEmpty else { return nil }
+        return documents.first { $0.content.contains(chunkContent) }
     }
 
     private func extractKeyEvidence(from content: String, maxLength: Int) -> String {
