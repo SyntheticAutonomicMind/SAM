@@ -419,7 +419,9 @@ public class MemoryOperationsTool: ConsolidatedMCP, @unchecked Sendable {
             return errorResult("'search_memory' operation requires 'query' parameter")
         }
 
-        let limit = parameters["limit"] as? Int ?? 10
+        /// Negative limits trap inside `prefix(limit)` when the memory
+        /// manager applies them. Clamp at the tool boundary.
+        let limit = max(0, parameters["limit"] as? Int ?? 10)
 
         /// Extract similarity_threshold parameter if provided.
         var similarityThreshold: Double?

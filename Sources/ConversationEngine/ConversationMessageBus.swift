@@ -690,7 +690,8 @@ public class ConversationMessageBus: ObservableObject {
     /// Get messages for API requests (filtered for API consumption)
     /// Returns ChatMessage to avoid circular dependency with APIFramework
     public func getMessagesForAPI(limit: Int? = nil) -> [ChatMessage] {
-        let subset = limit.map { Array(messages.suffix($0)) } ?? messages
+        /// `suffix` traps on a negative count.
+        let subset = limit.map { Array(messages.suffix(max(0, $0))) } ?? messages
 
         return subset.compactMap { message in
             /// Filter out tool messages (API doesn't need them)

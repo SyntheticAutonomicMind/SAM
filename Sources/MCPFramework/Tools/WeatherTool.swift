@@ -305,7 +305,9 @@ public class WeatherTool: ConsolidatedMCP, @unchecked Sendable {
             return MCPToolResult(success: false, output: MCPOutput(content: "Could not determine location. Provide city name, coordinates, or configure location in SAM Preferences."))
         }
 
-        let days = min(parameters["days"] as? Int ?? 7, 16)
+        /// A negative day count turns `0..<min(dates.count, days)` into a
+        /// closed range with a lower bound above the upper bound.
+        let days = max(1, min(parameters["days"] as? Int ?? 7, 16))
 
         let urlString = "https://api.open-meteo.com/v1/forecast?latitude=\(coords.latitude)&longitude=\(coords.longitude)&daily=weather_code,temperature_2m_max,temperature_2m_min,apparent_temperature_max,apparent_temperature_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,sunrise,sunset&temperature_unit=celsius&wind_speed_unit=mph&precipitation_unit=inch&timezone=auto&forecast_days=\(days)"
 
@@ -368,7 +370,8 @@ public class WeatherTool: ConsolidatedMCP, @unchecked Sendable {
             return MCPToolResult(success: false, output: MCPOutput(content: "Could not determine location. Provide city name, coordinates, or configure location in SAM Preferences."))
         }
 
-        let hours = min(parameters["hours"] as? Int ?? 24, 48)
+        /// Same trap as `days` below: the hourly loop builds `0..<hours`.
+        let hours = max(1, min(parameters["hours"] as? Int ?? 24, 48))
 
         let urlString = "https://api.open-meteo.com/v1/forecast?latitude=\(coords.latitude)&longitude=\(coords.longitude)&hourly=temperature_2m,apparent_temperature,precipitation_probability,precipitation,weather_code,wind_speed_10m,relative_humidity_2m&temperature_unit=celsius&wind_speed_unit=mph&precipitation_unit=inch&timezone=auto&forecast_hours=\(hours)"
 

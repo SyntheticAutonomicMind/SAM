@@ -394,7 +394,9 @@ public class CalendarTool: ConsolidatedMCP, @unchecked Sendable {
     private func listEvents(parameters: [String: Any]) async -> MCPToolResult {
         if let accessError = await requestAccess(for: .event) { return accessError }
 
-        let daysAhead = parameters["days_ahead"] as? Int ?? 7
+        /// Clamp to a sane window. Extreme values make `date(byAdding:)`
+        /// return nil, and the force unwrap below would then trap.
+        let daysAhead = max(0, min(parameters["days_ahead"] as? Int ?? 7, 3650))
         let calendarName = parameters["calendar_name"] as? String
 
         let startDate = Date()
@@ -487,8 +489,9 @@ public class CalendarTool: ConsolidatedMCP, @unchecked Sendable {
             return MCPToolResult(success: false, output: MCPOutput(content: "Missing required parameter: query"))
         }
 
-        let daysAhead = parameters["days_ahead"] as? Int ?? 30
-        let daysBack = parameters["days_back"] as? Int ?? 30
+        let daysAhead = max(0, min(parameters["days_ahead"] as? Int ?? 30, 3650))
+        /// Negating Int.min overflows; clamp before the subtraction.
+        let daysBack = max(0, min(parameters["days_back"] as? Int ?? 30, 3650))
 
         let startDate = Calendar.current.date(byAdding: .day, value: -daysBack, to: Date())!
         let endDate = Calendar.current.date(byAdding: .day, value: daysAhead, to: Date())!

@@ -28,7 +28,10 @@ public enum TokenEstimator {
         }
 
         /// Calculate character limit (with some buffer).
-        let maxChars = Int(Double(limit) * charsPerToken * 0.95)
+        /// A non-positive limit must not produce a negative prefix count,
+        /// and a huge limit must not overflow the Double-to-Int conversion.
+        let estimatedChars = max(0, Double(limit) * charsPerToken * 0.95)
+        let maxChars = Int(min(estimatedChars, Double(text.count)))
 
         guard text.count > maxChars else {
             return text

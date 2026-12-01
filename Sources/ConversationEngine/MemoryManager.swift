@@ -197,7 +197,7 @@ public class MemoryManager: ObservableObject {
 
             /// Sort by similarity and limit results.
             relevantMemories.sort { $0.similarity > $1.similarity }
-            let limitedResults = Array(relevantMemories.prefix(limit))
+            let limitedResults = Array(relevantMemories.prefix(max(0, limit)))
 
             /// Record access only for the memories actually returned. Updating
             /// every above-threshold row made each search do one synchronous
@@ -324,7 +324,7 @@ public class MemoryManager: ObservableObject {
 
             /// Sort by similarity and limit results.
             relevantMemories.sort { $0.similarity > $1.similarity }
-            let limitedResults = Array(relevantMemories.prefix(limit))
+            let limitedResults = Array(relevantMemories.prefix(max(0, limit)))
 
             /// Record access only for the memories actually returned.
             for memory in limitedResults {
@@ -423,7 +423,9 @@ public class MemoryManager: ObservableObject {
         }
 
         allMemories.sort { $0.createdAt > $1.createdAt }
-        let results = Array(allMemories.prefix(limit))
+        /// `prefix` traps on a negative count; limits originate in tool
+        /// parameters and other callers.
+        let results = Array(allMemories.prefix(max(0, limit)))
 
         logger.debug("Retrieved \(results.count) recent memories across \(conversationDatabases.count) conversations")
         return results
