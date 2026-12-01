@@ -3,7 +3,7 @@
     {
       "version": "20261201.2",
       "release_date": "December 1, 2026",
-      "introduction": "SAM could be brought down by a tool call that pointed outside the data it was reading. A file offset past the end of the file, a negative result offset, or a Mermaid diagram with a closing bracket before its opening one was enough: the bounds check that should have caught it was missing, and Swift traps the process instead of returning an error. This release closes that class of fault across the file tools, search, Mermaid rendering and HTML extraction. Every pagination path now clamps its input, and tests that reproduce the old crashes are part of the suite.",
+      "introduction": "SAM could be brought down by a tool call that pointed outside the data it was reading. A file offset past the end of the file, a negative result limit, or a Mermaid diagram with a closing bracket before its opening one was enough: the bounds check that should have caught it was missing, and Swift traps the process instead of returning an error. This release closes that class of fault across the file tools, search, memory, calendar, weather, Spotlight, web research, document import, Mermaid rendering and HTML extraction. Every path that slices, paginates or does date arithmetic on a supplied value now clamps it first, and tests that reproduce the old crashes are part of the suite.",
       "highlights": [
         {
           "id": "out-of-range-reads-return-empty-not-a-crash",
@@ -16,6 +16,12 @@
           "icon": "list.bullet.indent",
           "title": "Pagination Cannot Overflow",
           "description": "file_search accepted negative offsets and limits and sliced an array with them. list_dir added offset and limit before checking either one, so an offset of Int.max wrapped around. Both tools now clamp the offset to the result count and derive the end from the remaining entries. read_tool_result clamps its requested chunk length the same way, and the storage layer refuses to build a chunk whose end lands before its start."
+        },
+        {
+          "id": "every-supplied-bound-is-clamped",
+          "icon": "slider.horizontal.3",
+          "title": "Every Supplied Bound Is Clamped",
+          "description": "The same missing check turned up outside the file tools. Memory search passed a negative limit to prefix(); long-term memory pruning passed negative entry counts to prefix() and could overflow its age calculation; calendar day offsets made date arithmetic return nil and crashed on the force unwrap; weather days and hours built an empty closed range; Spotlight results and document import truncation sliced with the raw value. Each path now clamps at the tool boundary, with a second check in the shared layer that owns the slice."
         }
       ],
       "bugfixes": [
@@ -46,8 +52,8 @@
         {
           "id": "pagination-regressions-are-covered",
           "icon": "checkmark.shield.fill",
-          "title": "Pagination Regressions Are Covered",
-          "description": "PaginationBoundsTests exercises read_file with an offset past the end of the file, an Int.min offset and an Int.max limit, file_search with negative offsets and limits, and list_dir with an Int.max offset. Each case previously trapped the process; each now asserts a successful, empty or clamped result."
+          "title": "Bounds Regressions Are Covered",
+          "description": "PaginationBoundsTests exercises read_file with an offset past the end of the file, an Int.min offset and an Int.max limit, file_search with negative offsets and limits, and list_dir with an Int.max offset. UntrustedLimitBoundsTests covers memory search and Spotlight result limits, and LongTermMemoryTests covers pruning with negative counts and an Int.max age. Each case previously trapped the process; each now asserts a successful, empty or clamped result."
         }
       ]
     },
