@@ -162,8 +162,11 @@ public class FileSearchTool: MCPTool, @unchecked Sendable {
 
         /// Apply pagination.
         let totalCount = allFiles.count
-        let startIndex = min(offset, totalCount)
-        let endIndex = min(startIndex + limit, totalCount)
+        /// Clamp user-supplied pagination before slicing. A negative offset or
+        /// limit would otherwise produce a negative Array index and trap.
+        let startIndex = min(max(offset, 0), totalCount)
+        let remaining = totalCount - startIndex
+        let endIndex = startIndex + min(max(limit, 0), remaining)
         let paginatedFiles = Array(allFiles[startIndex..<endIndex])
         let hasMore = endIndex < totalCount
 

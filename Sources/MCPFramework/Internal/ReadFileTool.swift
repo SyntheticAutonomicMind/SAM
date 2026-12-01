@@ -268,17 +268,27 @@ public class ReadFileTool: MCPTool, @unchecked Sendable {
         let endIndex: Int
 
         if let offset = offset {
-            /// 1-based to 0-based index.
-            startIndex = max(0, offset - 1)
-            endIndex = min(totalLines, startIndex + limit)
+            /// 1-based to 0-based index. Guard the subtraction so Int.min
+            /// cannot overflow before the bounds clamp below.
+            startIndex = offset > 1 ? offset - 1 : 0
         } else {
             /// No offset - read from beginning.
             startIndex = 0
-            endIndex = min(totalLines, limit)
+        }
+
+        /// Clamp both bounds. An offset past the end of the file must yield an
+        /// empty result, never an invalid range. Deriving the end from the
+        /// remaining line count also prevents `startIndex + limit` overflow
+        /// when a caller passes a very large limit.
+        let safeStart = min(max(startIndex, 0), totalLines)
+        let remaining = totalLines - safeStart
+        endIndex = safeStart + min(max(limit, 0), remaining)
+        if safeStart != startIndex {
+            logger.warning("read_file offset \(startIndex + 1) is past end of file (\(totalLines) lines); returning empty content")
         }
 
         /// Extract requested lines.
-        let requestedLines = Array(lines[startIndex..<endIndex])
+        let requestedLines = Array(lines[safeStart..<endIndex])
         let returnedLines = requestedLines.count
         var truncated = endIndex < totalLines
 

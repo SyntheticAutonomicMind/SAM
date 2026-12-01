@@ -462,7 +462,11 @@ public class WebOperationsTool: ConsolidatedMCP, @unchecked Sendable {
                     /// Check if there's actual text content
                     let bodyStart = lowercased.range(of: "<body")
                     let bodyEnd = lowercased.range(of: "</body>")
-                    if let start = bodyStart?.upperBound, let end = bodyEnd?.lowerBound {
+                    /// Malformed markup can place `</body>` before `<body`;
+                    /// only slice when the indices are ordered.
+                    if let start = bodyStart?.upperBound,
+                       let end = bodyEnd?.lowerBound,
+                       start <= end {
                         let bodyContent = String(lowercased[start..<end])
                         /// Remove tags and check actual text
                         let textOnly = bodyContent.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
