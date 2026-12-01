@@ -56,20 +56,12 @@ public class WebResearchService: ObservableObject, @unchecked Sendable {
             await updateResearchStatus(operation: "Searching multiple sources", progress: 0.1)
             let searchResults = try await performMultiSourceSearch(topic: topic, depth: depth)
 
-            /// Step 2: Content extraction and analysis.
+            /// Step 2: Content extraction with Vector RAG ingestion overlapped.
+            /// Pages are ingested as they arrive instead of in a second serial
+            /// pass, so the turn costs roughly the slower phase, not their sum.
             await updateResearchStatus(operation: "Extracting and analyzing content", progress: 0.3)
-            let extractedContent = try await extractContentFromResults(searchResults)
-            logger.debug("Content extraction completed: \(extractedContent.count) pages")
-
-            /// Step 3: Optional Vector RAG processing (only if conversationId available).
-            let processedContent: [WebPageContent]
-            if let conversationId = conversationId {
-                await updateResearchStatus(operation: "Processing content semantically", progress: 0.6)
-                processedContent = try await processContentThroughRAG(extractedContent, conversationId: conversationId)
-            } else {
-                logger.debug("Skipping RAG processing - no conversationId provided")
-                processedContent = extractedContent
-            }
+            let processedContent = try await extractAndIngest(searchResults, conversationId: conversationId)
+            logger.debug("Content processing completed: \(processedContent.count) pages")
 
             /// Step 4: Synthesis and report generation.
             await updateResearchStatus(operation: "Synthesizing findings", progress: 0.8)
@@ -205,6 +197,10 @@ public class WebResearchService: ObservableObject, @unchecked Sendable {
         }
     }
 
+    /// Number of page extractions allowed in flight at once. Six keeps a fast
+    /// host from queueing behind a slow one without hammering any single site.
+    private static let maxConcurrentExtractions = 6
+
     private func performMultiSourceSearch(topic: String, depth: ResearchDepth) async throws -> [SearchResult] {
         var allResults: [SearchResult] = []
         let searchOptions = SearchOptions(
@@ -218,20 +214,26 @@ public class WebResearchService: ObservableObject, @unchecked Sendable {
         logger.debug("Available search providers: \(self.searchProviders.filter(\.isAvailable).map(\.name).joined(separator: ", "))")
 
         let options = searchOptions  /// Capture as immutable for Sendable safety
-        for provider in searchProviders.filter(\.isAvailable) {
+        let providers = searchProviders.filter(\.isAvailable)
+
+        for (offset, provider) in providers.enumerated() {
             do {
                 let providerName = provider.name  /// Capture before async
                 logger.debug("Searching with provider: \(providerName)")
                 let results = try await provider.search(query: topic, options: options)
                 logger.debug("Provider \(providerName) returned \(results.count) results")
                 allResults.append(contentsOf: results)
-
-                /// Respect rate limiting between providers.
-                try await Task.sleep(for: .milliseconds(500))
-
+            } catch is CancellationError {
+                throw CancellationError()
             } catch {
-                logger.error("Search provider \(provider.name) failed: \(error)")
+                logger.warning("Search provider \(provider.name) failed: \(error)")
                 /// Continue with other providers.
+            }
+
+            /// Respect rate limiting between providers. Sleeping after the last
+            /// provider only delays a turn with no further search to do.
+            if offset < providers.count - 1 {
+                try await Task.sleep(for: .milliseconds(500))
             }
         }
 
@@ -241,70 +243,176 @@ public class WebResearchService: ObservableObject, @unchecked Sendable {
         return deduplicateAndRankResults(allResults, maxResults: depth.maxTotalResults)
     }
 
+    /// Extract pages with bounded concurrency.
     private func extractContentFromResults(_ searchResults: [SearchResult]) async throws -> [WebPageContent] {
-        var extractedContent: [WebPageContent] = []
+        guard !searchResults.isEmpty else { return [] }
 
-        for (index, result) in searchResults.enumerated() {
-            do {
-                let content = try await contentExtractor.extractContent(from: result.url)
-                extractedContent.append(content)
+        let extractor = contentExtractor
+        let extractionLogger = logger
+        let total = searchResults.count
+        let maxConcurrent = min(total, Self.maxConcurrentExtractions)
 
-                logger.debug("Extracted content from: \(result.url.lastPathComponent)")
+        var extracted: [(index: Int, content: WebPageContent)] = []
+        var completed = 0
 
-                /// Update progress.
-                let progress = 0.3 + (Double(index + 1) / Double(searchResults.count)) * 0.3
+        await withTaskGroup(of: (Int, WebPageContent?).self) { group in
+            var nextToStart = 0
+
+            while nextToStart < maxConcurrent {
+                let index = nextToStart
+                let url = searchResults[index].url
+                group.addTask {
+                    do {
+                        return (index, try await extractor.extractContent(from: url))
+                    } catch {
+                        extractionLogger.warning("Content extraction failed for \(url): \(error)")
+                        return (index, nil)
+                    }
+                }
+                nextToStart += 1
+            }
+
+            while let result = await group.next() {
+                let (index, maybeContent) = result
+                completed += 1
+
+                if let content = maybeContent {
+                    extracted.append((index: index, content: content))
+                    extractionLogger.debug("Extracted content from: \(content.url.lastPathComponent)")
+                }
+
+                let progress = 0.3 + (Double(completed) / Double(total)) * 0.3
                 await updateResearchStatus(progress: progress)
 
-            } catch {
-                logger.warning("Content extraction failed for \(result.url): \(error)")
-                /// Continue with other URLs.
+                /// Keep the pipeline full: start the next page as one finishes.
+                if nextToStart < total {
+                    let nextIndex = nextToStart
+                    let url = searchResults[nextIndex].url
+                    group.addTask {
+                        do {
+                            return (nextIndex, try await extractor.extractContent(from: url))
+                        } catch {
+                            extractionLogger.warning("Content extraction failed for \(url): \(error)")
+                            return (nextIndex, nil)
+                        }
+                    }
+                    nextToStart += 1
+                }
             }
         }
 
-        return extractedContent
+        return extracted.sorted { $0.index < $1.index }.map(\.content)
     }
 
-    private func processContentThroughRAG(_ content: [WebPageContent], conversationId: UUID) async throws -> [WebPageContent] {
-        /// Process each piece of content through the Vector RAG Service with conversation scope.
-        var successfulContent: [WebPageContent] = []
-        var failedCount = 0
-        
-        for webContent in content {
-            let ragDocument = RAGDocument(
-                id: UUID(),
-                title: webContent.title,
-                content: webContent.content,
-                type: .web,
-                conversationId: conversationId,
-                metadata: [
-                    "sourceURL": webContent.url.absoluteString,
-                    "extractedAt": ISO8601DateFormatter().string(from: webContent.extractedAt),
-                    "contentType": "web_research"
-                ]
-            )
+    /// Extract pages with bounded concurrency, ingesting each page as soon as
+    /// it arrives. Ingestion runs in the coordinating task while the remaining
+    /// pages keep downloading, so extraction and RAG overlap instead of
+    /// running as two serial passes over every source.
+    private func extractAndIngest(
+        _ searchResults: [SearchResult],
+        conversationId: UUID?
+    ) async throws -> [WebPageContent] {
+        guard !searchResults.isEmpty else { return [] }
 
-            /// Ingest into Vector RAG for semantic processing.
-            do {
-                _ = try await vectorRAGService.ingestDocument(ragDocument)
-                successfulContent.append(webContent)
-            } catch let error as VectorRAGError {
-                /// Log warning but continue processing other sources.
-                logger.warning("Source ingestion failed for \(webContent.url.absoluteString): \(error.localizedDescription)")
-                failedCount += 1
-            } catch {
-                /// Unexpected error type - log and continue.
-                logger.warning("Unexpected error ingesting source \(webContent.url.absoluteString): \(error)")
-                failedCount += 1
+        let extractor = contentExtractor
+        let extractionLogger = logger
+        let total = searchResults.count
+        let maxConcurrent = min(total, Self.maxConcurrentExtractions)
+
+        var processed: [(index: Int, content: WebPageContent, ingested: Bool)] = []
+        var extractedCount = 0
+        var ingestedCount = 0
+        var completed = 0
+
+        await withTaskGroup(of: (Int, WebPageContent?).self) { group in
+            var nextToStart = 0
+
+            while nextToStart < maxConcurrent {
+                let index = nextToStart
+                let url = searchResults[index].url
+                group.addTask {
+                    do {
+                        return (index, try await extractor.extractContent(from: url))
+                    } catch {
+                        extractionLogger.warning("Content extraction failed for \(url): \(error)")
+                        return (index, nil)
+                    }
+                }
+                nextToStart += 1
+            }
+
+            while let result = await group.next() {
+                let (index, maybeContent) = result
+                completed += 1
+
+                if let content = maybeContent {
+                    extractedCount += 1
+                    var ingested = false
+
+                    if let conversationId {
+                        do {
+                            _ = try await vectorRAGService.ingestDocument(
+                                makeRAGDocument(for: content, conversationId: conversationId)
+                            )
+                            ingested = true
+                            ingestedCount += 1
+                        } catch {
+                            extractionLogger.warning("Source ingestion failed for \(content.url.absoluteString): \(error.localizedDescription)")
+                        }
+                    }
+
+                    processed.append((index: index, content: content, ingested: ingested))
+                }
+
+                let progress = 0.3 + (Double(completed) / Double(total)) * 0.5
+                await updateResearchStatus(progress: progress)
+
+                /// Keep the pipeline full: start the next page as one finishes.
+                if nextToStart < total {
+                    let nextIndex = nextToStart
+                    let url = searchResults[nextIndex].url
+                    group.addTask {
+                        do {
+                            return (nextIndex, try await extractor.extractContent(from: url))
+                        } catch {
+                            extractionLogger.warning("Content extraction failed for \(url): \(error)")
+                            return (nextIndex, nil)
+                        }
+                    }
+                    nextToStart += 1
+                }
             }
         }
 
-        /// If ALL sources failed, throw error.
-        if successfulContent.isEmpty && !content.isEmpty {
-            throw VectorRAGError.ingestionFailed("All \(content.count) sources failed ingestion. No useable content found. Please try a different search query or topic.")
+        let ordered = processed.sorted { $0.index < $1.index }
+
+        guard conversationId != nil else {
+            return ordered.map(\.content)
         }
 
-        logger.debug("RAG processing complete: \(successfulContent.count) successful, \(failedCount) failed")
-        return successfulContent
+        /// If every extracted source failed ingestion, surface the failure
+        /// instead of silently synthesizing from nothing.
+        if extractedCount > 0 && ingestedCount == 0 {
+            throw VectorRAGError.ingestionFailed("All \(extractedCount) sources failed ingestion. No useable content found. Please try a different search query or topic.")
+        }
+
+        extractionLogger.debug("RAG processing complete: \(ingestedCount) ingested, \(extractedCount - ingestedCount) failed")
+        return ordered.filter(\.ingested).map(\.content)
+    }
+
+    private func makeRAGDocument(for webContent: WebPageContent, conversationId: UUID) -> RAGDocument {
+        RAGDocument(
+            id: UUID(),
+            title: webContent.title,
+            content: webContent.content,
+            type: .web,
+            conversationId: conversationId,
+            metadata: [
+                "sourceURL": webContent.url.absoluteString,
+                "extractedAt": ISO8601DateFormatter().string(from: webContent.extractedAt),
+                "contentType": "web_research"
+            ]
+        )
     }
 
     private func deduplicateAndRankResults(_ results: [SearchResult], maxResults: Int) -> [SearchResult] {

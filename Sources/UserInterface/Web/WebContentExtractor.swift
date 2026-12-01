@@ -5,7 +5,9 @@ import Foundation
 import Logging
 
 /// Web content extractor for clean text and metadata extraction from web pages Uses HTTP requests and HTML parsing with robots.txt compliance.
-public class WebContentExtractor {
+/// Stateless apart from immutable dependencies (URLSession is thread-safe, RobotsChecker is an actor),
+/// so a single instance can serve concurrent extractions.
+public final class WebContentExtractor: @unchecked Sendable {
     private let logger = Logger(label: "com.sam.web.ContentExtractor")
     private let robotsChecker = RobotsChecker()
     private let session: URLSession

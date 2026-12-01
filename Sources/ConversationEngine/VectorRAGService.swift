@@ -59,36 +59,36 @@ public class VectorRAGService: ObservableObject {
 
         if let pages = document.pages, !pages.isEmpty {
             /// PAGE-AWARE CHUNKING: Preserve document structure by respecting page boundaries.
-            logger.debug("WARNING: Using page-aware chunking for \(pages.count) pages")
+            logger.debug("Using page-aware chunking for \(pages.count) pages")
             chunks = try await chunkDocumentByPages(document, pages: pages)
         } else {
             /// FALLBACK: Use traditional semantic chunking for documents without page information.
-            logger.debug("WARNING: Using linear chunking (no page information available)")
+            logger.debug("Using linear chunking (no page information available)")
             chunks = try await documentChunker.chunkDocument(document)
         }
 
-        logger.debug("WARNING: CHUNKED - Created \(chunks.count) semantic chunks")
+        logger.debug("Created \(chunks.count) semantic chunks")
 
-        /// Step 2: Generate embeddings and store each chunk.
-        var processedChunks: [ProcessedChunk] = []
+        /// Drop duplicate chunks before embedding them. Mirrored pages and
+        /// repeated boilerplate would otherwise pay twice for identical vectors.
+        var seenContent = Set<String>()
+        let uniqueChunks = chunks.filter { chunk in
+            seenContent.insert(Self.normalizedChunkKey(chunk.content)).inserted
+        }
+        if uniqueChunks.count < chunks.count {
+            logger.debug("Skipped \(chunks.count - uniqueChunks.count) duplicate chunks")
+        }
+
+        /// Step 2: Store each chunk. MemoryManager generates and persists the
+        /// embedding, so generating one here as well would cost a second full
+        /// embedding pass per chunk for a vector nothing ever read.
+        var storedCount = 0
         var failedChunks: [(index: Int, error: Error)] = []
 
-        for (index, chunk) in chunks.enumerated() {
-            logger.debug("ERROR: EMBEDDING - Chunk \(index + 1)/\(chunks.count)")
+        for (index, chunk) in uniqueChunks.enumerated() {
+            logger.debug("Storing chunk \(index + 1)/\(uniqueChunks.count)")
 
             do {
-                let embedding = try await embeddingGenerator.generateEmbedding(for: chunk.content)
-                let processedChunk = ProcessedChunk(
-                    id: UUID(),
-                    documentId: document.id,
-                    chunkIndex: index,
-                    content: chunk.content,
-                    context: chunk.context,
-                    importance: chunk.importance,
-                    embedding: embedding,
-                    metadata: chunk.metadata
-                )
-
                 /// Capture storeMemory result instead of discarding with '_' This ensures we can detect storage failures and report them properly CRITICAL FIX 2: Use conversationId from guard statement (enforces non-nil) Previous bug: ??.
                 let memoryId = try await memoryManager.storeMemory(
                     content: chunk.content,
@@ -98,18 +98,18 @@ public class VectorRAGService: ObservableObject {
                     tags: ["rag", "document", document.type.rawValue] + Array(chunk.metadata.keys)
                 )
 
-                logger.debug("SUCCESS: Stored chunk \(index + 1) in memory with ID: \(memoryId)")
-                processedChunks.append(processedChunk)
+                logger.debug("Stored chunk \(index + 1) in memory with ID: \(memoryId)")
+                storedCount += 1
 
             } catch {
                 /// Track failed chunks instead of letting entire ingestion fail This allows partial success and provides detailed error reporting to SAM.
-                logger.error("ERROR: Failed to process chunk \(index + 1): \(error.localizedDescription)")
+                logger.error("Failed to process chunk \(index + 1): \(error.localizedDescription)")
                 failedChunks.append((index: index, error: error))
             }
         }
 
         /// Check if storage actually succeeded before claiming success If ALL chunks failed, throw error so SAM sees the failure.
-        if processedChunks.isEmpty {
+        if storedCount == 0 {
             let errorMessage = "Failed to store any chunks in memory. Errors: \(failedChunks.map { "Chunk \($0.index): \($0.error.localizedDescription)" }.joined(separator: ", "))"
             logger.error("CRITICAL: Document ingestion FAILED - \(errorMessage)")
             throw VectorRAGError.ingestionFailed(errorMessage)
@@ -117,25 +117,31 @@ public class VectorRAGService: ObservableObject {
 
         /// Update statistics (only for successful chunks).
         totalDocuments += 1
-        totalChunks += processedChunks.count
+        totalChunks += storedCount
 
         /// Report partial failures to SAM so user knows what happened.
         if !failedChunks.isEmpty {
-            logger.warning("WARNING: Partial ingestion - \(processedChunks.count) chunks stored, \(failedChunks.count) chunks failed")
+            logger.warning("Partial ingestion - \(storedCount) chunks stored, \(failedChunks.count) chunks failed")
         } else {
-            logger.debug("SUCCESS: INGESTED - \(document.title) with \(chunks.count) chunks")
+            logger.debug("Ingested \(document.title) with \(chunks.count) chunks")
         }
 
         return DocumentIngestionResult(
             documentId: document.id,
-            chunksCreated: processedChunks.count,
-            embeddingsGenerated: processedChunks.count,
+            chunksCreated: storedCount,
+            embeddingsGenerated: storedCount,
             processingTime: Date().timeIntervalSince(document.createdAt),
             success: true,
             partialFailure: !failedChunks.isEmpty,
             failedChunks: failedChunks.count,
             errorDetails: failedChunks.isEmpty ? nil : failedChunks.map { "Chunk \($0.index): \($0.error.localizedDescription)" }.joined(separator: "\n")
         )
+    }
+
+    /// Stable comparison key for chunk deduplication: whitespace-insensitive
+    /// and case-insensitive, so formatting differences do not defeat it.
+    private static func normalizedChunkKey(_ content: String) -> String {
+        content.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ").lowercased()
     }
 
     // MARK: - Page-Aware Chunking
@@ -354,7 +360,8 @@ public class VectorRAGService: ObservableObject {
                 for: query,
                 conversationId: conversationId,
                 limit: limit * 2,
-                similarityThreshold: similarityThreshold
+                similarityThreshold: similarityThreshold,
+                contentTypes: [.document]
             )
             logger.debug("DEBUG: Found \(filteredMemories.count) memories in conversation \(conversationId)")
         } else {
@@ -362,7 +369,8 @@ public class VectorRAGService: ObservableObject {
             let memories = try await memoryManager.searchAllConversations(
                 query: query,
                 limit: limit * 2,
-                similarityThreshold: similarityThreshold
+                similarityThreshold: similarityThreshold,
+                contentTypes: [.document]
             )
             filteredMemories = memories
         }
@@ -664,17 +672,6 @@ public struct DocumentChunk: @unchecked Sendable {
         self.importance = importance
         self.metadata = metadata
     }
-}
-
-public struct ProcessedChunk: @unchecked Sendable {
-    public let id: UUID
-    public let documentId: UUID
-    public let chunkIndex: Int
-    public let content: String
-    public let context: String
-    public let importance: Double
-    public let embedding: VectorEmbedding
-    public let metadata: [String: Any]
 }
 
 public struct VectorEmbedding: Sendable {

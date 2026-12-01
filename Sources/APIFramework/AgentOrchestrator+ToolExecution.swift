@@ -585,10 +585,6 @@ extension AgentOrchestrator {
             }
         }
 
-        /// Give the async stream time to deliver chunks to UI before waiting
-        /// Brief sleep ensures chunks reach the for-await loop in ChatWidget
-        try? await Task.sleep(nanoseconds: 50_000_000) // 50ms
-
         /// CRITICAL: Force MainActor to process pending UI updates BEFORE waiting
         /// This ensures SwiftUI has a chance to render tool cards
         /// Without this, SwiftUI won't render until we're done with the task
@@ -599,18 +595,20 @@ extension AgentOrchestrator {
 
         /// Wait for UI to acknowledge all tool cards are ready
         /// This ensures cards appear before execution starts
-        /// Timeout after 3s to prevent deadlock (UI async stream can take 3s to process chunks)
+        /// The wait is capped at 300ms: a UI that has not acknowledged by then
+        /// will not render in time to matter, and headless API clients never
+        /// acknowledge at all, so a longer cap is pure latency on every batch.
         let allToolIds = Set(toolCalls.map { $0.id })
         if !allToolIds.isEmpty {
             logger.debug("TOOL_CARD_WAIT: Waiting for \(allToolIds.count) tool cards to be acknowledged")
             let startTime = Date()
-            let timeout: TimeInterval = 3.0 // 3 seconds
+            let timeout: TimeInterval = 0.3
 
             while await MainActor.run(body: { !allToolIds.isSubset(of: self.toolCardsReady) }) {
                 /// Check timeout
                 if Date().timeIntervalSince(startTime) > timeout {
                     let acknowledged = await MainActor.run { self.toolCardsReady }
-                    logger.warning("TOOL_CARD_TIMEOUT: UI didn't acknowledge cards within 3s (acknowledged: \(acknowledged.count)/\(allToolIds.count)), proceeding anyway")
+                    logger.debug("TOOL_CARD_TIMEOUT: UI didn't acknowledge cards within 300ms (acknowledged: \(acknowledged.count)/\(allToolIds.count)), proceeding anyway")
                     break
                 }
 
@@ -631,11 +629,11 @@ extension AgentOrchestrator {
         let microReady = Int(tsReady * 1_000_000)
         logger.debug("TS:\(microReady) READY: UI acknowledged \(allToolIds.count) tool cards, proceeding with execution")
 
-        /// CRITICAL: Give SwiftUI time to actually RENDER the cards after messages array is updated
-        /// ACK happens when message is added to array, but rendering is async
-        /// 200ms ensures cards are visible before execution starts
-        try? await Task.sleep(nanoseconds: 200_000_000) // 200ms
-        logger.debug("TOOL_CARDS_RENDERED: Waited 200ms for SwiftUI rendering, starting execution now")
+        /// Give SwiftUI a moment to paint the acknowledged cards. The ACK is
+        /// sent when the row is built, so the remaining gap is one frame plus
+        /// scheduling; 50ms covers it without taxing every tool batch.
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        logger.debug("TOOL_CARDS_RENDERED: Waited 50ms for SwiftUI rendering, starting execution now")
     }
 
         /// Capture conversationId and toolMessagesByExecutionId for use in task group
