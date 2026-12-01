@@ -183,25 +183,72 @@ public class PersonalityManager: ObservableObject {
         return additions
     }
 
-    /// Merge personality additions into system prompt
+    /// Insert personality additions immediately after the Core Identity section.
+    ///
+    /// The personality establishes character and delivery style, so it belongs
+    /// next to the identity it colors - not at the top of the prompt where it
+    /// outranks the operating rules, and not at the bottom where thousands of
+    /// words of agent protocol bury it.
+    ///
+    /// Anchoring on the literal `## Core Identity` heading rather than the first
+    /// `## ` in the prompt matters: SAM Default opens with `## Current Date
+    /// Context`, so a first-heading search lands before the identity block and
+    /// silently promotes tone above the rules it is supposed to sit under.
+    ///
+    /// Placement order:
+    /// 1. After Core Identity - the normal SAM Default case.
+    /// 2. Just inside `</instructions>` - prompts that have the wrapper but no
+    ///    Core Identity heading.
+    /// 3. End of prompt - SAM Minimal and custom prompts with no headings.
+    ///
+    /// Placement is deterministic for a given (prompt, personality) pair, which
+    /// keeps the system prompt byte-stable across turns for KV-cache reuse.
     public func mergePersonalityIntoPrompt(basePrompt: String, personalityId: UUID?) -> String {
         let additions = generatePromptAdditions(for: personalityId)
-
-        if additions.isEmpty {
+        guard !additions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return basePrompt
         }
 
-        /// Add personality additions at the end of system prompt
-        let mergedPrompt = """
-        \(basePrompt)
+        let block = "\n\n" + additions.trimmingCharacters(in: .whitespacesAndNewlines) + "\n"
 
-        ---
+        // Preferred: the blank line that closes the Core Identity section, i.e.
+        // the next `## ` heading after it.
+        if let identity = basePrompt.range(of: "## Core Identity") {
+            let searchStart = identity.upperBound
+            let tail = basePrompt[searchStart...]
+            if let nextHeading = tail.range(of: "\n## ") {
+                var merged = basePrompt
+                merged.insert(contentsOf: block, at: nextHeading.lowerBound)
+                logger.debug("Merged personality after Core Identity section")
+                return merged
+            }
+            // Core Identity is the last section.
+            logger.debug("Merged personality after final Core Identity section")
+            return basePrompt + block
+        }
 
-        \(additions)
-        """
+        // No Core Identity heading. SAM Minimal's identity is a bare line with no
+        // heading of its own, so the next section boundary is the end of it:
+        // inserting before the first heading keeps the personality adjacent to the
+        // identity instead of trailing the whole prompt.
+        if let firstHeading = basePrompt.range(of: "\n## ") {
+            var merged = basePrompt
+            merged.insert(contentsOf: block, at: firstHeading.lowerBound)
+            logger.debug("Merged personality before first section heading")
+            return merged
+        }
 
-        logger.debug("Merged personality into system prompt")
-        return mergedPrompt
+        // No headings at all but the wrapper is present: stay inside it so the
+        // personality does not land after </toolUseInstructions>.
+        if let closing = basePrompt.range(of: "</instructions>") {
+            var merged = basePrompt
+            merged.insert(contentsOf: block, at: closing.lowerBound)
+            logger.debug("Merged personality inside instructions wrapper")
+            return merged
+        }
+
+        logger.debug("Merged personality at end of prompt")
+        return basePrompt + block
     }
 
     // MARK: - Persistence

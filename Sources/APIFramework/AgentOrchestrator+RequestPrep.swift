@@ -70,25 +70,27 @@ extension AgentOrchestrator {
         // Personality merge - inject right after Core Identity, not at the end.
         // The personality establishes SAM's helpful, approachable character.
         // Putting it at the end buries it under thousands of words of agent protocol.
+        //
+        // Placement lives in PersonalityManager.mergePersonalityIntoPrompt, which
+        // anchors on the `## Core Identity` heading. The previous inline version
+        // searched for the first `## ` in the prompt, which is `## Current Date
+        // Context` in SAM Default, so the personality landed at the very top -
+        // above the identity it describes and above every operating rule.
+        //
+        // Uses the shared manager rather than a fresh instance: PersonalityManager
+        // is @MainActor and only the shared instance is bound to the preferences
+        // UI, so a throwaway copy could resolve a personality the user has since
+        // changed, and re-reading UserDefaults per request is avoidable work.
         if let personalityId = conversation.settings.selectedPersonalityId {
-            let personalityManager = PersonalityManager()
-            if let personality = personalityManager.getPersonality(id: personalityId) {
-                let personalityInstructions = personality.generatePromptAdditions()
-                if !personalityInstructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    // Find the end of the Core Identity section and insert personality after it.
-                    // Core Identity ends at the "## Tool Usage" heading or equivalent.
-                    if let range = userSystemPrompt.range(of: "\n## ") {
-                        let insertionPoint = range.lowerBound
-                        userSystemPrompt.insert(
-                            contentsOf: "\n\n" + personalityInstructions + "\n",
-                            at: insertionPoint
-                        )
-                    } else {
-                        // Fallback: append if no section marker found
-                        userSystemPrompt += "\n\n" + personalityInstructions
-                    }
-                    logger.info("\(loggerPrefix): Injected personality '\(personality.name)' after Core Identity (\(personalityInstructions.count) chars)")
-                }
+            let personalityManager = PersonalityManager.shared
+            let merged = personalityManager.mergePersonalityIntoPrompt(
+                basePrompt: userSystemPrompt,
+                personalityId: personalityId
+            )
+            if merged != userSystemPrompt {
+                userSystemPrompt = merged
+                let name = personalityManager.getPersonality(id: personalityId)?.name ?? "unknown"
+                logger.info("\(loggerPrefix): Injected personality '\(name)' after Core Identity")
             }
         }
 
