@@ -6,7 +6,27 @@
         <description>Updates for SAM (Synthetic Autonomic Mind)</description>
         <language>en</language>
 
-<!-- Latest release: v20261201.1 -->
+<!-- Latest release: v20261201.2 -->
+        <item>
+            <title>SAM 20261201.2</title>
+            <description><![CDATA[
+                <h2>What's New in SAM 20261201.2</h2>
+                <ul>
+                    <li>See <a href="https://github.com/SyntheticAutonomicMind/SAM/releases/tag/20261201.2">GitHub Releases</a> for details</li>
+                </ul>
+            ]]></description>
+            <pubDate>Tue, 01 Dec 2026 23:43:29 +0000</pubDate>
+            <sparkle:releaseNotesLink>https://github.com/SyntheticAutonomicMind/SAM/releases/tag/20261201.2</sparkle:releaseNotesLink>
+            <enclosure 
+                url="https://github.com/SyntheticAutonomicMind/SAM/releases/download/20261201.2/SAM-20261201.2.zip"
+                sparkle:version="20261201.2"
+                sparkle:shortVersionString="20261201.2"
+                sparkle:edSignature="1CeKDpD8VAFF0QfAszSTPXE8VaTBKIiYjSgB/oY78L5e1Xv7RCeeliLUFGa4kf9Bb7bGZ2UjuYAhE2GeNScPAQ=="
+                length="31926122"
+                type="application/octet-stream"
+            />
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+        </item>
         <item>
             <title>SAM 20261201.1</title>
             <description><![CDATA[
