@@ -1,6 +1,77 @@
 {
   "releases": [
     {
+      "version": "20261201.1",
+      "release_date": "December 1, 2026",
+      "introduction": "SAM Default was answering \"i have cabbage and hamburger, what should I make tonight?\" by spending several minutes searching the web. The model was not confused: the prompt said its first action for \"ANY question about real-world information\" had to be a research call, listed recipes among the triggers, and closed with \"Depth over speed\" while stating no cost for over-researching. It now weighs the cost of a search against the value of the answer, and answers a question that does not need the web. The research pipeline that the old instruction was feeding is also considerably faster, and memory search had its ranking and chunk sizes corrected.",
+      "highlights": [
+        {
+          "id": "answers-sized-to-the-question",
+          "icon": "speedometer",
+          "title": "Answers Sized To The Question",
+          "description": "SAM Default states an effort budget before it states any rule that mandates a tool call. The research section now branches on whether the answer depends on information that changes: prices, availability, hours, news and versions get looked up, while cooking, explanations, technique and other stable knowledge are answered directly. The old text made a web search the required first action for \"ANY question about real-world information\", named recipes as one of the triggers, and closed with \"Depth over speed\" - a combination that turned a weeknight dinner question into a multi-minute research project. SAM Minimal gets the same rule in compressed form. Built-in prompts are generated from code on every launch, so this applies as soon as you update."
+        },
+        {
+          "id": "research-runs-several-pages-at-once",
+          "icon": "bolt.fill",
+          "title": "Research Runs Several Pages At Once",
+          "description": "Pages were downloaded one at a time: a nine-page research call spent about eleven seconds on extraction alone, then began indexing. Six pages now download concurrently, and each one is indexed as it arrives while the others are still in flight. Searches no longer sleep for half a second after the final provider, and the synthesis pass runs three broad probes instead of eight to eleven narrow ones followed by a second search per theme. A research call now costs roughly the download time of its slowest batch instead of the sum of every page."
+        },
+        {
+          "id": "runaway-tool-loops-have-a-ceiling",
+          "icon": "timer",
+          "title": "Runaway Tool Loops Have A Ceiling",
+          "description": "Each user turn now has a budget of 100 tool executions. When it is spent, the next request goes out without any tools attached, so the model has to answer from what it already gathered instead of starting another round. This is a backstop, not a limit on real work: file operations, builds and multi-step refactors use a handful of calls, not a hundred."
+        }
+      ],
+      "improvements": [
+        {
+          "id": "memory-search-ranks-exact-matches-higher",
+          "icon": "magnifyingglass",
+          "title": "Memory Search Ranks Exact Matches Higher",
+          "description": "The keyword boost meant to lift an exact-topic memory above a merely nearby one was scored against every word in the chunk. On a 300-word chunk that capped the boost at about 0.008, so it never changed a ranking. It now measures how much of the query actually appears in the memory, with a cap of 0.25, which is large enough to reorder results when the match is real."
+        },
+        {
+          "id": "chunks-fit-the-embedding",
+          "icon": "scissors",
+          "title": "Chunks Fit The Embedding",
+          "description": "Documents were split into 2,500-character chunks. Apple's sentence embedding averages everything it is given, so navigation bars, cookie notices and ads diluted the topical signal: a 2,500-character recipe page scored 0.10 against \"taco pie recipe\", while the recipe text alone at 800 characters scored 0.32. Chunks now target 800 characters with 100 characters of overlap, which also keeps them inside the embedding's 2,000-character window instead of being truncated."
+        },
+        {
+          "id": "tool-batches-start-sooner",
+          "icon": "rectangle.stack",
+          "title": "Tool Batches Start Sooner",
+          "description": "Every tool batch began with about a quarter second of deliberate waiting: a 50 ms pause, up to three seconds for the interface to acknowledge cards that headless API clients never acknowledge, then another 200 ms to let them render. The acknowledgement window is now 300 ms and the render pause is 50 ms. Cards still appear before work starts; the batch starts about 210 ms sooner, every time."
+        },
+        {
+          "id": "the-prompt-no-longer-repeats-itself",
+          "icon": "doc.on.doc",
+          "title": "The Prompt No Longer Repeats Itself",
+          "description": "The SAM Default prompt carried the same 3,500-character workflow section twice under two different titles. That cost roughly 900 tokens on every request and read as emphasis rather than as an accident. The duplicate slot is gone, and the current date guidance that had been written but never wired in is now actually included."
+        }
+      ],
+      "bugfixes": [
+        {
+          "id": "personality-sits-where-it-belongs",
+          "icon": "person.fill",
+          "title": "Personality Sits Where It Belongs",
+          "description": "Custom personality instructions were being inserted at the first section heading in the system prompt, which is not Core Identity but Current Date Context. The result was a personality block sitting above the identity it is supposed to color and above every operating rule. Placement now anchors on \"Core Identity\", with fallbacks for prompts that have no headings. Placement is deterministic, so the prompt stays byte-stable between turns for cache reuse."
+        },
+        {
+          "id": "research-stays-in-its-own-conversation",
+          "icon": "folder.fill",
+          "title": "Research Stays In Its Own Conversation",
+          "description": "Research synthesis searched every document memory SAM knew about, not just the ones in the conversation you asked from, so a report could cite a page fetched for a different conversation. Queries are now scoped to the current conversation and filtered in SQL instead of scoring rows and discarding them afterwards. Findings are matched back to their source pages by content rather than by conversation id, so the source links point at the page the quote came from."
+        },
+        {
+          "id": "cancel-stops-the-research",
+          "icon": "stop.circle.fill",
+          "title": "Cancel Stops The Research",
+          "description": "Cancelling a response during web research was swallowed inside the search loop, so the pipeline kept fetching and analyzing pages and the stop only took effect after it finished. Cancellation now propagates and the search stops when you stop it."
+        }
+      ]
+    },
+    {
       "version": "20261129.2",
       "release_date": "November 29, 2026",
       "introduction": "Two things made models served over a llama.cpp endpoint look broken: replies that never showed up, and a context size stuck at 4k no matter how much room the server actually had. Both are fixed. They turned out to share a root - SAM was guessing at numbers the server had already told it, and in one case deleting its own half-finished reply before the first word arrived. Getting that right meant going through how SAM learns anything about a model, so capability discovery is now a lookup rather than a set of built-in assumptions.",
