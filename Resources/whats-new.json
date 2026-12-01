@@ -1,6 +1,57 @@
 {
   "releases": [
     {
+      "version": "20261201.2",
+      "release_date": "December 1, 2026",
+      "introduction": "SAM could be brought down by a tool call that pointed outside the data it was reading. A file offset past the end of the file, a negative result offset, or a Mermaid diagram with a closing bracket before its opening one was enough: the bounds check that should have caught it was missing, and Swift traps the process instead of returning an error. This release closes that class of fault across the file tools, search, Mermaid rendering and HTML extraction. Every pagination path now clamps its input, and tests that reproduce the old crashes are part of the suite.",
+      "highlights": [
+        {
+          "id": "out-of-range-reads-return-empty-not-a-crash",
+          "icon": "exclamationmark.shield.fill",
+          "title": "Out-Of-Range Reads Return Empty, Not A Crash",
+          "description": "read_file built its slice directly from the offset and limit it was given. An offset past the end of the file produced an invalid range and terminated the app; an offset of Int.min overflowed before the clamp could run; and a limit near Int.max overflowed when it was added to the start. The offset is now clamped to the file's bounds and the end is computed from the number of lines that remain, so a request past the end returns an empty result and a note in the log."
+        },
+        {
+          "id": "pagination-cannot-overflow",
+          "icon": "list.bullet.indent",
+          "title": "Pagination Cannot Overflow",
+          "description": "file_search accepted negative offsets and limits and sliced an array with them. list_dir added offset and limit before checking either one, so an offset of Int.max wrapped around. Both tools now clamp the offset to the result count and derive the end from the remaining entries. read_tool_result clamps its requested chunk length the same way, and the storage layer refuses to build a chunk whose end lands before its start."
+        }
+      ],
+      "bugfixes": [
+        {
+          "id": "mermaid-diagrams-with-reversed-brackets",
+          "icon": "chart.bar.xaxis",
+          "title": "Mermaid Diagrams With Reversed Brackets",
+          "description": "The Mermaid parser paired the first opening parenthesis with the last closing one, and the first opening bracket with the last closing one. A malformed line such as a closing bracket appearing before its opening partner produced a range whose start came after its end, which crashes before any diagram is drawn. The parser now requires the indices to be ordered and leaves the label untouched when they are not."
+        },
+        {
+          "id": "search-highlights-follow-the-original-text",
+          "icon": "magnifyingglass",
+          "title": "Search Highlights Follow The Original Text",
+          "description": "Search matched against a lowercased copy of the conversation and then applied those offsets to the original string. Lowercasing does not always preserve length - a capital I with a dot lowercases to two characters - so the highlight range could run past the end of the text. Offsets are now clamped against the original string and empty ranges are skipped instead of being sliced."
+        },
+        {
+          "id": "html-extraction-survives-reversed-body-tags",
+          "icon": "globe",
+          "title": "HTML Extraction Survives Reversed Body Tags",
+          "description": "Page text extraction sliced between the first <body> and the first </body> without checking which came first. A page that closes the body before opening it produced an invalid range. The slice now runs only when the two indices are in order."
+        },
+        {
+          "id": "task-list-labels-with-colons",
+          "icon": "list.bullet.circle.fill",
+          "title": "Task List Labels With Colons",
+          "description": "Normalizing a leading label such as Step: was done by taking an index from a separately created copy of the first thirty characters and using it against the full string. Those indices are not interchangeable. The search now runs on the original string, so the spacing fix cannot trap on a task list item."
+        },
+        {
+          "id": "pagination-regressions-are-covered",
+          "icon": "checkmark.shield.fill",
+          "title": "Pagination Regressions Are Covered",
+          "description": "PaginationBoundsTests exercises read_file with an offset past the end of the file, an Int.min offset and an Int.max limit, file_search with negative offsets and limits, and list_dir with an Int.max offset. Each case previously trapped the process; each now asserts a successful, empty or clamped result."
+        }
+      ]
+    },
+    {
       "version": "20261201.1",
       "release_date": "December 1, 2026",
       "introduction": "SAM Default was answering \"i have cabbage and hamburger, what should I make tonight?\" by spending several minutes searching the web. The model was not confused: the prompt said its first action for \"ANY question about real-world information\" had to be a research call, listed recipes among the triggers, and closed with \"Depth over speed\" while stating no cost for over-researching. It now weighs the cost of a search against the value of the answer, and answers a question that does not need the web. The research pipeline that the old instruction was feeding is also considerably faster, and memory search had its ranking and chunk sizes corrected.",
