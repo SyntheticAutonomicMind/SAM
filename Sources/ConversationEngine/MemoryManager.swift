@@ -149,8 +149,16 @@ public class MemoryManager: ObservableObject {
                 scopedMemories = memories
             }
 
+            /// Aggregate scan statistics for a single diagnostic line. Logging
+            /// every row costs a synchronous write per memory per query, which
+            /// grows with the conversation and dominates debug builds.
+            var scanned = 0
+            var bestSimilarity = -Double.infinity
+            var bestContentPrefix = ""
+
             for row in try db.prepare(scopedMemories) {
                 guard let memoryId = UUID(uuidString: row[id]) else { continue }
+                scanned += 1
                 let storedEmbedding = row[embedding]
 
                 var similarity = 0.0
@@ -158,12 +166,14 @@ public class MemoryManager: ObservableObject {
                     similarity = calculateCosineSimilarity(queryEmbedding, embeddingData)
                 }
 
+                if similarity > bestSimilarity {
+                    bestSimilarity = similarity
+                    bestContentPrefix = String(row[content].prefix(60))
+                }
+
                 /// Apply keyword boost for better matching.
                 let keywordBoost = calculateKeywordBoost(query: query, content: row[content])
                 let finalSimilarity = similarity + keywordBoost
-
-                /// Log similarity scores to diagnose search failures (INFO level to ensure visibility).
-                logger.debug("SIMILARITY DEBUG: content='\(row[content].prefix(80))', similarity=\(String(format: "%.4f", similarity)), keywordBoost=\(String(format: "%.4f", keywordBoost)), final=\(String(format: "%.4f", finalSimilarity)), threshold=\(similarityThreshold)")
 
                 /// Include memories above similarity threshold (with keyword boost).
                 if finalSimilarity >= similarityThreshold {
@@ -182,6 +192,8 @@ public class MemoryManager: ObservableObject {
                     relevantMemories.append(memory)
                 }
             }
+
+            logger.debug("Memory scan: scanned=\(scanned), matched=\(relevantMemories.count), best=\(String(format: "%.4f", bestSimilarity)), threshold=\(similarityThreshold), sample='\(bestContentPrefix)'")
 
             /// Sort by similarity and limit results.
             relevantMemories.sort { $0.similarity > $1.similarity }
@@ -732,25 +744,32 @@ public class MemoryManager: ObservableObject {
     }
 
     private func calculateKeywordBoost(query: String, content: String) -> Double {
-        /// Simple keyword overlap boost without hardcoded dictionaries.
-        let queryWords = Set(query.lowercased()
-            .components(separatedBy: .whitespacesAndNewlines)
-            .filter { !$0.isEmpty && $0.count > 2 })
+        /// Fraction of the query's content words that appear in the memory.
+        /// The previous implementation used Jaccard over every word in the
+        /// content: against a long chunk the union is hundreds of words, so
+        /// the boost rounded to zero and contributed nothing to ranking.
+        /// Terms shorter than four characters are skipped because they are
+        /// mostly function words that appear in any English text.
+        let separators = CharacterSet.alphanumerics.inverted
+        let queryTerms = Set(
+            query.lowercased()
+                .components(separatedBy: separators)
+                .filter { $0.count >= 4 }
+        )
+        guard !queryTerms.isEmpty else { return 0.0 }
 
-        let contentWords = Set(content.lowercased()
-            .components(separatedBy: .whitespacesAndNewlines)
-            .filter { !$0.isEmpty && $0.count > 2 })
+        let contentTerms = Set(
+            content.lowercased()
+                .components(separatedBy: separators)
+                .filter { !$0.isEmpty }
+        )
 
-        let intersection = queryWords.intersection(contentWords)
-        let union = queryWords.union(contentWords)
+        let matched = queryTerms.intersection(contentTerms).count
+        let coverage = Double(matched) / Double(queryTerms.count)
 
-        guard !union.isEmpty else { return 0.0 }
-
-        /// Jaccard similarity as boost (0.0 to 1.0).
-        let jaccardSimilarity = Double(intersection.count) / Double(union.count)
-
-        /// Scale boost based on word overlap quality CRITICAL FIX (Bug #7): Increased max boost from 0.3 to 0.5 for better exact match ranking.
-        return min(jaccardSimilarity * 0.5, 0.5)
+        /// Cap at 0.25 so term overlap can reorder near-ties without letting
+        /// a single shared word outrank genuine semantic similarity.
+        return min(coverage * 0.25, 0.25)
     }
 
     private func updateAccessStatistics(memoryId: UUID, in db: Connection? = nil) throws {

@@ -35,7 +35,8 @@ extension AgentOrchestrator {
         samConfig: SAMConfig? = nil,
         statefulMarker: String? = nil,
         statefulMarkerMessageCount: Int? = nil,
-        retrievedMessageIds: inout Set<UUID>
+        retrievedMessageIds: inout Set<UUID>,
+        includeTools: Bool = true
     ) async throws -> LLMResponse {
         logger.debug("callLLM: Building OpenAI request for model '\(model)'")
 
@@ -356,7 +357,8 @@ extension AgentOrchestrator {
         )
         let finalRequest = await finalizeRequestWithToolsAndAlternation(
             baseRequest: baseRequest,
-            loggerPrefix: "callLLM"
+            loggerPrefix: "callLLM",
+            includeTools: includeTools
         )
 
         /// Context management is owned entirely by MessageValidator (run earlier in this function).
@@ -600,7 +602,8 @@ extension AgentOrchestrator {
         samConfig: SAMConfig? = nil,
         statefulMarker: String? = nil,
         statefulMarkerMessageCount: Int? = nil,
-        retrievedMessageIds: inout Set<UUID>
+        retrievedMessageIds: inout Set<UUID>,
+        includeTools: Bool = true
     ) async throws -> LLMResponse {
         logger.debug("callLLMStreaming: Building OpenAI streaming request for model '\(model)'")
 
@@ -962,7 +965,8 @@ extension AgentOrchestrator {
         )
         let finalRequest = await finalizeRequestWithToolsAndAlternation(
             baseRequest: baseRequest,
-            loggerPrefix: "callLLMStreaming"
+            loggerPrefix: "callLLMStreaming",
+            includeTools: includeTools
         )
 
         /// Context management is owned entirely by MessageValidator (run earlier in this function).

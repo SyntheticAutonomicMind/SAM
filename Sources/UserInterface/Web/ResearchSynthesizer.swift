@@ -27,7 +27,7 @@ public class ResearchSynthesizer {
         let keyThemes = try await identifyKeyThemes(ragDocuments, topic: topic, conversationId: conversationId)
 
         /// Step 3: Extract supporting evidence for each theme.
-        let keyFindings = try await generateKeyFindings(from: keyThemes, documents: ragDocuments, originalTopic: topic, conversationId: conversationId)
+        let keyFindings = try await generateKeyFindings(from: keyThemes)
 
         /// Step 4: Calculate synthesis confidence based on source diversity and agreement.
         let confidence = calculateSynthesisConfidence(keyFindings, sourceCount: contents.count)
@@ -112,6 +112,8 @@ public class ResearchSynthesizer {
                         relevantContent: results.map { $0.content },
                         sources: relevantDocuments,
                         strength: calculateThemeStrength(results, totalDocuments: documents.count),
+                        averageSimilarity: results.map { $0.similarity }.reduce(0, +) / Double(results.count),
+                        resultCount: results.count,
                         query: query
                     )
 
@@ -127,38 +129,17 @@ public class ResearchSynthesizer {
     }
 
     private func generateThemeQueries(for topic: String) -> [String] {
-        /// Generate diverse queries to explore different aspects of the topic.
-        let baseQueries = [
+        /// Three broad probes instead of eleven narrow ones. Every probe is a
+        /// full scan of the conversation's document memories, and the narrow
+        /// phrasings ("definition explanation", "future trends") mostly
+        /// returned the same chunks the broad probes already found. Probes
+        /// cover: the topic itself, what it involves, and what goes wrong or
+        /// could be better.
+        return [
             topic,
-            "\(topic) definition explanation",
-            "\(topic) benefits advantages",
-            "\(topic) challenges problems",
-            "\(topic) future trends",
-            "\(topic) current state",
-            "\(topic) key features",
-            "\(topic) applications uses"
+            "\(topic) key details, requirements, and how it works",
+            "\(topic) problems, alternatives, and recommendations"
         ]
-
-        /// Add topic-specific queries based on common patterns.
-        var enhancedQueries = baseQueries
-
-        if topic.lowercased().contains("technology") || topic.lowercased().contains("ai") {
-            enhancedQueries.append(contentsOf: [
-                "\(topic) implementation",
-                "\(topic) technical specifications",
-                "\(topic) performance metrics"
-            ])
-        }
-
-        if topic.lowercased().contains("market") || topic.lowercased().contains("business") {
-            enhancedQueries.append(contentsOf: [
-                "\(topic) market analysis",
-                "\(topic) industry impact",
-                "\(topic) competitive landscape"
-            ])
-        }
-
-        return enhancedQueries
     }
 
     private func calculateThemeStrength(_ results: [SemanticSearchResult], totalDocuments: Int) -> Double {
@@ -178,56 +159,47 @@ public class ResearchSynthesizer {
         return (documentCoverage * 0.4) + (averageSimilarity * 0.4) + (sourceDiversity * 0.2)
     }
 
-    private func generateKeyFindings(from themes: [ResearchTheme], documents: [RAGDocument], originalTopic: String, conversationId: UUID?) async throws -> [KeyFinding] {
+    private func generateKeyFindings(from themes: [ResearchTheme]) async throws -> [KeyFinding] {
         var keyFindings: [KeyFinding] = []
 
+        /// Findings are built from the chunks the theme search already
+        /// returned. Each theme used to run a second semantic search with an
+        /// "insights about ..." query, which re-scanned the same document
+        /// memories and mostly returned the same chunks: six extra full
+        /// scans per research call for no new material.
         for theme in themes.prefix(6) {
-            /// Generate a more specific query to extract key insights.
-            let insightQuery = "key insights about \(theme.title) related to \(originalTopic)"
+            let evidence = theme.relevantContent.prefix(5).map { content in
+                extractKeyEvidence(from: content, maxLength: 200)
+            }.filter { !$0.isEmpty }
+            guard !evidence.isEmpty else { continue }
 
-            do {
-                let insightResults = try await vectorRAGService.semanticSearch(
-                    query: insightQuery,
-                    conversationId: conversationId,
-                    limit: 10,
-                    similarityThreshold: 0.4
-                )
-
-                if !insightResults.isEmpty {
-                    /// Extract evidence from the most relevant results.
-                    let evidence = insightResults.prefix(5).map { result in
-                        extractKeyEvidence(from: result.content, maxLength: 200)
-                    }.filter { !$0.isEmpty }
-
-                    /// Get supporting sources.
-                    let supportingSources = insightResults.compactMap { result in
-                        matchDocument(for: result.content, in: documents)
-                    }.compactMap { (doc: RAGDocument) -> ResearchSource? in
-                        guard let urlString = doc.metadata["sourceURL"] as? String,
-                              let url = URL(string: urlString) else {
-                            return nil
-                        }
-                        return ResearchSource(
-                            url: url,
-                            title: doc.title,
-                            extractedAt: ISO8601DateFormatter().date(from: (doc.metadata["extractedAt"] as? String) ?? "") ?? Date(),
-                            credibilityScore: 0.7
-                        )
-                    }
-
-                    let finding = KeyFinding(
-                        title: generateFindingTitle(from: theme.title),
-                        summary: generateFindingSummary(from: evidence, theme: theme.title),
-                        evidence: evidence,
-                        confidence: calculateFindingConfidence(insightResults, themeStrength: theme.strength),
-                        supportingSources: supportingSources
-                    )
-
-                    keyFindings.append(finding)
+            /// Get supporting sources.
+            let supportingSources = theme.sources.compactMap { (doc: RAGDocument) -> ResearchSource? in
+                guard let urlString = doc.metadata["sourceURL"] as? String,
+                      let url = URL(string: urlString) else {
+                    return nil
                 }
-            } catch {
-                logger.warning("Failed to generate findings for theme '\(theme.title)': \(error)")
+                return ResearchSource(
+                    url: url,
+                    title: doc.title,
+                    extractedAt: ISO8601DateFormatter().date(from: (doc.metadata["extractedAt"] as? String) ?? "") ?? Date(),
+                    credibilityScore: 0.7
+                )
             }
+
+            let finding = KeyFinding(
+                title: generateFindingTitle(from: theme.title),
+                summary: generateFindingSummary(from: evidence, theme: theme.title),
+                evidence: evidence,
+                confidence: calculateFindingConfidence(
+                    averageSimilarity: theme.averageSimilarity,
+                    resultCount: theme.resultCount,
+                    themeStrength: theme.strength
+                ),
+                supportingSources: supportingSources
+            )
+
+            keyFindings.append(finding)
         }
 
         return keyFindings.sorted { $0.confidence > $1.confidence }
@@ -318,15 +290,14 @@ public class ResearchSynthesizer {
         }
     }
 
-    private func calculateFindingConfidence(_ searchResults: [SemanticSearchResult], themeStrength: Double) -> Double {
-        guard !searchResults.isEmpty else { return 0.0 }
+    private func calculateFindingConfidence(averageSimilarity: Double, resultCount: Int, themeStrength: Double) -> Double {
+        guard resultCount > 0 else { return 0.0 }
 
         /// Base confidence on semantic similarity and theme strength.
-        let averageSimilarity = searchResults.map { $0.similarity }.reduce(0, +) / Double(searchResults.count)
-        let resultCount = min(Double(searchResults.count) / 10.0, 1.0)
+        let coverage = min(Double(resultCount) / 10.0, 1.0)
 
         /// Combine metrics.
-        let confidence = (averageSimilarity * 0.5) + (themeStrength * 0.3) + (resultCount * 0.2)
+        let confidence = (averageSimilarity * 0.5) + (themeStrength * 0.3) + (coverage * 0.2)
 
         return min(max(confidence, 0.0), 1.0)
     }
@@ -403,13 +374,25 @@ public struct ResearchTheme {
     let relevantContent: [String]
     let sources: [RAGDocument]
     let strength: Double
+    let averageSimilarity: Double
+    let resultCount: Int
     let query: String
 
-    public init(title: String, relevantContent: [String], sources: [RAGDocument], strength: Double, query: String) {
+    public init(
+        title: String,
+        relevantContent: [String],
+        sources: [RAGDocument],
+        strength: Double,
+        averageSimilarity: Double = 0.0,
+        resultCount: Int = 0,
+        query: String
+    ) {
         self.title = title
         self.relevantContent = relevantContent
         self.sources = sources
         self.strength = strength
+        self.averageSimilarity = averageSimilarity
+        self.resultCount = resultCount
         self.query = query
     }
 }

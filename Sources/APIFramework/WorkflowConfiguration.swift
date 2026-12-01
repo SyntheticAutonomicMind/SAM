@@ -19,5 +19,33 @@ public struct WorkflowConfiguration {
         return Int(Double(defaultMaxIterations) * 0.8)
     }
 
-    /// Future: Add other workflow constants here as needed - defaultTimeout - defaultRetryAttempts - etc.
+    /// Hard ceiling on tool executions within a single user turn. Without it,
+    /// a model that keeps issuing fresh-but-unproductive tool calls can spend
+    /// the entire iteration allowance (300) before answering. Set high enough
+    /// that legitimate long workflows (builds, multi-file refactors) never hit
+    /// it; it exists to catch runaway research loops.
+    public static var maxToolCallsPerTurn: Int {
+        let stored = UserDefaults.standard.integer(forKey: "workflow.maxToolCallsPerTurn")
+        return stored > 0 ? stored : 100
+    }
+}
+
+/// Counts tool executions within one user turn and reports when the turn's
+/// budget is spent. The orchestrator uses this to withdraw tools from the next
+/// request, which forces a synthesized answer instead of another research round.
+public struct ToolTurnBudget: Sendable {
+    public let limit: Int
+    public private(set) var used: Int
+
+    public var isExhausted: Bool { used >= limit }
+    public var remaining: Int { max(0, limit - used) }
+
+    public init(limit: Int = WorkflowConfiguration.maxToolCallsPerTurn) {
+        self.limit = limit
+        self.used = 0
+    }
+
+    public mutating func record(calls: Int) {
+        used += calls
+    }
 }

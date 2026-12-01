@@ -832,6 +832,10 @@ public class AgentOrchestrator: ObservableObject, IterationController {
         /// Count of consecutive iterations where ALL tool calls were duplicates.
         var duplicateToolCallCount: Int
 
+        /// Tool executions completed so far in this user turn. Once spent, the
+        /// model is called without tools so it has to answer with what it has.
+        var toolBudget: ToolTurnBudget
+
         // MARK: - Continuation Status
 
         /// Whether to use continuation response from previous iteration.
@@ -941,6 +945,7 @@ public class AgentOrchestrator: ObservableObject, IterationController {
             self.lastIterationHadToolResults = false
             self.previousToolCallSignatures = []
             self.duplicateToolCallCount = 0
+            self.toolBudget = ToolTurnBudget()
 
             /// Continuation status.
             self.useContinuationResponse = false
@@ -1393,7 +1398,11 @@ public class AgentOrchestrator: ObservableObject, IterationController {
                 let hasToolResults = context.toolsExecutedInWorkflow
                 let iterationCount = context.iteration
                 let nudge: String
-                if hasToolResults && iterationCount >= 3 {
+                if context.toolBudget.isExhausted {
+                    // The per-turn tool budget is spent: tools are no longer
+                    // offered on this request, so the model must synthesize.
+                    nudge = "Tool budget for this turn is exhausted. Answer the user now using the results you already have. Do not request more tools."
+                } else if hasToolResults && iterationCount >= 3 {
                     // Model has been going for several rounds with tools - nudge hard toward synthesis
                     nudge = "You have gathered sufficient data. Present your findings to the user now."
                 } else if hasToolResults {
@@ -1458,7 +1467,8 @@ public class AgentOrchestrator: ObservableObject, IterationController {
                                 samConfig: samConfig,
                                 statefulMarker: context.currentStatefulMarker,
                                 statefulMarkerMessageCount: context.statefulMarkerMessageCount,
-                                retrievedMessageIds: &context.retrievedMessageIds
+                                retrievedMessageIds: &context.retrievedMessageIds,
+                                includeTools: !context.toolBudget.isExhausted
                             )
                             forcedTrimThreshold = nil
                             break  /// Success - exit retry loop
@@ -1543,7 +1553,8 @@ public class AgentOrchestrator: ObservableObject, IterationController {
                                 samConfig: samConfig,
                                 statefulMarker: context.currentStatefulMarker,
                                 statefulMarkerMessageCount: context.statefulMarkerMessageCount,
-                                retrievedMessageIds: &context.retrievedMessageIds
+                                retrievedMessageIds: &context.retrievedMessageIds,
+                                includeTools: !context.toolBudget.isExhausted
                             )
                             forcedTrimThreshold = nil
                             break  /// Success - exit retry loop
@@ -1998,6 +2009,19 @@ public class AgentOrchestrator: ObservableObject, IterationController {
                         )
                     }
                 )
+
+                /// PER-TURN TOOL BUDGET: count executions, not iterations, because a
+                /// single round can fan out into many calls. Once the budget is spent
+                /// the next request goes out without tools, so the model has to answer.
+                let wasExhausted = context.toolBudget.isExhausted
+                context.toolBudget.record(calls: actualToolCalls.count)
+                if !wasExhausted && context.toolBudget.isExhausted {
+                    logger.warning("TOOL_BUDGET_EXHAUSTED", metadata: [
+                        "toolCalls": .stringConvertible(context.toolBudget.used),
+                        "limit": .stringConvertible(context.toolBudget.limit),
+                        "iteration": .stringConvertible(context.iteration + 1)
+                    ])
+                }
 
                 /// ROUND TRACKING: Capture tool calls and results for this iteration.
                 for toolCall in actualToolCalls {
