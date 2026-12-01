@@ -586,7 +586,9 @@ public class WebSearchTool: MCPTool, @unchecked Sendable {
             )
         }
 
-        let maxResults = parameters["max_results"] as? Int ?? 10
+        /// `performSimpleSearch` slices with `prefix(maxResults)`, which
+        /// traps on a negative count.
+        let maxResults = max(0, parameters["max_results"] as? Int ?? 10)
 
         logger.debug("Search request: query='\(query)', max_results=\(maxResults)")
 

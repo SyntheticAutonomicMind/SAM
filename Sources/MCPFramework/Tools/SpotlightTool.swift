@@ -119,6 +119,14 @@ public class SpotlightTool: ConsolidatedMCP, @unchecked Sendable {
         }
     }
 
+    // MARK: - Parameter Bounds
+
+    /// Clamp a user-supplied result limit. `Array.prefix` traps on a
+    /// negative count, and Spotlight results are sliced with it below.
+    static func clampMaxResults(_ requested: Int?) -> Int {
+        max(0, requested ?? 25)
+    }
+
     // MARK: - mdfind Execution
 
     private func runMdfind(args: [String], maxResults: Int) async -> (output: String, exitCode: Int32) {
@@ -220,7 +228,7 @@ public class SpotlightTool: ConsolidatedMCP, @unchecked Sendable {
             return MCPToolResult(success: false, output: MCPOutput(content: "Missing required parameter: query"))
         }
 
-        let maxResults = parameters["max_results"] as? Int ?? 25
+        let maxResults = Self.clampMaxResults(parameters["max_results"] as? Int)
         let directory = parameters["directory"] as? String
         let fileType = parameters["file_type"] as? String
 
@@ -259,7 +267,7 @@ public class SpotlightTool: ConsolidatedMCP, @unchecked Sendable {
             return MCPToolResult(success: false, output: MCPOutput(content: "Missing required parameter: query"))
         }
 
-        let maxResults = parameters["max_results"] as? Int ?? 25
+        let maxResults = Self.clampMaxResults(parameters["max_results"] as? Int)
         let directory = parameters["directory"] as? String
 
         var args: [String] = []
@@ -293,7 +301,7 @@ public class SpotlightTool: ConsolidatedMCP, @unchecked Sendable {
             return MCPToolResult(success: false, output: MCPOutput(content: "Missing required parameter: value"))
         }
 
-        let maxResults = parameters["max_results"] as? Int ?? 25
+        let maxResults = Self.clampMaxResults(parameters["max_results"] as? Int)
         let directory = parameters["directory"] as? String
 
         var args = ["\(attribute) == '\(value)'"]
@@ -355,8 +363,8 @@ public class SpotlightTool: ConsolidatedMCP, @unchecked Sendable {
 
     @MainActor
     private func recentFiles(parameters: [String: Any]) async -> MCPToolResult {
-        let hours = parameters["hours"] as? Int ?? 24
-        let maxResults = parameters["max_results"] as? Int ?? 25
+        let hours = max(1, min(parameters["hours"] as? Int ?? 24, 24 * 365))
+        let maxResults = Self.clampMaxResults(parameters["max_results"] as? Int)
         let directory = parameters["directory"] as? String
         let fileType = parameters["file_type"] as? String
 

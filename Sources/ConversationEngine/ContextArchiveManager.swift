@@ -532,7 +532,7 @@ public class ContextArchiveManager: ObservableObject {
 
         // Sort by relevance and limit
         results.sort { $0.relevance > $1.relevance }
-        return results.prefix(limit).map { $0.chunk }
+        return results.prefix(max(0, limit)).map { $0.chunk }
     }
 
     /// Recall history by time (recent, early, or specific range)
@@ -781,7 +781,7 @@ public class ContextArchiveProviderAdapter: ContextArchiveProvider {
 
         // Sort by relevance and return top results
         allResults.sort { $0.relevance > $1.relevance }
-        return allResults.prefix(limit).map { $0.chunk }
+        return allResults.prefix(max(0, limit)).map { $0.chunk }
     }
 
     /// Get memory map for an entire topic (aggregated from all conversations)

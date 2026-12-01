@@ -98,8 +98,9 @@ public class WebResearchService: ObservableObject, @unchecked Sendable {
 
         let searchResults = try await performMultiSourceSearch(topic: query, depth: .shallow)
 
-        /// Limit results to maxResults and return.
-        return Array(searchResults.prefix(maxResults))
+        /// Limit results. Clamped because `prefix` traps on a negative count
+        /// and this is also called with values sourced from tool parameters.
+        return Array(searchResults.prefix(max(0, maxResults)))
     }
 
     /// Research current events and news for time-sensitive information.
@@ -428,7 +429,7 @@ public class WebResearchService: ObservableObject, @unchecked Sendable {
         }
 
         /// Sort by relevance score and limit results.
-        return Array(uniqueResults.sorted { $0.relevanceScore > $1.relevanceScore }.prefix(maxResults))
+        return Array(uniqueResults.sorted { $0.relevanceScore > $1.relevanceScore }.prefix(max(0, maxResults)))
     }
 
     // MARK: - News Processing

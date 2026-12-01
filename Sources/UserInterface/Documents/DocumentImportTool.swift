@@ -174,7 +174,8 @@ public class DocumentImportTool: MCPTool, @unchecked Sendable {
             }
         }
 
-        let maxLength = parameters["max_length"] as? Int ?? 8000
+        /// A negative value would reach `String.prefix(_:)` and trap.
+        let maxLength = max(0, parameters["max_length"] as? Int ?? 8000)
 
         logger.debug("Document import request: url='\(urlString)', maxLength=\(maxLength), conversationId=\(context.conversationId?.uuidString ?? "nil")")
 

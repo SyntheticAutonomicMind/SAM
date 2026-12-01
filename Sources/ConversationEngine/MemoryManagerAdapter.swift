@@ -114,7 +114,7 @@ public class MemoryManagerAdapter: MemoryManagerProtocol, @unchecked Sendable {
         }
 
         let memories = try await memoryManager.getAllMemories(for: uuid)
-        let limitedMemories = Array(memories.prefix(limit))
+        let limitedMemories = Array(memories.prefix(max(0, limit)))
 
         return limitedMemories.map { memory in
             ConversationMemoryAdapter(memory: memory)

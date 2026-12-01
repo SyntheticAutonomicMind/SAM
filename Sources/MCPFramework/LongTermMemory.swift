@@ -1540,11 +1540,14 @@ public class LongTermMemory: ObservableObject {
         maxSolutions: Int? = nil,
         maxPatterns: Int? = nil
     ) -> (removed: Int, remaining: Int) {
-        let ageDays = maxAgeDays ?? limits.maxAgeDays
-        let confidence = minConfidence ?? limits.minConfidence
-        let maxDisc = maxDiscoveries ?? limits.maxDiscoveries
-        let maxSol = maxSolutions ?? limits.maxSolutions
-        let maxPat = maxPatterns ?? limits.maxPatterns
+        /// These values can arrive straight from tool parameters. A negative
+        /// count traps inside `prefix(_:)`, and a huge day count overflows
+        /// `ageDays * 86400`.
+        let ageDays = max(0, min(maxAgeDays ?? limits.maxAgeDays, 36500))
+        let confidence = min(max(minConfidence ?? limits.minConfidence, 0.0), 1.0)
+        let maxDisc = max(0, maxDiscoveries ?? limits.maxDiscoveries)
+        let maxSol = max(0, maxSolutions ?? limits.maxSolutions)
+        let maxPat = max(0, maxPatterns ?? limits.maxPatterns)
 
         let before = totalEntries
         let now = Date().timeIntervalSince1970

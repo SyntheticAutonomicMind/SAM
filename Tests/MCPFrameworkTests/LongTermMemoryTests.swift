@@ -52,6 +52,26 @@ final class LongTermMemoryTests: XCTestCase {
         XCTAssertTrue(discoveries[0].fact.contains(/20\d{2}-\d{2}-\d{2}/))
     }
 
+    // MARK: - Prune Bounds Tests
+
+    @MainActor
+    func testPruneWithNegativeCountsDoesNotCrash() {
+        let ltm = LongTermMemory()
+        ltm.addDiscovery("First discovery")
+        ltm.addDiscovery("Second discovery")
+
+        /// Negative counts used to reach `prefix(_:)` and trap, and
+        /// `Int.max` days used to overflow `ageDays * 86400`.
+        let result = ltm.prune(
+            maxAgeDays: Int.max,
+            maxDiscoveries: -5,
+            maxSolutions: Int.min,
+            maxPatterns: -1
+        )
+
+        XCTAssertGreaterThanOrEqual(result.remaining, 0)
+    }
+
     // MARK: - Corroboration Tests
 
     func testAddCorroboration_PromotesToTrusted() async throws {
