@@ -1,7 +1,7 @@
 blank_issues_enabled: false
 contact_links:
   - name: 💬 GitHub Discussions - Questions & Support
-    url: https://github.com/SyntheticAutonomicMind/SAM/discussions
+    url: https://github.com/orgs/SyntheticAutonomicMind/discussions
     about: |
       Please use GitHub Discussions for:
       - General questions ("How do I...?")

@@ -554,7 +554,7 @@ Update README.md for:
 
 ## Questions?
 
-- Open a [GitHub Discussion](https://github.com/SyntheticAutonomicMind/SAM/discussions) for questions
+- Open a [GitHub Discussion](https://github.com/orgs/SyntheticAutonomicMind/discussions) for questions
 - Check existing issues and PRs for similar work
 - Reach out to maintainers for guidance on larger contributions
 

@@ -11,7 +11,7 @@ body:
         **Have you checked if this already exists?**
         - 📚 [Documentation](https://www.syntheticautonomicmind.org) - Feature may already be available
         - 🔍 [Existing Issues](https://github.com/SyntheticAutonomicMind/SAM/issues) - Someone may have already requested this
-        - 💬 [Discussions](https://github.com/SyntheticAutonomicMind/SAM/discussions) - Discuss ideas with the community first
+        - 💬 [Discussions](https://github.com/orgs/SyntheticAutonomicMind/discussions) - Discuss ideas with the community first
         
         **SAM's current capabilities:**
         - 🎤 Voice control with "Hey SAM" activation
@@ -30,7 +30,7 @@ body:
     attributes:
       label: Pre-submission Checklist
       options:
-        - label: I have searched [existing issues](https://github.com/SyntheticAutonomicMind/SAM/issues) and [discussions](https://github.com/SyntheticAutonomicMind/SAM/discussions)
+        - label: I have searched [existing issues](https://github.com/SyntheticAutonomicMind/SAM/issues) and [discussions](https://github.com/orgs/SyntheticAutonomicMind/discussions)
           required: true
         - label: I have read the [documentation](https://www.syntheticautonomicmind.org) and confirmed this feature doesn't exist
           required: true

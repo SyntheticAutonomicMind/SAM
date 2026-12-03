@@ -10,7 +10,7 @@ body:
         
         **Have you checked these resources first?**
         - 📚 [Documentation](https://www.syntheticautonomicmind.org)
-        - 💬 [GitHub Discussions](https://github.com/SyntheticAutonomicMind/SAM/discussions) - For questions and support
+        - 💬 [GitHub Discussions](https://github.com/orgs/SyntheticAutonomicMind/discussions) - For questions and support
         - 🔍 [Existing Issues](https://github.com/SyntheticAutonomicMind/SAM/issues) - Your issue may already be reported
         
         **Common issues with quick fixes:**
@@ -31,7 +31,7 @@ body:
           required: true
         - label: I have searched [existing issues](https://github.com/SyntheticAutonomicMind/SAM/issues)
           required: true
-        - label: I have checked [GitHub Discussions](https://github.com/SyntheticAutonomicMind/SAM/discussions)
+        - label: I have checked [GitHub Discussions](https://github.com/orgs/SyntheticAutonomicMind/discussions)
           required: true
         - label: I have tried restarting SAM
           required: true
