@@ -1,3 +1,6 @@
+<!-- SPDX-License-Identifier: CC-BY-NC-4.0 -->
+<!-- SPDX-FileCopyrightText: Copyright (c) 2025-2026 Andrew Wyatt (Fewtarius) -->
+
 # Generic Session Start - SAM Development
 
 **Purpose:** This document provides complete context for starting a brand new SAM development session when no prior session context is available.

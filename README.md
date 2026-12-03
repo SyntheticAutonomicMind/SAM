@@ -1,3 +1,6 @@
+<!-- SPDX-License-Identifier: CC-BY-NC-4.0 -->
+<!-- SPDX-FileCopyrightText: Copyright (c) 2025-2026 Andrew Wyatt (Fewtarius) and contributors -->
+
 # SAM - Synthetic Autonomic Mind
 
 **A native macOS AI assistant that remembers, gets work done, and keeps your data on your Mac.**

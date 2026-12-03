@@ -1,3 +1,6 @@
+<!-- SPDX-License-Identifier: CC-BY-NC-4.0 -->
+<!-- SPDX-FileCopyrightText: Copyright (c) 2025-2026 Andrew Wyatt (Fewtarius) -->
+
 func processChatCompletion(_ request: OpenAIChatRequest) async throws -> ServerOpenAIChatResponse
     func processStreamingChatCompletion(_ request: OpenAIChatRequest) async throws -> AsyncThrowingStream<ServerOpenAIChatStreamChunk, Error>
     func getAvailableModels() async throws -> ServerOpenAIModelsResponse

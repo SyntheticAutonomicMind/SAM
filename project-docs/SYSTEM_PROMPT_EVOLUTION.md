@@ -1,3 +1,6 @@
+<!-- SPDX-License-Identifier: CC-BY-NC-4.0 -->
+<!-- SPDX-FileCopyrightText: Copyright (c) 2025-2026 Andrew Wyatt (Fewtarius) -->
+
 # System Prompt Evolution
 
 **Purpose:** Track changes to SAM's system prompt over time, documenting rationale and impact.

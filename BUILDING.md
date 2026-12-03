@@ -1,3 +1,6 @@
+<!-- SPDX-License-Identifier: CC-BY-NC-4.0 -->
+<!-- SPDX-FileCopyrightText: Copyright (c) 2025-2026 Andrew Wyatt (Fewtarius) -->
+
 # Building SAM (Synthetic Autonomic Mind)
 
 This document explains how to build SAM on macOS. SAM requires modern development tools and is optimized for Apple Silicon.

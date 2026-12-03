@@ -1,3 +1,6 @@
+<!-- SPDX-License-Identifier: CC-BY-NC-4.0 -->
+<!-- SPDX-FileCopyrightText: Copyright (c) 2025-2026 Andrew Wyatt (Fewtarius) -->
+
 # Third-Party Licenses
 
 This directory contains the licenses for all third-party dependencies used in SAM (Synthetic Autonomic Mind).

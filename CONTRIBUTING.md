@@ -1,3 +1,6 @@
+<!-- SPDX-License-Identifier: CC-BY-NC-4.0 -->
+<!-- SPDX-FileCopyrightText: Copyright (c) 2025-2026 Andrew Wyatt (Fewtarius) -->
+
 # Contributing to SAM
 
 Thank you for your interest in contributing to SAM (Synthetic Autonomic Mind)! This document provides guidelines and information for contributors.

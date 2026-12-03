@@ -1,3 +1,6 @@
+<!-- SPDX-License-Identifier: CC-BY-NC-4.0 -->
+<!-- SPDX-FileCopyrightText: Copyright (c) 2025-2026 Andrew Wyatt (Fewtarius) -->
+
 # CLIO Integration with SAM API - Proxy Mode Usage
 
 > **NOTE:** This document describes planned functionality that is not yet implemented. SAM does not currently include a local HTTP API server. This document is retained as a specification for future implementation.
