@@ -11,7 +11,7 @@ I built SAM for my wife. She wanted an AI assistant that could work with her doc
 [![Platform](https://img.shields.io/badge/platform-macOS%2014.0%2B-lightgrey.svg)](https://www.apple.com/macos/)
 [![Swift](https://img.shields.io/badge/swift-6.0%2B-orange.svg)](https://swift.org/)
 
-[Website](https://www.syntheticautonomicmind.org) | [Download](https://github.com/SyntheticAutonomicMind/SAM/releases) | [Part of Synthetic Autonomic Mind](https://github.com/SyntheticAutonomicMind)
+[Website](https://www.syntheticautonomicmind.org) | [Download](https://github.com/SyntheticAutonomicMind/SAM/releases) | [Discussions](https://github.com/orgs/SyntheticAutonomicMind/discussions) | [Part of Synthetic Autonomic Mind](https://github.com/SyntheticAutonomicMind)
 
 ---
 
@@ -210,6 +210,6 @@ SAM is part of [Synthetic Autonomic Mind](https://github.com/SyntheticAutonomicM
 
 **GPL-3.0-only** - See [LICENSE](LICENSE) for details.
 
-Created by Andrew Wyatt (Fewtarius) · [syntheticautonomicmind.org](https://www.syntheticautonomicmind.org) · [github.com/SyntheticAutonomicMind/SAM](https://github.com/SyntheticAutonomicMind/SAM)
+Created by Andrew Wyatt (Fewtarius) · [syntheticautonomicmind.org](https://www.syntheticautonomicmind.org) · [github.com/SyntheticAutonomicMind/SAM](https://github.com/SyntheticAutonomicMind/SAM) · [Discussions](https://github.com/orgs/SyntheticAutonomicMind/discussions)
 
 Built with open source: [MLX](https://github.com/ml-explore/mlx-swift) · [llama.cpp](https://github.com/ggerganov/llama.cpp) · [Sparkle](https://sparkle-project.org)
