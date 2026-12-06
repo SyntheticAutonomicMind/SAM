@@ -8,6 +8,33 @@
 
 <!-- Development releases (from appcast-dev-items.xml) -->
 <item>
+    <title>SAM 20261206.1-dev.1</title>
+    <description><![CDATA[
+        <h2>SAM 20261206.1-dev.1 (Development Build)</h2>
+        <p><strong>⚠️ This is a DEVELOPMENT release for testing purposes.</strong></p>
+        <h3>What's New:</h3>
+        <ul>
+            <li>See <a href="https://github.com/SyntheticAutonomicMind/SAM/releases/tag/20261206.1-dev.1">GitHub Releases</a> for details</li>
+        </ul>
+        <h3>Known Issues:</h3>
+        <ul>
+            <li>Development builds may contain bugs and incomplete features</li>
+        </ul>
+    ]]></description>
+    <pubDate>Sun, 06 Dec 2026 10:24:48 +0000</pubDate>
+    <sparkle:releaseNotesLink>https://github.com/SyntheticAutonomicMind/SAM/releases/tag/20261206.1-dev.1</sparkle:releaseNotesLink>
+    <sparkle:channel>development</sparkle:channel>
+    <enclosure 
+        url="https://github.com/SyntheticAutonomicMind/SAM/releases/download/20261206.1-dev.1/SAM-20261206.1-dev.1.zip"
+        sparkle:version="20261206.1-dev.1"
+        sparkle:shortVersionString="20261206.1-dev.1"
+        sparkle:edSignature="RhWX8S5JXQC0X4lkKcgNiRyw1AHngks3zvQuqeoGo1o2vaVn3FEcgTIXz2XUoPoNlxKwtOldxcBWyAVz8YFbAQ=="
+        length="31926143"
+        type="application/octet-stream"
+    />
+    <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+</item>
+<item>
     <title>SAM 20261108.1-dev.1</title>
     <description><![CDATA[
         <h2>SAM 20261108.1-dev.1 (Development Build)</h2>
@@ -1386,6 +1413,86 @@
 </item>
 
 <!-- Stable releases (fallback from appcast.xml) -->
+        <item>
+            <title>SAM 20261201.2</title>
+            <description><![CDATA[
+                <h2>What's New in SAM 20261201.2</h2>
+                <ul>
+                    <li>See <a href="https://github.com/SyntheticAutonomicMind/SAM/releases/tag/20261201.2">GitHub Releases</a> for details</li>
+                </ul>
+            ]]></description>
+            <pubDate>Tue, 01 Dec 2026 23:43:29 +0000</pubDate>
+            <sparkle:releaseNotesLink>https://github.com/SyntheticAutonomicMind/SAM/releases/tag/20261201.2</sparkle:releaseNotesLink>
+            <enclosure 
+                url="https://github.com/SyntheticAutonomicMind/SAM/releases/download/20261201.2/SAM-20261201.2.zip"
+                sparkle:version="20261201.2"
+                sparkle:shortVersionString="20261201.2"
+                sparkle:edSignature="1CeKDpD8VAFF0QfAszSTPXE8VaTBKIiYjSgB/oY78L5e1Xv7RCeeliLUFGa4kf9Bb7bGZ2UjuYAhE2GeNScPAQ=="
+                length="31926122"
+                type="application/octet-stream"
+            />
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+        </item>
+        <item>
+            <title>SAM 20261201.1</title>
+            <description><![CDATA[
+                <h2>What's New in SAM 20261201.1</h2>
+                <ul>
+                    <li>See <a href="https://github.com/SyntheticAutonomicMind/SAM/releases/tag/20261201.1">GitHub Releases</a> for details</li>
+                </ul>
+            ]]></description>
+            <pubDate>Tue, 01 Dec 2026 11:02:01 +0000</pubDate>
+            <sparkle:releaseNotesLink>https://github.com/SyntheticAutonomicMind/SAM/releases/tag/20261201.1</sparkle:releaseNotesLink>
+            <enclosure 
+                url="https://github.com/SyntheticAutonomicMind/SAM/releases/download/20261201.1/SAM-20261201.1.zip"
+                sparkle:version="20261201.1"
+                sparkle:shortVersionString="20261201.1"
+                sparkle:edSignature="3XnWKrCn8JaHSe7SG/GRVaWy6qYIxDLxrp8s87DUDotbqR045tA8VcnAnIANYGZJoUO4k+uF5rMWaz3ANFP4Dw=="
+                length="31921104"
+                type="application/octet-stream"
+            />
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+        </item>
+        <item>
+            <title>SAM 20261129.2</title>
+            <description><![CDATA[
+                <h2>What's New in SAM 20261129.2</h2>
+                <ul>
+                    <li>See <a href="https://github.com/SyntheticAutonomicMind/SAM/releases/tag/20261129.2">GitHub Releases</a> for details</li>
+                </ul>
+            ]]></description>
+            <pubDate>Sun, 29 Nov 2026 21:12:11 +0000</pubDate>
+            <sparkle:releaseNotesLink>https://github.com/SyntheticAutonomicMind/SAM/releases/tag/20261129.2</sparkle:releaseNotesLink>
+            <enclosure 
+                url="https://github.com/SyntheticAutonomicMind/SAM/releases/download/20261129.2/SAM-20261129.2.zip"
+                sparkle:version="20261129.2"
+                sparkle:shortVersionString="20261129.2"
+                sparkle:edSignature="PVf6YBgzw4zjGdYWZzopxK1lPLFPcYVhtE48w9Gk0po0QxJWeIZ2LPtrGKgs/tWZwXZ/LNeVFuX5FXtzqe2SAQ=="
+                length="31898864"
+                type="application/octet-stream"
+            />
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+        </item>
+        <item>
+            <title>SAM 20261129.1</title>
+            <description><![CDATA[
+                <h2>What's New in SAM 20261129.1</h2>
+                <ul>
+                    <li>See <a href="https://github.com/SyntheticAutonomicMind/SAM/releases/tag/20261129.1">GitHub Releases</a> for details</li>
+                </ul>
+            ]]></description>
+            <pubDate>Sun, 29 Nov 2026 10:35:48 +0000</pubDate>
+            <sparkle:releaseNotesLink>https://github.com/SyntheticAutonomicMind/SAM/releases/tag/20261129.1</sparkle:releaseNotesLink>
+            <enclosure 
+                url="https://github.com/SyntheticAutonomicMind/SAM/releases/download/20261129.1/SAM-20261129.1.zip"
+                sparkle:version="20261129.1"
+                sparkle:shortVersionString="20261129.1"
+                sparkle:edSignature="elmy+FWN8KN97ImdaC0eFRnHUoYch++/ba5pNi6LJwZq5MAtsTNJITB+MCdzII6GAbchYK1KnUXitvC0rtSGDA=="
+                length="31863318"
+                type="application/octet-stream"
+            />
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+        </item>
         <item>
             <title>SAM 20261106.1</title>
             <description><![CDATA[
