@@ -1047,12 +1047,14 @@ final class WebRouterSearchProvider: SearchProvider, @unchecked Sendable {
 
     // MARK: - Arguments
 
+    /// The query goes last, after `--`, so a query that starts with a dash (such as `-webkit-`) is not read as a flag.
+    /// `--no-data-apis` skips the CLI's local listing of matching data-API endpoints, which SAM does not use.
     static func searchArguments(query: String, maxResults: Int, recency: String?) -> [String] {
-        var arguments = ["search", query, "--max-results", String(max(1, maxResults))]
+        var arguments = ["search", "--max-results", String(max(1, maxResults)), "--no-data-apis"]
         if let recency = recency {
             arguments += ["--recency", recency]
         }
-        return arguments
+        return arguments + ["--", query]
     }
 
     static func recency(for restriction: DateRestriction) -> String {
@@ -1144,7 +1146,11 @@ final class WebRouterSearchProvider: SearchProvider, @unchecked Sendable {
         if let date = full.date(from: text) { return date }
         let dateOnly = ISO8601DateFormatter()
         dateOnly.formatOptions = [.withFullDate]
-        return dateOnly.date(from: String(text.prefix(10)))
+        if let date = dateOnly.date(from: String(text.prefix(10))) { return date }
+        let rfc1123 = DateFormatter()
+        rfc1123.locale = Locale(identifier: "en_US_POSIX")
+        rfc1123.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+        return rfc1123.date(from: text)
     }
 
     // MARK: - Process
@@ -1154,8 +1160,12 @@ final class WebRouterSearchProvider: SearchProvider, @unchecked Sendable {
     /// model providers may read (such as `DEEPSEEK_API_KEY`) and general model proxy keys (`LITELLM_PROXY_API_KEY`)
     /// are left out, so a web search never bills them.
     static let forwardedVariables: Set<String> = [
-        "PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "SSL_CERT_FILE", "REQUESTS_CA_BUNDLE",
+        // System basics
+        "PATH", "HOME", "TMPDIR", "LANG", "LC_ALL",
+        // Proxy and certificate settings
+        "SSL_CERT_FILE", "REQUESTS_CA_BUNDLE",
         "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
+        // WebRouter search backend keys
         "NIMBLE_API_KEY", "TAVILY_API_KEY", "YOU_API_KEY", "BRAVE_SEARCH_API_KEY", "EXA_API_KEY",
         "PARALLEL_API_KEY", "LINKUP_API_KEY", "KEENABLE_API_KEY", "SELTZ_API_KEY", "WEBIQ_API_KEY",
         "OCTEN_API_KEY", "KEIROLABS_API_KEY", "VALYU_API_KEY", "CONTEXT_DEV_API_KEY",

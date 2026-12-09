@@ -79,14 +79,21 @@ final class WebRouterSearchProviderTests: XCTestCase {
     func testSearchArgumentsWithoutRecency() {
         XCTAssertEqual(
             WebRouterSearchProvider.searchArguments(query: "swift actors", maxResults: 5, recency: nil),
-            ["search", "swift actors", "--max-results", "5"]
+            ["search", "--max-results", "5", "--no-data-apis", "--", "swift actors"]
+        )
+    }
+
+    func testSearchArgumentsKeepDashLeadingQueryAfterTerminator() {
+        XCTAssertEqual(
+            WebRouterSearchProvider.searchArguments(query: "-webkit-", maxResults: 5, recency: nil),
+            ["search", "--max-results", "5", "--no-data-apis", "--", "-webkit-"]
         )
     }
 
     func testSearchArgumentsClampMaxResultsAndAddRecency() {
         XCTAssertEqual(
             WebRouterSearchProvider.searchArguments(query: "q", maxResults: 0, recency: "week"),
-            ["search", "q", "--max-results", "1", "--recency", "week"]
+            ["search", "--max-results", "1", "--no-data-apis", "--recency", "week", "--", "q"]
         )
     }
 
@@ -118,6 +125,12 @@ final class WebRouterSearchProviderTests: XCTestCase {
         XCTAssertEqual(results[0].publishedAt, ISO8601DateFormatter().date(from: "2026-12-01T10:00:00Z"))
     }
 
+    func testParseNewsResultsReadsRFC1123Date() throws {
+        let json = #"{"results": [{"url": "https://example.com/n", "title": "N", "published_date": "Thu, 12 Dec 2024 00:00:00 GMT"}]}"#
+        let results = try WebRouterSearchProvider.parseNewsResults(Data(json.utf8))
+        XCTAssertEqual(results.first?.publishedAt, ISO8601DateFormatter().date(from: "2024-12-12T00:00:00Z"))
+    }
+
     func testChildEnvironmentKeepsOnlyForwardedVariables() {
         let child = WebRouterSearchProvider.childEnvironment(from: [
             "PATH": "/usr/bin", "TAVILY_API_KEY": "t", "WEBROUTER_PATH": "/x",
@@ -143,7 +156,7 @@ final class WebRouterSearchProviderTests: XCTestCase {
 
         XCTAssertEqual(results.count, 2)
         let args = try String(contentsOfFile: log, encoding: .utf8).split(separator: "\n").map(String.init)
-        XCTAssertEqual(args, ["search", "swift", "--max-results", "3", "--recency", "month"])
+        XCTAssertEqual(args, ["search", "--max-results", "3", "--no-data-apis", "--recency", "month", "--", "swift"])
     }
 
     func testSearchThrowsOnNonZeroExit() async throws {
