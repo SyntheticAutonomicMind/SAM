@@ -975,6 +975,10 @@ extension DuckDuckGoSearchProvider {
 /// Off unless `WEBROUTER_PATH` names a `webrouter` executable. With no keys the CLI tries several keyless
 /// search API tiers in turn; a backend key already in the environment (for example `BRAVE_SEARCH_API_KEY` or
 /// `TAVILY_API_KEY`) is used first. The query goes to whichever search API answers, under that API's terms.
+///
+/// `SearchOptions.safeSearch` and `.language` are not forwarded: the CLI has no safe-search option, and a language
+/// filter would skip the keyless tiers that cannot apply one. The CLI inherits SAM's environment, which is where it
+/// reads any backend keys.
 final class WebRouterSearchProvider: SearchProvider, @unchecked Sendable {
     public let name = "WebRouter"
 
