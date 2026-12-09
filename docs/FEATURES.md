@@ -185,7 +185,7 @@ SAM has 14 consolidated tools (12 standard plus 2 conditional ALICE image/audio 
 
 **Research** is SAM's most powerful web tool. It conducts multi-source research, synthesizes findings, and stores results in conversation memory for future reference.
 
-**WebRouter search (opt-in):** install the [WebRouter](https://github.com/Nimbleway/webrouter) CLI (`uv tool install webrouter`) and set `WEBROUTER_PATH` to the `webrouter` executable in SAM's environment, for example `launchctl setenv WEBROUTER_PATH "$HOME/.local/bin/webrouter"` before starting SAM. It needs no API key: it tries several keyless search APIs in turn, and uses a backend key already in the environment (such as `BRAVE_SEARCH_API_KEY` or `TAVILY_API_KEY`) first. Queries go to whichever search API answers, under that API's terms. This provider does not apply SAM's safe-search or language settings. Leave `WEBROUTER_PATH` unset to keep it off.
+**WebRouter search (opt-in):** install the [WebRouter](https://github.com/Nimbleway/webrouter) CLI (`uv tool install "webrouter>=0.18"`; it is a developer preview, so its CLI may change before 1.0) and set `WEBROUTER_PATH` to the `webrouter` executable in SAM's environment, for example `launchctl setenv WEBROUTER_PATH "$HOME/.local/bin/webrouter"` before starting SAM. It needs no API key: it tries several keyless search APIs in turn, and uses a search backend key already in SAM's environment (such as `BRAVE_SEARCH_API_KEY` or `TAVILY_API_KEY`) first. Only those keys, proxy settings and `WEBROUTER_*` variables are passed to the CLI. Queries go to whichever search API answers, under that API's terms. This provider does not apply SAM's safe-search or language settings. Leave `WEBROUTER_PATH` unset to keep it off.
 
 ### Document Operations
 

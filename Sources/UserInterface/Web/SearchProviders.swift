@@ -977,13 +977,14 @@ extension DuckDuckGoSearchProvider {
 /// `TAVILY_API_KEY`) is used first. The query goes to whichever search API answers, under that API's terms.
 ///
 /// `SearchOptions.safeSearch` and `.language` are not forwarded: the CLI has no safe-search option, and a language
-/// filter would skip the keyless tiers that cannot apply one. The CLI inherits SAM's environment, which is where it
-/// reads any backend keys.
+/// filter would skip the keyless tiers that cannot apply one. The CLI gets only the environment variables in
+/// `forwardedVariables` (plus `WEBROUTER_*`), so other keys SAM holds are not passed on.
 final class WebRouterSearchProvider: SearchProvider, @unchecked Sendable {
     public let name = "WebRouter"
 
     private let logger = Logger(label: "com.sam.web.WebRouterSearch")
     private let executablePath: String
+    private let environment: [String: String]
     private let timeout: TimeInterval
 
     public var isAvailable: Bool {
@@ -996,6 +997,7 @@ final class WebRouterSearchProvider: SearchProvider, @unchecked Sendable {
     ) {
         /// Load from environment variables (no Keychain to avoid password prompts).
         self.executablePath = environment["WEBROUTER_PATH"] ?? ""
+        self.environment = environment
         self.timeout = timeout
 
         if !isAvailable {
@@ -1100,7 +1102,7 @@ final class WebRouterSearchProvider: SearchProvider, @unchecked Sendable {
 
     static func parseResults(_ data: Data, searchEngine: String) throws -> [SearchResult] {
         return try decode(data).compactMap { item in
-            guard let url = URL(string: item.url), url.scheme != nil else { return nil }
+            guard let url = webURL(item.url) else { return nil }
             return SearchResult(
                 title: item.title ?? url.absoluteString,
                 url: url,
@@ -1113,7 +1115,7 @@ final class WebRouterSearchProvider: SearchProvider, @unchecked Sendable {
 
     static func parseNewsResults(_ data: Data) throws -> [NewsResult] {
         return try decode(data).compactMap { item in
-            guard let url = URL(string: item.url), url.scheme != nil else { return nil }
+            guard let url = webURL(item.url) else { return nil }
             return NewsResult(
                 title: item.title ?? url.absoluteString,
                 url: url,
@@ -1123,6 +1125,12 @@ final class WebRouterSearchProvider: SearchProvider, @unchecked Sendable {
                 relevanceScore: item.score ?? 1.0
             )
         }
+    }
+
+    /// Only http and https links are kept; anything else in the output is dropped.
+    private static func webURL(_ text: String) -> URL? {
+        guard let url = URL(string: text), let scheme = url.scheme?.lowercased() else { return nil }
+        return scheme == "http" || scheme == "https" ? url : nil
     }
 
     private static func parseDate(_ text: String) -> Date? {
@@ -1135,46 +1143,125 @@ final class WebRouterSearchProvider: SearchProvider, @unchecked Sendable {
 
     // MARK: - Process
 
+    /// Environment variables the CLI may see: system basics, proxy and certificate settings, WebRouter's own
+    /// settings, and keys for its dedicated search backends. Other secrets in SAM's environment are not passed on.
+    static let forwardedVariables: Set<String> = [
+        "PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "SSL_CERT_FILE", "REQUESTS_CA_BUNDLE",
+        "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
+        "NIMBLE_API_KEY", "TAVILY_API_KEY", "YOU_API_KEY", "BRAVE_SEARCH_API_KEY", "EXA_API_KEY",
+        "PARALLEL_API_KEY", "LINKUP_API_KEY", "KEENABLE_API_KEY", "SELTZ_API_KEY", "WEBIQ_API_KEY",
+        "OCTEN_API_KEY", "KEIROLABS_API_KEY", "VALYU_API_KEY", "CONTEXT_DEV_API_KEY",
+        "FIRECRAWL_API_KEY", "SPECSTREAM_API_KEY"
+    ]
+
+    static func childEnvironment(from environment: [String: String]) -> [String: String] {
+        return environment.filter { key, _ in
+            forwardedVariables.contains(key) || key.hasPrefix("WEBROUTER_") || key.hasPrefix("WEB_ROUTER_")
+        }
+    }
+
     private func runCLI(arguments: [String]) async throws -> Data {
-        let process = Process()
+        try Task.checkCancellation()
+        let run = CLIRun(
+            executablePath: executablePath,
+            arguments: arguments,
+            environment: Self.childEnvironment(from: environment)
+        )
+        let deadline = timeout
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    continuation.resume(with: Result { try run.execute(timeout: deadline) })
+                }
+            }
+        } onCancel: {
+            run.cancel()
+        }
+    }
+}
+
+/// One `webrouter` process. Each search starts its own, so `terminate()` only ever stops that call's CLI.
+private final class CLIRun: @unchecked Sendable {
+    private let process = Process()
+    private let stdout = Pipe()
+    private let stderr = Pipe()
+    private let lock = NSLock()
+    private var cancelled = false
+    private var timedOut = false
+
+    init(executablePath: String, arguments: [String], environment: [String: String]) {
         process.executableURL = URL(fileURLWithPath: executablePath)
         process.arguments = arguments
-
-        let stdout = Pipe()
-        let stderr = Pipe()
+        process.environment = environment
         process.standardOutput = stdout
         process.standardError = stderr
         process.standardInput = FileHandle.nullDevice
-
-        let timeout = self.timeout
-        return try await withCheckedThrowingContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
-                do {
-                    try process.run()
-                } catch {
-                    continuation.resume(throwing: WebResearchError.invalidConfiguration(
-                        "Could not start WebRouter: \(error.localizedDescription)"))
-                    return
-                }
-
-                let timer = DispatchWorkItem { if process.isRunning { process.terminate() } }
-                DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: timer)
-
-                /// Read before waiting so a large result cannot fill the pipe and stall the CLI.
-                let output = stdout.fileHandleForReading.readDataToEndOfFile()
-                let errors = stderr.fileHandleForReading.readDataToEndOfFile()
-                process.waitUntilExit()
-                timer.cancel()
-
-                guard process.terminationReason == .exit, process.terminationStatus == 0 else {
-                    let message = String(data: errors, encoding: .utf8)?
-                        .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                    continuation.resume(throwing: WebResearchError.invalidData(
-                        "WebRouter search failed (status \(process.terminationStatus)): \(message.prefix(300))"))
-                    return
-                }
-                continuation.resume(returning: output)
-            }
-        }
     }
+
+    func cancel() {
+        lock.lock()
+        defer { lock.unlock() }
+        cancelled = true
+        if process.isRunning { process.terminate() }
+    }
+
+    private func expire() {
+        lock.lock()
+        defer { lock.unlock() }
+        guard process.isRunning else { return }
+        timedOut = true
+        process.terminate()
+    }
+
+    /// Runs the CLI to completion and returns its stdout. Blocks the calling thread.
+    func execute(timeout: TimeInterval) throws -> Data {
+        lock.lock()
+        if cancelled {
+            lock.unlock()
+            throw CancellationError()
+        }
+        do {
+            try process.run()
+        } catch {
+            lock.unlock()
+            throw WebResearchError.invalidConfiguration("Could not start WebRouter: \(error.localizedDescription)")
+        }
+        lock.unlock()
+
+        let timer = DispatchWorkItem { [self] in expire() }
+        DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: timer)
+        defer { timer.cancel() }
+
+        /// Drain stderr on another thread while reading stdout, so neither pipe can fill and stall the CLI.
+        let errors = DataBox()
+        let group = DispatchGroup()
+        DispatchQueue.global().async(group: group) { [stderr] in
+            errors.data = stderr.fileHandleForReading.readDataToEndOfFile()
+        }
+        let output = stdout.fileHandleForReading.readDataToEndOfFile()
+        group.wait()
+        process.waitUntilExit()
+
+        lock.lock()
+        let wasCancelled = cancelled
+        let didTimeOut = timedOut
+        lock.unlock()
+
+        if wasCancelled { throw CancellationError() }
+        if didTimeOut {
+            throw WebResearchError.invalidData("WebRouter search timed out after \(String(format: "%g", timeout))s")
+        }
+        guard process.terminationReason == .exit, process.terminationStatus == 0 else {
+            let message = String(data: errors.data, encoding: .utf8)?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            throw WebResearchError.invalidData(
+                "WebRouter search failed (status \(process.terminationStatus)): \(message.prefix(300))")
+        }
+        return output
+    }
+}
+
+/// Holds stderr read on another thread; `DispatchGroup.wait()` orders the write before the read.
+private final class DataBox: @unchecked Sendable {
+    var data = Data()
 }

@@ -13,7 +13,8 @@ final class WebRouterSearchProviderTests: XCTestCase {
       {"url": "https://www.example.com/a", "title": "A", "description": "First", "score": 0.9,
        "published_date": "2026-12-01T10:00:00Z"},
       {"url": "https://example.org/b", "title": "", "description": "Second"},
-      {"url": "not a url", "title": "Dropped"}
+      {"url": "not a url", "title": "Dropped"},
+      {"url": "file:///etc/hosts", "title": "Not a web link"}
     ]}
     """
 
@@ -37,6 +38,20 @@ final class WebRouterSearchProviderTests: XCTestCase {
         return url.path
     }
 
+    /// The provider's environment for a fake CLI: its path plus a PATH for the script's own commands.
+    private func environment(_ path: String) -> [String: String] {
+        return ["WEBROUTER_PATH": path, "PATH": "/usr/bin:/bin"]
+    }
+
+    /// The message of a `WebResearchError.invalidData`, or a failure if the error is anything else.
+    private func invalidDataMessage(_ error: Error, file: StaticString = #filePath, line: UInt = #line) -> String {
+        guard case WebResearchError.invalidData(let message) = error else {
+            XCTFail("Expected invalidData, got \(error)", file: file, line: line)
+            return ""
+        }
+        return message
+    }
+
     // MARK: - Availability
 
     func testUnavailableWithoutPath() {
@@ -46,14 +61,17 @@ final class WebRouterSearchProviderTests: XCTestCase {
     func testUnavailableWhenPathIsNotExecutable() throws {
         let path = scratch.appendingPathComponent("plain").path
         try "".write(toFile: path, atomically: true, encoding: .utf8)
-        XCTAssertFalse(WebRouterSearchProvider(environment: ["WEBROUTER_PATH": path]).isAvailable)
+        XCTAssertFalse(WebRouterSearchProvider(environment: environment(path)).isAvailable)
     }
 
     func testSearchThrowsWhenUnavailable() async {
         do {
             _ = try await WebRouterSearchProvider(environment: [:]).search(query: "q", options: SearchOptions())
             XCTFail("Expected an error")
-        } catch {}
+        } catch WebResearchError.invalidConfiguration {
+        } catch {
+            XCTFail("Expected invalidConfiguration, got \(error)")
+        }
     }
 
     // MARK: - Arguments
@@ -99,6 +117,14 @@ final class WebRouterSearchProviderTests: XCTestCase {
         XCTAssertEqual(results[0].publishedAt, ISO8601DateFormatter().date(from: "2026-12-01T10:00:00Z"))
     }
 
+    func testChildEnvironmentKeepsOnlyForwardedVariables() {
+        let child = WebRouterSearchProvider.childEnvironment(from: [
+            "PATH": "/usr/bin", "TAVILY_API_KEY": "t", "WEBROUTER_PATH": "/x",
+            "OPENAI_API_KEY": "o", "GITHUB_TOKEN": "g"
+        ])
+        XCTAssertEqual(child, ["PATH": "/usr/bin", "TAVILY_API_KEY": "t", "WEBROUTER_PATH": "/x"])
+    }
+
     func testParseRejectsUnexpectedOutput() {
         XCTAssertThrowsError(try WebRouterSearchProvider.parseResults(Data("oops".utf8), searchEngine: "WebRouter"))
     }
@@ -109,7 +135,7 @@ final class WebRouterSearchProviderTests: XCTestCase {
         let log = scratch.appendingPathComponent("args").path
         let json = sample.replacingOccurrences(of: "\n", with: " ")
         let path = try fakeCLI("printf '%s\\n' \"$@\" > '\(log)'\ncat <<'EOF'\n\(json)\nEOF")
-        let provider = WebRouterSearchProvider(environment: ["WEBROUTER_PATH": path])
+        let provider = WebRouterSearchProvider(environment: environment(path))
 
         let results = try await provider.search(
             query: "swift", options: SearchOptions(maxResults: 3, dateRestriction: .lastMonth))
@@ -121,27 +147,55 @@ final class WebRouterSearchProviderTests: XCTestCase {
 
     func testSearchThrowsOnNonZeroExit() async throws {
         let path = try fakeCLI("echo 'no backend answered' >&2\nexit 1")
-        let provider = WebRouterSearchProvider(environment: ["WEBROUTER_PATH": path])
+        let provider = WebRouterSearchProvider(environment: environment(path))
         do {
             _ = try await provider.search(query: "q", options: SearchOptions())
             XCTFail("Expected an error")
         } catch {
-            XCTAssertTrue("\(error)".contains("no backend answered"))
+            XCTAssertTrue(invalidDataMessage(error).contains("no backend answered"))
         }
+    }
+
+    func testSearchDrainsLargeStderr() async throws {
+        /// More stderr than a pipe buffer holds, written before stdout: the CLI must not stall on it.
+        let json = sample.replacingOccurrences(of: "\n", with: " ")
+        let path = try fakeCLI("head -c 300000 /dev/zero | tr '\\0' x >&2\ncat <<'EOF'\n\(json)\nEOF")
+        let provider = WebRouterSearchProvider(environment: environment(path), timeout: 10)
+        let results = try await provider.search(query: "q", options: SearchOptions())
+        XCTAssertEqual(results.count, 2)
     }
 
     func testSearchTimesOut() async throws {
         let path = try fakeCLI("exec sleep 5")
-        let provider = WebRouterSearchProvider(environment: ["WEBROUTER_PATH": path], timeout: 0.5)
+        let provider = WebRouterSearchProvider(environment: environment(path), timeout: 0.5)
         do {
             _ = try await provider.search(query: "q", options: SearchOptions())
             XCTFail("Expected an error")
-        } catch {}
+        } catch {
+            XCTAssertTrue(invalidDataMessage(error).contains("timed out"))
+        }
+    }
+
+    func testCancellingTheTaskStopsTheCLI() async throws {
+        let path = try fakeCLI("exec sleep 5")
+        let provider = WebRouterSearchProvider(environment: environment(path), timeout: 30)
+        let started = Date()
+        let task = Task { try await provider.search(query: "q", options: SearchOptions()).count }
+        try await Task.sleep(nanoseconds: 300_000_000)
+        task.cancel()
+        do {
+            _ = try await task.value
+            XCTFail("Expected cancellation")
+        } catch is CancellationError {
+        } catch {
+            XCTFail("Expected CancellationError, got \(error)")
+        }
+        XCTAssertLessThan(Date().timeIntervalSince(started), 3)
     }
 
     func testImageSearchReturnsEmpty() async throws {
         let path = try fakeCLI("exit 1")
-        let provider = WebRouterSearchProvider(environment: ["WEBROUTER_PATH": path])
+        let provider = WebRouterSearchProvider(environment: environment(path))
         let images = try await provider.searchImages(query: "q", options: ImageSearchOptions())
         XCTAssertTrue(images.isEmpty)
     }
