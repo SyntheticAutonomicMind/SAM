@@ -121,7 +121,7 @@ final class WebRouterSearchProviderTests: XCTestCase {
     func testChildEnvironmentKeepsOnlyForwardedVariables() {
         let child = WebRouterSearchProvider.childEnvironment(from: [
             "PATH": "/usr/bin", "TAVILY_API_KEY": "t", "WEBROUTER_PATH": "/x",
-            "OPENAI_API_KEY": "o", "GITHUB_TOKEN": "g"
+            "OPENAI_API_KEY": "o", "GITHUB_TOKEN": "g", "DEEPSEEK_API_KEY": "d"
         ])
         XCTAssertEqual(child, ["PATH": "/usr/bin", "TAVILY_API_KEY": "t", "WEBROUTER_PATH": "/x"])
     }
@@ -175,6 +175,19 @@ final class WebRouterSearchProviderTests: XCTestCase {
         } catch {
             XCTAssertTrue(invalidDataMessage(error).contains("timed out"))
         }
+    }
+
+    func testTimeoutKillsACLIThatIgnoresSIGTERM() async throws {
+        let path = try fakeCLI("trap '' TERM\nexec sleep 30")
+        let provider = WebRouterSearchProvider(environment: environment(path), timeout: 0.5)
+        let started = Date()
+        do {
+            _ = try await provider.search(query: "q", options: SearchOptions())
+            XCTFail("Expected an error")
+        } catch {
+            XCTAssertTrue(invalidDataMessage(error).contains("timed out"))
+        }
+        XCTAssertLessThan(Date().timeIntervalSince(started), 10)
     }
 
     func testCancellingTheTaskStopsTheCLI() async throws {

@@ -1150,15 +1150,16 @@ final class WebRouterSearchProvider: SearchProvider, @unchecked Sendable {
     // MARK: - Process
 
     /// Environment variables the CLI may see: system basics, proxy and certificate settings, WebRouter's own
-    /// settings, and keys for backends that only do search. Keys that may belong to SAM's own model providers
-    /// (for example `PERPLEXITY_API_KEY` or `DEEPSEEK_API_KEY`) are left out, so a web search never bills them.
+    /// settings, and keys for WebRouter search backends whose credential SAM does not use itself. Keys SAM's own
+    /// model providers may read (such as `DEEPSEEK_API_KEY`) and general model proxy keys (`LITELLM_PROXY_API_KEY`)
+    /// are left out, so a web search never bills them.
     static let forwardedVariables: Set<String> = [
         "PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "SSL_CERT_FILE", "REQUESTS_CA_BUNDLE",
         "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
         "NIMBLE_API_KEY", "TAVILY_API_KEY", "YOU_API_KEY", "BRAVE_SEARCH_API_KEY", "EXA_API_KEY",
         "PARALLEL_API_KEY", "LINKUP_API_KEY", "KEENABLE_API_KEY", "SELTZ_API_KEY", "WEBIQ_API_KEY",
         "OCTEN_API_KEY", "KEIROLABS_API_KEY", "VALYU_API_KEY", "CONTEXT_DEV_API_KEY",
-        "FIRECRAWL_API_KEY", "SPECSTREAM_API_KEY"
+        "FIRECRAWL_API_KEY", "SPECSTREAM_API_KEY", "PERPLEXITY_API_KEY"
     ]
 
     static func childEnvironment(from environment: [String: String]) -> [String: String] {
@@ -1207,11 +1208,14 @@ private final class CLIRun: @unchecked Sendable {
         process.standardInput = FileHandle.nullDevice
     }
 
+    /// Seconds a CLI gets to exit after SIGTERM before it is killed.
+    static let killGrace: TimeInterval = 2
+
     func cancel() {
         lock.lock()
         defer { lock.unlock() }
         cancelled = true
-        if process.isRunning { process.terminate() }
+        if process.isRunning { stop() }
     }
 
     private func expire() {
@@ -1219,7 +1223,18 @@ private final class CLIRun: @unchecked Sendable {
         defer { lock.unlock() }
         guard process.isRunning else { return }
         timedOut = true
+        stop()
+    }
+
+    /// Sends SIGTERM, then SIGKILL if the CLI is still running after `killGrace`. Call with `lock` held.
+    private func stop() {
         process.terminate()
+        let pid = process.processIdentifier
+        DispatchQueue.global().asyncAfter(deadline: .now() + Self.killGrace) { [self] in
+            lock.lock()
+            defer { lock.unlock() }
+            if process.isRunning { kill(pid, SIGKILL) }
+        }
     }
 
     /// Runs the CLI to completion and returns its stdout. Blocks the calling thread.
@@ -1236,7 +1251,7 @@ private final class CLIRun: @unchecked Sendable {
             throw WebResearchError.invalidConfiguration("Could not start WebRouter: \(error.localizedDescription)")
         }
         /// A cancel that arrived while the process was starting found nothing running to stop.
-        if cancelled { process.terminate() }
+        if cancelled { stop() }
         lock.unlock()
 
         let timer = DispatchWorkItem { [self] in expire() }
