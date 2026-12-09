@@ -967,3 +967,210 @@ extension DuckDuckGoSearchProvider {
         return snippet.isEmpty ? "No description available" : snippet
     }
 }
+
+// MARK: - WebRouter Search Provider
+
+/// Web search through the WebRouter CLI (https://github.com/Nimbleway/webrouter).
+///
+/// Off unless `WEBROUTER_PATH` names a `webrouter` executable. With no keys the CLI tries several keyless
+/// search API tiers in turn; a backend key already in the environment (for example `BRAVE_SEARCH_API_KEY` or
+/// `TAVILY_API_KEY`) is used first. The query goes to whichever search API answers, under that API's terms.
+final class WebRouterSearchProvider: SearchProvider, @unchecked Sendable {
+    public let name = "WebRouter"
+
+    private let logger = Logger(label: "com.sam.web.WebRouterSearch")
+    private let executablePath: String
+    private let timeout: TimeInterval
+
+    public var isAvailable: Bool {
+        return !executablePath.isEmpty && FileManager.default.isExecutableFile(atPath: executablePath)
+    }
+
+    public init(
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        timeout: TimeInterval = 60.0
+    ) {
+        /// Load from environment variables (no Keychain to avoid password prompts).
+        self.executablePath = environment["WEBROUTER_PATH"] ?? ""
+        self.timeout = timeout
+
+        if !isAvailable {
+            logger.debug("WebRouter search not available - WEBROUTER_PATH is not set to an executable")
+        }
+    }
+
+    public func search(query: String, options: SearchOptions) async throws -> [SearchResult] {
+        guard isAvailable else {
+            throw WebResearchError.invalidConfiguration("WebRouter not configured (set WEBROUTER_PATH)")
+        }
+
+        logger.debug("Performing WebRouter search for: '\(query)'")
+
+        let arguments = Self.searchArguments(
+            query: query,
+            maxResults: options.maxResults,
+            recency: options.dateRestriction.map(Self.recency(for:))
+        )
+        let output = try await runCLI(arguments: arguments)
+        let results = try Self.parseResults(output, searchEngine: name)
+
+        logger.debug("WebRouter search returned \(results.count) results for: '\(query)'")
+        return results
+    }
+
+    public func searchNews(query: String, options: NewsSearchOptions) async throws -> [NewsResult] {
+        guard isAvailable else {
+            throw WebResearchError.invalidConfiguration("WebRouter not configured (set WEBROUTER_PATH)")
+        }
+
+        logger.debug("Performing WebRouter news search for: '\(query)'")
+
+        let arguments = Self.searchArguments(
+            query: query,
+            maxResults: options.maxResults,
+            recency: Self.recency(for: options.timeRange)
+        )
+        let output = try await runCLI(arguments: arguments)
+        return try Self.parseNewsResults(output)
+    }
+
+    public func searchImages(query: String, options: ImageSearchOptions) async throws -> [ImageResult] {
+        /// WebRouter returns web results only; image search stays with the other providers.
+        return []
+    }
+
+    // MARK: - Arguments
+
+    static func searchArguments(query: String, maxResults: Int, recency: String?) -> [String] {
+        var arguments = ["search", query, "--max-results", String(max(1, maxResults))]
+        if let recency = recency {
+            arguments += ["--recency", recency]
+        }
+        return arguments
+    }
+
+    static func recency(for restriction: DateRestriction) -> String {
+        switch restriction {
+        case .lastDay: return "day"
+        case .lastWeek: return "week"
+        case .lastMonth: return "month"
+        case .lastYear: return "year"
+        }
+    }
+
+    static func recency(for timeRange: TimeRange) -> String {
+        switch timeRange {
+        case .lastHour, .last24Hours: return "day"
+        case .last7Days: return "week"
+        case .lastMonth: return "month"
+        case .lastYear: return "year"
+        }
+    }
+
+    // MARK: - Parsing
+
+    private struct CLIResponse: Decodable {
+        let results: [CLIResult]
+    }
+
+    private struct CLIResult: Decodable {
+        let url: String
+        let title: String?
+        let description: String?
+        let score: Double?
+        let publishedDate: String?
+
+        enum CodingKeys: String, CodingKey {
+            case url, title, description, score
+            case publishedDate = "published_date"
+        }
+    }
+
+    private static func decode(_ data: Data) throws -> [CLIResult] {
+        do {
+            return try JSONDecoder().decode(CLIResponse.self, from: data).results
+        } catch {
+            throw WebResearchError.invalidData("Unexpected WebRouter output: \(error.localizedDescription)")
+        }
+    }
+
+    static func parseResults(_ data: Data, searchEngine: String) throws -> [SearchResult] {
+        return try decode(data).compactMap { item in
+            guard let url = URL(string: item.url), url.scheme != nil else { return nil }
+            return SearchResult(
+                title: item.title ?? url.absoluteString,
+                url: url,
+                snippet: item.description ?? "",
+                relevanceScore: item.score ?? 1.0,
+                searchEngine: searchEngine
+            )
+        }
+    }
+
+    static func parseNewsResults(_ data: Data) throws -> [NewsResult] {
+        return try decode(data).compactMap { item in
+            guard let url = URL(string: item.url), url.scheme != nil else { return nil }
+            return NewsResult(
+                title: item.title ?? url.absoluteString,
+                url: url,
+                summary: item.description,
+                source: url.host?.replacingOccurrences(of: "www.", with: "") ?? "Unknown",
+                publishedAt: item.publishedDate.flatMap(parseDate) ?? Date(),
+                relevanceScore: item.score ?? 1.0
+            )
+        }
+    }
+
+    private static func parseDate(_ text: String) -> Date? {
+        let full = ISO8601DateFormatter()
+        if let date = full.date(from: text) { return date }
+        let dateOnly = ISO8601DateFormatter()
+        dateOnly.formatOptions = [.withFullDate]
+        return dateOnly.date(from: String(text.prefix(10)))
+    }
+
+    // MARK: - Process
+
+    private func runCLI(arguments: [String]) async throws -> Data {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: executablePath)
+        process.arguments = arguments
+
+        let stdout = Pipe()
+        let stderr = Pipe()
+        process.standardOutput = stdout
+        process.standardError = stderr
+        process.standardInput = FileHandle.nullDevice
+
+        let timeout = self.timeout
+        return try await withCheckedThrowingContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                do {
+                    try process.run()
+                } catch {
+                    continuation.resume(throwing: WebResearchError.invalidConfiguration(
+                        "Could not start WebRouter: \(error.localizedDescription)"))
+                    return
+                }
+
+                let timer = DispatchWorkItem { if process.isRunning { process.terminate() } }
+                DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: timer)
+
+                /// Read before waiting so a large result cannot fill the pipe and stall the CLI.
+                let output = stdout.fileHandleForReading.readDataToEndOfFile()
+                let errors = stderr.fileHandleForReading.readDataToEndOfFile()
+                process.waitUntilExit()
+                timer.cancel()
+
+                guard process.terminationReason == .exit, process.terminationStatus == 0 else {
+                    let message = String(data: errors, encoding: .utf8)?
+                        .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    continuation.resume(throwing: WebResearchError.invalidData(
+                        "WebRouter search failed (status \(process.terminationStatus)): \(message.prefix(300))"))
+                    return
+                }
+                continuation.resume(returning: output)
+            }
+        }
+    }
+}
