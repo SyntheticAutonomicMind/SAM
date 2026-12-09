@@ -115,7 +115,13 @@ final class WebRouterSearchProviderTests: XCTestCase {
         XCTAssertEqual(results[0].relevanceScore, 0.9)
         XCTAssertEqual(results[0].searchEngine, "WebRouter")
         XCTAssertEqual(results[1].title, "https://example.org/b")
-        XCTAssertEqual(results[1].relevanceScore, 1.0)
+        XCTAssertEqual(results[1].relevanceScore, 0.5)
+    }
+
+    func testParseResultsScoresUnscoredResultsByRank() throws {
+        let json = #"{"results": [{"url": "https://a.example/"}, {"url": "https://b.example/"}, {"url": "https://c.example/"}, {"url": "https://d.example/"}]}"#
+        let results = try WebRouterSearchProvider.parseResults(Data(json.utf8), searchEngine: "WebRouter")
+        XCTAssertEqual(results.map(\.relevanceScore), [1.0, 0.75, 0.5, 0.25])
     }
 
     func testParseNewsResultsReadsDateAndSource() throws {
@@ -123,6 +129,7 @@ final class WebRouterSearchProviderTests: XCTestCase {
         XCTAssertEqual(results.count, 2)
         XCTAssertEqual(results[0].source, "example.com")
         XCTAssertEqual(results[0].publishedAt, ISO8601DateFormatter().date(from: "2026-12-01T10:00:00Z"))
+        XCTAssertLessThan(abs(results[1].publishedAt.timeIntervalSinceNow), 60)
     }
 
     func testParseNewsResultsReadsRFC1123Date() throws {
@@ -134,7 +141,8 @@ final class WebRouterSearchProviderTests: XCTestCase {
     func testChildEnvironmentKeepsOnlyForwardedVariables() {
         let child = WebRouterSearchProvider.childEnvironment(from: [
             "PATH": "/usr/bin", "TAVILY_API_KEY": "t", "WEBROUTER_PATH": "/x",
-            "OPENAI_API_KEY": "o", "GITHUB_TOKEN": "g", "DEEPSEEK_API_KEY": "d"
+            "OPENAI_API_KEY": "o", "GITHUB_TOKEN": "g", "DEEPSEEK_API_KEY": "d",
+            "WEB_ROUTER_REMOTE_ROUTER_API_KEY": "r"
         ])
         XCTAssertEqual(child, ["PATH": "/usr/bin", "TAVILY_API_KEY": "t", "WEBROUTER_PATH": "/x"])
     }

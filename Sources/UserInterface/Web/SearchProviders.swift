@@ -1103,29 +1103,37 @@ final class WebRouterSearchProvider: SearchProvider, @unchecked Sendable {
     }
 
     static func parseResults(_ data: Data, searchEngine: String) throws -> [SearchResult] {
-        return try decode(data).compactMap { item in
-            guard let url = webURL(item.url) else { return nil }
-            return SearchResult(
+        return try webResults(data).map { item, url, score in
+            SearchResult(
                 title: nonEmpty(item.title) ?? url.absoluteString,
                 url: url,
                 snippet: nonEmpty(item.description) ?? "",
-                relevanceScore: item.score ?? 1.0,
+                relevanceScore: score,
                 searchEngine: searchEngine
             )
         }
     }
 
+    /// A result with no date keeps the `Date()` fallback the other providers use.
     static func parseNewsResults(_ data: Data) throws -> [NewsResult] {
-        return try decode(data).compactMap { item in
-            guard let url = webURL(item.url) else { return nil }
-            return NewsResult(
+        return try webResults(data).map { item, url, score in
+            NewsResult(
                 title: nonEmpty(item.title) ?? url.absoluteString,
                 url: url,
                 summary: nonEmpty(item.description),
                 source: url.host?.replacingOccurrences(of: "www.", with: "") ?? "Unknown",
                 publishedAt: item.publishedDate.flatMap(parseDate) ?? Date(),
-                relevanceScore: item.score ?? 1.0
+                relevanceScore: score
             )
+        }
+    }
+
+    /// Results with a web link, each with the backend's score or, since keyless backends send none, a score
+    /// from its rank (1.0 down to 1/n), the way DuckDuckGoSearchProvider grades its results.
+    private static func webResults(_ data: Data) throws -> [(CLIResult, URL, Double)] {
+        let kept = try decode(data).compactMap { item in webURL(item.url).map { (item, $0) } }
+        return kept.enumerated().map { index, pair in
+            (pair.0, pair.1, pair.0.score ?? Double(kept.count - index) / Double(kept.count))
         }
     }
 
@@ -1174,7 +1182,7 @@ final class WebRouterSearchProvider: SearchProvider, @unchecked Sendable {
 
     static func childEnvironment(from environment: [String: String]) -> [String: String] {
         return environment.filter { key, _ in
-            forwardedVariables.contains(key) || key.hasPrefix("WEBROUTER_") || key.hasPrefix("WEB_ROUTER_")
+            forwardedVariables.contains(key) || key.hasPrefix("WEBROUTER_")
         }
     }
 
