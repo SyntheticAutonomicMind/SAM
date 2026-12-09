@@ -107,6 +107,7 @@ final class WebRouterSearchProviderTests: XCTestCase {
         XCTAssertEqual(results[0].snippet, "First")
         XCTAssertEqual(results[0].relevanceScore, 0.9)
         XCTAssertEqual(results[0].searchEngine, "WebRouter")
+        XCTAssertEqual(results[1].title, "https://example.org/b")
         XCTAssertEqual(results[1].relevanceScore, 1.0)
     }
 

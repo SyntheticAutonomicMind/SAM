@@ -1104,9 +1104,9 @@ final class WebRouterSearchProvider: SearchProvider, @unchecked Sendable {
         return try decode(data).compactMap { item in
             guard let url = webURL(item.url) else { return nil }
             return SearchResult(
-                title: item.title ?? url.absoluteString,
+                title: nonEmpty(item.title) ?? url.absoluteString,
                 url: url,
-                snippet: item.description ?? "",
+                snippet: nonEmpty(item.description) ?? "",
                 relevanceScore: item.score ?? 1.0,
                 searchEngine: searchEngine
             )
@@ -1117,14 +1117,20 @@ final class WebRouterSearchProvider: SearchProvider, @unchecked Sendable {
         return try decode(data).compactMap { item in
             guard let url = webURL(item.url) else { return nil }
             return NewsResult(
-                title: item.title ?? url.absoluteString,
+                title: nonEmpty(item.title) ?? url.absoluteString,
                 url: url,
-                summary: item.description,
+                summary: nonEmpty(item.description),
                 source: url.host?.replacingOccurrences(of: "www.", with: "") ?? "Unknown",
                 publishedAt: item.publishedDate.flatMap(parseDate) ?? Date(),
                 relevanceScore: item.score ?? 1.0
             )
         }
+    }
+
+    /// The CLI sends missing text as an empty string, so treat that as absent.
+    private static func nonEmpty(_ text: String?) -> String? {
+        guard let text = text, !text.isEmpty else { return nil }
+        return text
     }
 
     /// Only http and https links are kept; anything else in the output is dropped.
@@ -1144,7 +1150,8 @@ final class WebRouterSearchProvider: SearchProvider, @unchecked Sendable {
     // MARK: - Process
 
     /// Environment variables the CLI may see: system basics, proxy and certificate settings, WebRouter's own
-    /// settings, and keys for its dedicated search backends. Other secrets in SAM's environment are not passed on.
+    /// settings, and keys for backends that only do search. Keys that may belong to SAM's own model providers
+    /// (for example `PERPLEXITY_API_KEY` or `DEEPSEEK_API_KEY`) are left out, so a web search never bills them.
     static let forwardedVariables: Set<String> = [
         "PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "SSL_CERT_FILE", "REQUESTS_CA_BUNDLE",
         "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
@@ -1181,6 +1188,8 @@ final class WebRouterSearchProvider: SearchProvider, @unchecked Sendable {
 }
 
 /// One `webrouter` process. Each search starts its own, so `terminate()` only ever stops that call's CLI.
+/// `webrouter search` runs as a single process; a CLI that left a child holding stderr open would delay the
+/// timeout error until that child exits.
 private final class CLIRun: @unchecked Sendable {
     private let process = Process()
     private let stdout = Pipe()
@@ -1226,6 +1235,8 @@ private final class CLIRun: @unchecked Sendable {
             lock.unlock()
             throw WebResearchError.invalidConfiguration("Could not start WebRouter: \(error.localizedDescription)")
         }
+        /// A cancel that arrived while the process was starting found nothing running to stop.
+        if cancelled { process.terminate() }
         lock.unlock()
 
         let timer = DispatchWorkItem { [self] in expire() }
