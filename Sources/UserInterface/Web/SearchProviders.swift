@@ -967,3 +967,345 @@ extension DuckDuckGoSearchProvider {
         return snippet.isEmpty ? "No description available" : snippet
     }
 }
+
+// MARK: - WebRouter Search Provider
+
+/// Web search through the WebRouter CLI (https://github.com/Nimbleway/webrouter).
+///
+/// Off unless `WEBROUTER_PATH` names a `webrouter` executable. With no keys the CLI tries several keyless
+/// search API tiers in turn; a backend key already in the environment (for example `BRAVE_SEARCH_API_KEY` or
+/// `TAVILY_API_KEY`) is used first. The query goes to whichever search API answers, under that API's terms.
+///
+/// `SearchOptions.safeSearch` and `.language` are not forwarded: the CLI has no safe-search option, and a language
+/// filter would skip the keyless tiers that cannot apply one. The CLI gets only the environment variables in
+/// `forwardedVariables` (plus `WEBROUTER_*`), so other keys SAM holds are not passed on.
+final class WebRouterSearchProvider: SearchProvider, @unchecked Sendable {
+    public let name = "WebRouter"
+
+    private let logger = Logger(label: "com.sam.web.WebRouterSearch")
+    private let executablePath: String
+    private let environment: [String: String]
+    private let timeout: TimeInterval
+
+    public var isAvailable: Bool {
+        return !executablePath.isEmpty && FileManager.default.isExecutableFile(atPath: executablePath)
+    }
+
+    public init(
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        timeout: TimeInterval = 60.0
+    ) {
+        /// Load from environment variables (no Keychain to avoid password prompts).
+        self.executablePath = environment["WEBROUTER_PATH"] ?? ""
+        self.environment = environment
+        self.timeout = timeout
+
+        if !isAvailable {
+            logger.debug("WebRouter search not available - WEBROUTER_PATH is not set to an executable")
+        }
+    }
+
+    public func search(query: String, options: SearchOptions) async throws -> [SearchResult] {
+        guard isAvailable else {
+            throw WebResearchError.invalidConfiguration("WebRouter not configured (set WEBROUTER_PATH)")
+        }
+
+        logger.debug("Performing WebRouter search for: '\(query)'")
+
+        let arguments = Self.searchArguments(
+            query: query,
+            maxResults: options.maxResults,
+            recency: options.dateRestriction.map(Self.recency(for:))
+        )
+        let output = try await runCLI(arguments: arguments)
+        let results = try Self.parseResults(output, searchEngine: name)
+
+        logger.debug("WebRouter search returned \(results.count) results for: '\(query)'")
+        return results
+    }
+
+    public func searchNews(query: String, options: NewsSearchOptions) async throws -> [NewsResult] {
+        guard isAvailable else {
+            throw WebResearchError.invalidConfiguration("WebRouter not configured (set WEBROUTER_PATH)")
+        }
+
+        logger.debug("Performing WebRouter news search for: '\(query)'")
+
+        let arguments = Self.searchArguments(
+            query: query,
+            maxResults: options.maxResults,
+            recency: Self.recency(for: options.timeRange)
+        )
+        let output = try await runCLI(arguments: arguments)
+        return try Self.parseNewsResults(output)
+    }
+
+    public func searchImages(query: String, options: ImageSearchOptions) async throws -> [ImageResult] {
+        /// WebRouter returns web results only; image search stays with the other providers.
+        return []
+    }
+
+    // MARK: - Arguments
+
+    /// The query goes last, after `--`, so a query that starts with a dash (such as `-webkit-`) is not read as a flag.
+    /// `--no-data-apis` skips the CLI's local listing of matching data-API endpoints, which SAM does not use.
+    static func searchArguments(query: String, maxResults: Int, recency: String?) -> [String] {
+        var arguments = ["search", "--max-results", String(max(1, maxResults)), "--no-data-apis"]
+        if let recency = recency {
+            arguments += ["--recency", recency]
+        }
+        return arguments + ["--", query]
+    }
+
+    static func recency(for restriction: DateRestriction) -> String {
+        switch restriction {
+        case .lastDay: return "day"
+        case .lastWeek: return "week"
+        case .lastMonth: return "month"
+        case .lastYear: return "year"
+        }
+    }
+
+    static func recency(for timeRange: TimeRange) -> String {
+        switch timeRange {
+        case .lastHour, .last24Hours: return "day"
+        case .last7Days: return "week"
+        case .lastMonth: return "month"
+        case .lastYear: return "year"
+        }
+    }
+
+    // MARK: - Parsing
+
+    private struct CLIResponse: Decodable {
+        let results: [CLIResult]
+    }
+
+    private struct CLIResult: Decodable {
+        let url: String
+        let title: String?
+        let description: String?
+        let score: Double?
+        let publishedDate: String?
+
+        enum CodingKeys: String, CodingKey {
+            case url, title, description, score
+            case publishedDate = "published_date"
+        }
+    }
+
+    private static func decode(_ data: Data) throws -> [CLIResult] {
+        do {
+            return try JSONDecoder().decode(CLIResponse.self, from: data).results
+        } catch {
+            throw WebResearchError.invalidData("Unexpected WebRouter output: \(error.localizedDescription)")
+        }
+    }
+
+    static func parseResults(_ data: Data, searchEngine: String) throws -> [SearchResult] {
+        return try webResults(data).map { item, url, score in
+            SearchResult(
+                title: nonEmpty(item.title) ?? url.absoluteString,
+                url: url,
+                snippet: nonEmpty(item.description) ?? "",
+                relevanceScore: score,
+                searchEngine: searchEngine
+            )
+        }
+    }
+
+    /// A result with no date keeps the `Date()` fallback the other providers use.
+    static func parseNewsResults(_ data: Data) throws -> [NewsResult] {
+        return try webResults(data).map { item, url, score in
+            NewsResult(
+                title: nonEmpty(item.title) ?? url.absoluteString,
+                url: url,
+                summary: nonEmpty(item.description),
+                source: url.host?.replacingOccurrences(of: "www.", with: "") ?? "Unknown",
+                publishedAt: item.publishedDate.flatMap(parseDate) ?? Date(),
+                relevanceScore: score
+            )
+        }
+    }
+
+    /// Results with a web link, each with the backend's score or, since keyless backends send none, a score
+    /// from its rank (1.0 down to 1/n), the way DuckDuckGoSearchProvider grades its results.
+    private static func webResults(_ data: Data) throws -> [(CLIResult, URL, Double)] {
+        let kept = try decode(data).compactMap { item in webURL(item.url).map { (item, $0) } }
+        return kept.enumerated().map { index, pair in
+            (pair.0, pair.1, pair.0.score ?? Double(kept.count - index) / Double(kept.count))
+        }
+    }
+
+    /// The CLI sends missing text as an empty string, so treat that as absent.
+    private static func nonEmpty(_ text: String?) -> String? {
+        guard let text = text, !text.isEmpty else { return nil }
+        return text
+    }
+
+    /// Only http and https links are kept; anything else in the output is dropped.
+    private static func webURL(_ text: String) -> URL? {
+        guard let url = URL(string: text), let scheme = url.scheme?.lowercased() else { return nil }
+        return scheme == "http" || scheme == "https" ? url : nil
+    }
+
+    private static func parseDate(_ text: String) -> Date? {
+        let full = ISO8601DateFormatter()
+        if let date = full.date(from: text) { return date }
+        let dateOnly = ISO8601DateFormatter()
+        dateOnly.formatOptions = [.withFullDate]
+        if let date = dateOnly.date(from: String(text.prefix(10))) { return date }
+        let rfc1123 = DateFormatter()
+        rfc1123.locale = Locale(identifier: "en_US_POSIX")
+        rfc1123.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+        return rfc1123.date(from: text)
+    }
+
+    // MARK: - Process
+
+    /// Environment variables the CLI may see: system basics, proxy and certificate settings, WebRouter's own
+    /// settings, and keys for WebRouter search backends whose credential SAM does not use itself. Keys SAM's own
+    /// model providers may read (such as `DEEPSEEK_API_KEY`) and general model proxy keys (`LITELLM_PROXY_API_KEY`)
+    /// are left out, so a web search never bills them.
+    static let forwardedVariables: Set<String> = [
+        // System basics
+        "PATH", "HOME", "TMPDIR", "LANG", "LC_ALL",
+        // Proxy and certificate settings
+        "SSL_CERT_FILE", "REQUESTS_CA_BUNDLE",
+        "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
+        // WebRouter search backend keys
+        "NIMBLE_API_KEY", "TAVILY_API_KEY", "YOU_API_KEY", "BRAVE_SEARCH_API_KEY", "EXA_API_KEY",
+        "PARALLEL_API_KEY", "LINKUP_API_KEY", "KEENABLE_API_KEY", "SELTZ_API_KEY", "WEBIQ_API_KEY",
+        "OCTEN_API_KEY", "KEIROLABS_API_KEY", "VALYU_API_KEY", "CONTEXT_DEV_API_KEY",
+        "FIRECRAWL_API_KEY", "SPECSTREAM_API_KEY", "PERPLEXITY_API_KEY"
+    ]
+
+    static func childEnvironment(from environment: [String: String]) -> [String: String] {
+        return environment.filter { key, _ in
+            forwardedVariables.contains(key) || key.hasPrefix("WEBROUTER_")
+        }
+    }
+
+    private func runCLI(arguments: [String]) async throws -> Data {
+        try Task.checkCancellation()
+        let run = CLIRun(
+            executablePath: executablePath,
+            arguments: arguments,
+            environment: Self.childEnvironment(from: environment)
+        )
+        let deadline = timeout
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    continuation.resume(with: Result { try run.execute(timeout: deadline) })
+                }
+            }
+        } onCancel: {
+            run.cancel()
+        }
+    }
+}
+
+/// One `webrouter` process. Each search starts its own, so `terminate()` only ever stops that call's CLI.
+/// `webrouter search` runs as a single process; a CLI that left a child holding stderr open would delay the
+/// timeout error until that child exits.
+private final class CLIRun: @unchecked Sendable {
+    private let process = Process()
+    private let stdout = Pipe()
+    private let stderr = Pipe()
+    private let lock = NSLock()
+    private var cancelled = false
+    private var timedOut = false
+
+    init(executablePath: String, arguments: [String], environment: [String: String]) {
+        process.executableURL = URL(fileURLWithPath: executablePath)
+        process.arguments = arguments
+        process.environment = environment
+        process.standardOutput = stdout
+        process.standardError = stderr
+        process.standardInput = FileHandle.nullDevice
+    }
+
+    /// Seconds a CLI gets to exit after SIGTERM before it is killed.
+    static let killGrace: TimeInterval = 2
+
+    func cancel() {
+        lock.lock()
+        defer { lock.unlock() }
+        cancelled = true
+        if process.isRunning { stop() }
+    }
+
+    private func expire() {
+        lock.lock()
+        defer { lock.unlock() }
+        guard process.isRunning else { return }
+        timedOut = true
+        stop()
+    }
+
+    /// Sends SIGTERM, then SIGKILL if the CLI is still running after `killGrace`. Call with `lock` held.
+    private func stop() {
+        process.terminate()
+        let pid = process.processIdentifier
+        DispatchQueue.global().asyncAfter(deadline: .now() + Self.killGrace) { [self] in
+            lock.lock()
+            defer { lock.unlock() }
+            if process.isRunning { kill(pid, SIGKILL) }
+        }
+    }
+
+    /// Runs the CLI to completion and returns its stdout. Blocks the calling thread.
+    func execute(timeout: TimeInterval) throws -> Data {
+        lock.lock()
+        if cancelled {
+            lock.unlock()
+            throw CancellationError()
+        }
+        do {
+            try process.run()
+        } catch {
+            lock.unlock()
+            throw WebResearchError.invalidConfiguration("Could not start WebRouter: \(error.localizedDescription)")
+        }
+        /// A cancel that arrived while the process was starting found nothing running to stop.
+        if cancelled { stop() }
+        lock.unlock()
+
+        let timer = DispatchWorkItem { [self] in expire() }
+        DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: timer)
+        defer { timer.cancel() }
+
+        /// Drain stderr on another thread while reading stdout, so neither pipe can fill and stall the CLI.
+        let errors = DataBox()
+        let group = DispatchGroup()
+        DispatchQueue.global().async(group: group) { [stderr] in
+            errors.data = stderr.fileHandleForReading.readDataToEndOfFile()
+        }
+        let output = stdout.fileHandleForReading.readDataToEndOfFile()
+        group.wait()
+        process.waitUntilExit()
+
+        lock.lock()
+        let wasCancelled = cancelled
+        let didTimeOut = timedOut
+        lock.unlock()
+
+        if wasCancelled { throw CancellationError() }
+        if didTimeOut {
+            throw WebResearchError.invalidData("WebRouter search timed out after \(String(format: "%g", timeout))s")
+        }
+        guard process.terminationReason == .exit, process.terminationStatus == 0 else {
+            let message = String(data: errors.data, encoding: .utf8)?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            throw WebResearchError.invalidData(
+                "WebRouter search failed (status \(process.terminationStatus)): \(message.prefix(300))")
+        }
+        return output
+    }
+}
+
+/// Holds stderr read on another thread; `DispatchGroup.wait()` orders the write before the read.
+private final class DataBox: @unchecked Sendable {
+    var data = Data()
+}

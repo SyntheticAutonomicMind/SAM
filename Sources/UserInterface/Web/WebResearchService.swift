@@ -33,7 +33,8 @@ public class WebResearchService: ObservableObject, @unchecked Sendable {
         self.searchProviders = [
             GoogleSearchProvider(),
             BingSearchProvider(),
-            DuckDuckGoSearchProvider()
+            DuckDuckGoSearchProvider(),
+            WebRouterSearchProvider()
         ]
 
         self.contentExtractor = WebContentExtractor()
