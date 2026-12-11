@@ -1746,34 +1746,34 @@ public class CheaperInferenceProvider: AIProvider {
     }
 }
 
-// MARK: - UberLLM Provider
+// MARK: - MartLLM Provider
 
-/// UberLLM provider: an OpenAI-compatible API for models from many labs.
-/// Model IDs are sent bare (gpt-5.4-mini); UberLLM resolves them to vendor/model IDs.
+/// MartLLM provider (formerly UberLLM): an OpenAI-compatible API for models from many labs.
+/// Model IDs are sent bare (gpt-5.4-mini); MartLLM resolves them to vendor/model IDs.
 /// Uses protocol-extension defaults for: loadModel, getLoadedStatus, unload,
 /// getAvailableModels, validateConfiguration, processStreamingChatCompletion.
 @MainActor
-public class UberLLMProvider: AIProvider {
+public class MartLLMProvider: AIProvider {
     public let identifier: String
     public let config: ProviderConfiguration
-    private let logger = Logger(label: "com.sam.api.uberllm")
+    private let logger = Logger(label: "com.sam.api.martllm")
 
     public init(config: ProviderConfiguration) {
         self.identifier = config.providerId
         self.config = config
-        logger.debug("UberLLM Provider initialized")
+        logger.debug("MartLLM Provider initialized")
     }
 
     public func processChatCompletion(_ request: OpenAIChatRequest) async throws -> ServerOpenAIChatResponse {
         let requestId = UUID().uuidString
-        logger.debug("Processing chat completion via UberLLM API [req:\(requestId.prefix(8))]")
+        logger.debug("Processing chat completion via MartLLM API [req:\(requestId.prefix(8))]")
 
         guard let apiKey = config.apiKey else {
-            throw ProviderError.authenticationFailed("UberLLM API key not configured")
+            throw ProviderError.authenticationFailed("MartLLM API key not configured")
         }
 
-        guard let baseURL = config.baseURL ?? ProviderType.uberLLM.defaultBaseURL else {
-            throw ProviderError.invalidConfiguration("UberLLM base URL not configured")
+        guard let baseURL = config.baseURL ?? ProviderType.martLLM.defaultBaseURL else {
+            throw ProviderError.invalidConfiguration("MartLLM base URL not configured")
         }
 
         let modelForAPI = RemoteProviderHTTP.stripProviderPrefix(from: request.model)
@@ -1787,7 +1787,7 @@ public class UberLLMProvider: AIProvider {
         )
 
         return try await RemoteProviderHTTP.executeChatCompletion(
-            urlRequest: urlRequest, providerName: "UberLLM",
+            urlRequest: urlRequest, providerName: "MartLLM",
             requestId: requestId, logger: logger
         )
     }
@@ -1803,13 +1803,17 @@ public class UberLLMProvider: AIProvider {
     /// nothing when it says nothing.
     public func fetchModelCapabilities() async throws -> [String: Int] {
         await OpenAICompatibleCapabilities.fetch(
-            baseURL: config.baseURL ?? ProviderType.uberLLM.defaultBaseURL,
+            baseURL: config.baseURL ?? ProviderType.martLLM.defaultBaseURL,
             apiKey: config.apiKey,
-            label: "UberLLM",
+            label: "MartLLM",
             log: logger
         )
     }
 }
+
+/// The pre-rename class name, kept so code written against it still compiles.
+@available(*, deprecated, renamed: "MartLLMProvider")
+public typealias UberLLMProvider = MartLLMProvider
 
 
 // MARK: - Z.AI Provider
