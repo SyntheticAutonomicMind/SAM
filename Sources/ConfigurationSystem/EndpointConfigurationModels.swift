@@ -194,8 +194,15 @@ public enum ProviderType: String, CaseIterable, Codable {
     case zaiCoding = "zai-coding"
     case cheaperInference = "cheaper-inference"
     case apiRoute = "api-route"
-    case uberLLM = "uberllm"
+    /// MartLLM (formerly UberLLM). The raw value stays "uberllm": it is the stored
+    /// provider id (UserDefaults config key, Keychain item, `uberllm/...` model ids
+    /// in saved conversations), so setups made before the rename keep working.
+    case martLLM = "uberllm"
     case custom = "custom"
+
+    /// The pre-rename case name, kept so code written against it still compiles.
+    @available(*, deprecated, renamed: "martLLM")
+    public static var uberLLM: ProviderType { .martLLM }
 
     public var displayName: String {
         switch self {
@@ -213,7 +220,7 @@ public enum ProviderType: String, CaseIterable, Codable {
         case .zaiCoding: return "Z.AI (Coding)"
         case .cheaperInference: return "Cheaper Inference"
         case .apiRoute: return "API Route"
-        case .uberLLM: return "UberLLM"
+        case .martLLM: return "MartLLM"
         case .custom: return "Custom"
         }
     }
@@ -239,7 +246,7 @@ public enum ProviderType: String, CaseIterable, Codable {
         case .zaiCoding: return "zai_coding"
         case .cheaperInference: return "cheaper_inference"
         case .apiRoute: return "api_route"
-        case .uberLLM: return "uberllm"
+        case .martLLM: return "uberllm"  // = the stored provider id, so `uberllm/...` hints keep routing
         case .custom: return "custom"
         }
     }
@@ -247,7 +254,7 @@ public enum ProviderType: String, CaseIterable, Codable {
     public var requiresApiKey: Bool {
         switch self {
         case .localLlama, .localMLX, .remoteLlama: return false
-        case .openai, .githubCopilot, .deepseek, .gemini, .minimax, .openrouter, .ollamaCloud, .zai, .zaiCoding, .cheaperInference, .apiRoute, .uberLLM, .custom: return true
+        case .openai, .githubCopilot, .deepseek, .gemini, .minimax, .openrouter, .ollamaCloud, .zai, .zaiCoding, .cheaperInference, .apiRoute, .martLLM, .custom: return true
         }
     }
 
@@ -282,7 +289,7 @@ public enum ProviderType: String, CaseIterable, Codable {
         case .zaiCoding: return "https://api.z.ai/api/coding/paas/v4"
         case .cheaperInference: return "https://api.cheaperinference.com/v1"
         case .apiRoute: return "https://global.api-route.com/v1"
-        case .uberLLM: return "https://api.uberllm.dev/v1"
+        case .martLLM: return "https://api.martllm.com/v1"
         case .localLlama, .localMLX, .remoteLlama, .custom: return nil
         }
     }
@@ -305,7 +312,7 @@ public enum ProviderType: String, CaseIterable, Codable {
         case .zai, .zaiCoding: return "zai"
         case .cheaperInference: return "cheaper-inference"
         case .apiRoute: return "api-route"
-        case .uberLLM: return "uberllm"
+        case .martLLM: return "martllm"
         case .custom: return "custom"
         }
     }
@@ -345,7 +352,7 @@ public enum ProviderType: String, CaseIterable, Codable {
             return ["gpt-5.4-mini", "gpt-5.4", "claude-sonnet-5", "deepseek-v4-flash", "glm-5.3"]
         case .apiRoute:
             return []
-        case .uberLLM:
+        case .martLLM:
             return ["gpt-5.4-mini", "gpt-5.4", "claude-sonnet-5", "deepseek-v4.1-flash", "glm-5.3"]
         case .custom:
             return []
@@ -372,7 +379,7 @@ public enum ProviderType: String, CaseIterable, Codable {
         case .zaiCoding: return 8192
         case .cheaperInference: return 8192  // Varies by model, reasonable default
         case .apiRoute: return 8192
-        case .uberLLM: return 8192  // Varies by model, reasonable default
+        case .martLLM: return 8192  // Varies by model, reasonable default
         case .custom: return 4096      // Conservative default for unknown providers
         }
     }
@@ -394,7 +401,7 @@ public enum ProviderType: String, CaseIterable, Codable {
         case .zaiCoding: return 1.0
         case .cheaperInference: return 0.7
         case .apiRoute: return 0.7
-        case .uberLLM: return 0.7
+        case .martLLM: return 0.7
         case .custom: return 0.7
         }
     }
@@ -409,7 +416,7 @@ public enum ProviderType: String, CaseIterable, Codable {
         case .zai, .zaiCoding: return 30
         case .cheaperInference: return 60
         case .apiRoute: return 60
-        case .uberLLM: return 60
+        case .martLLM: return 60
         case .custom: return 30
         }
     }
@@ -424,7 +431,7 @@ public enum ProviderType: String, CaseIterable, Codable {
         case .zai, .zaiCoding: return 2
         case .cheaperInference: return 3
         case .apiRoute: return 3
-        case .uberLLM: return 3
+        case .martLLM: return 3
         case .custom: return 2
         }
     }
@@ -463,8 +470,8 @@ public enum ProviderType: String, CaseIterable, Codable {
             return "c.circle.fill"
         case .apiRoute:
             return "arrow.triangle.swap"
-        case .uberLLM:
-            return "u.circle.fill"
+        case .martLLM:
+            return "m.square.fill"
         case .custom:
             return "network"
         }
@@ -506,7 +513,7 @@ public enum ProviderType: String, CaseIterable, Codable {
             return .pink
         case .apiRoute:
             return .blue
-        case .uberLLM:
+        case .martLLM:
             return .brown
 
         case .custom:
