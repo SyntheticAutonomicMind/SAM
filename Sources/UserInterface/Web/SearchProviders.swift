@@ -813,6 +813,167 @@ final class DuckDuckGoSearchProvider: SearchProvider, @unchecked Sendable {
     }
 }
 
+// MARK: - Keenable Search Provider
+
+/// Keenable web search API (https://docs.keenable.ai/api-reference/search).
+/// Opt-in: only available when `KEENABLE_API_KEY` is set, so the default provider
+/// chain (Google, Bing, DuckDuckGo) is unchanged for everyone else. Keenable logs
+/// the query and results with or without a key on its default data policy
+/// (https://docs.keenable.ai/data-privacy).
+final class KeenableSearchProvider: SearchProvider, @unchecked Sendable {
+    public let name = "Keenable"
+
+    static let searchURL = URL(string: "https://api.keenable.ai/v1/search")!
+    /// The API accepts 1 to 50 results per search.
+    static let maxResultsLimit = 50
+
+    private let logger = Logger(label: "com.sam.web.KeenableSearch")
+    private let apiKey: String
+
+    /// Use ephemeral URLSession to prevent keychain prompts.
+    private let session: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 30.0
+        config.timeoutIntervalForResource = 60.0
+        config.urlCredentialStorage = nil
+        return URLSession(configuration: config)
+    }()
+
+    public var isAvailable: Bool {
+        return !apiKey.isEmpty
+    }
+
+    /// - Parameter environment: injectable for tests; defaults to the process environment.
+    public init(environment: [String: String] = ProcessInfo.processInfo.environment) {
+        /// Load from environment variables (no Keychain to avoid password prompts).
+        self.apiKey = (environment["KEENABLE_API_KEY"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    public func search(query: String, options: SearchOptions) async throws -> [SearchResult] {
+        guard isAvailable else {
+            throw WebResearchError.invalidConfiguration("Keenable API key not configured (set KEENABLE_API_KEY)")
+        }
+
+        logger.debug("Performing Keenable search for: '\(query)'")
+
+        let request = try Self.buildSearchRequest(
+            query: query,
+            maxResults: options.maxResults,
+            publishedAfter: options.dateRestriction.map(Self.publishedAfter(for:)),
+            apiKey: apiKey
+        )
+        let (data, response) = try await session.data(for: request)
+
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw WebResearchError.httpError(response)
+        }
+        guard 200...299 ~= httpResponse.statusCode else {
+            logger.error("Keenable API error: \(httpResponse.statusCode)")
+            throw WebResearchError.httpError(response)
+        }
+
+        let results = try Self.parseResults(data, searchEngine: name)
+        logger.debug("Keenable search returned \(results.count) results for: '\(query)'")
+        return results
+    }
+
+    public func searchNews(query: String, options: NewsSearchOptions) async throws -> [NewsResult] {
+        /// Same approach as Google: a date-restricted web search mapped into news results.
+        let searchOptions = SearchOptions(
+            maxResults: options.maxResults,
+            dateRestriction: Self.dateRestriction(for: options.timeRange),
+            language: options.language
+        )
+        let results = try await search(query: query, options: searchOptions)
+        return results.map { result in
+            NewsResult(
+                title: result.title,
+                url: result.url,
+                summary: result.snippet,
+                source: result.url.host?.replacingOccurrences(of: "www.", with: "") ?? "Unknown",
+                publishedAt: Date(),
+                relevanceScore: result.relevanceScore
+            )
+        }
+    }
+
+    public func searchImages(query: String, options: ImageSearchOptions) async throws -> [ImageResult] {
+        /// Keenable has no image search; return nothing like DuckDuckGo does.
+        logger.debug("Keenable image search not supported")
+        return []
+    }
+
+    // MARK: - Request / Response (static for testing)
+
+    static func buildSearchRequest(query: String, maxResults: Int, publishedAfter: String?, apiKey: String) throws -> URLRequest {
+        var body: [String: Any] = [
+            "query": query,
+            "max_results": min(max(maxResults, 1), maxResultsLimit)
+        ]
+        if let publishedAfter {
+            body["published_after"] = publishedAfter
+        }
+
+        var request = URLRequest(url: searchURL)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(apiKey, forHTTPHeaderField: "X-API-Key")
+        request.setValue("SAM", forHTTPHeaderField: "X-Keenable-Title")
+        request.setValue("SAM-Research/1.0", forHTTPHeaderField: "User-Agent")
+        request.timeoutInterval = 30.0
+        request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
+        return request
+    }
+
+    /// Relative durations accepted by `published_after` (e.g. `7d`, `1mo`).
+    static func publishedAfter(for restriction: DateRestriction) -> String {
+        switch restriction {
+        case .lastDay: return "1d"
+        case .lastWeek: return "7d"
+        case .lastMonth: return "1mo"
+        case .lastYear: return "365d"
+        }
+    }
+
+    static func dateRestriction(for timeRange: TimeRange) -> DateRestriction {
+        switch timeRange {
+        case .lastHour, .last24Hours: return .lastDay
+        case .last7Days: return .lastWeek
+        case .lastMonth: return .lastMonth
+        case .lastYear: return .lastYear
+        }
+    }
+
+    static func parseResults(_ data: Data, searchEngine: String) throws -> [SearchResult] {
+        struct KeenableResponse: Decodable {
+            let results: [KeenableItem]?
+
+            struct KeenableItem: Decodable {
+                let title: String?
+                let url: String?
+                let snippet: String?
+                let description: String?
+            }
+        }
+
+        let response = try JSONDecoder().decode(KeenableResponse.self, from: data)
+        return (response.results ?? []).compactMap { item in
+            guard let link = item.url, let url = URL(string: link), url.scheme != nil else { return nil }
+            let snippet = [item.snippet, item.description]
+                .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .first { !$0.isEmpty } ?? ""
+            let title = item.title?.trimmingCharacters(in: .whitespacesAndNewlines)
+            return SearchResult(
+                title: (title?.isEmpty == false ? title : nil) ?? link,
+                url: url,
+                snippet: snippet,
+                relevanceScore: 1.0,
+                searchEngine: searchEngine
+            )
+        }
+    }
+}
+
 // MARK: - Rate Limiting
 
 /// Rate limiter to respect website resources and API limits.
