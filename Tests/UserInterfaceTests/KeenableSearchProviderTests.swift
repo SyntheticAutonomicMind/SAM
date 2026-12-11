@@ -43,6 +43,22 @@ final class KeenableSearchProviderTests: XCTestCase {
         XCTAssertEqual(json["query"] as? String, "swift concurrency")
         XCTAssertEqual(json["max_results"] as? Int, 50, "max_results is clamped to the API limit")
         XCTAssertEqual(json["published_after"] as? String, "7d")
+        XCTAssertEqual(json["snippet_max_length"] as? Int, KeenableSearchProvider.snippetMaxLength)
+        XCTAssertEqual(json["disable_cards"] as? Bool, true)
+        XCTAssertEqual(json["moderation"] as? String, "moderate", "defaults to the same .moderate level Google and Bing get")
+    }
+
+    func testModerationFollowsSafeSearch() throws {
+        func moderation(_ level: SafeSearchLevel) throws -> Any? {
+            let request = try KeenableSearchProvider.buildSearchRequest(
+                query: "q", maxResults: 5, publishedAfter: nil, safeSearch: level, apiKey: "kn-test"
+            )
+            let json = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any])
+            return json["moderation"]
+        }
+        XCTAssertEqual(try moderation(.strict) as? String, "strict")
+        XCTAssertEqual(try moderation(.moderate) as? String, "moderate")
+        XCTAssertNil(try moderation(.off), "Keenable has no 'off' value; omitting the field means no moderation")
     }
 
     func testBuildSearchRequestOmitsPublishedAfterWhenUnrestricted() throws {
@@ -78,6 +94,34 @@ final class KeenableSearchProviderTests: XCTestCase {
         XCTAssertEqual(results[0].searchEngine, "Keenable")
         XCTAssertEqual(results[1].title, "https://example.org/a", "empty title falls back to the URL")
         XCTAssertEqual(results[1].snippet, "Fallback description")
+    }
+
+    func testParseNewsResultsUsesPublishedAt() throws {
+        let data = Data("""
+        {"results":[
+          {"title":"Swift 6.2 Released","url":"https://www.swift.org/blog/swift-6.2-released","snippet":"S","published_at":"2025-09-15T10:00:00Z"},
+          {"title":"No date","url":"https://example.org/b","snippet":"T"}
+        ]}
+        """.utf8)
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let news = try KeenableSearchProvider.parseNewsResults(data, now: now)
+        XCTAssertEqual(news.count, 2)
+        XCTAssertEqual(news[0].source, "swift.org")
+        XCTAssertEqual(news[0].summary, "S")
+        XCTAssertEqual(news[0].publishedAt, ISO8601DateFormatter().date(from: "2025-09-15T10:00:00Z"))
+        XCTAssertEqual(news[1].publishedAt, now, "falls back to now when the date is unknown, like the Google provider")
+    }
+
+    func testSearchNewsWithoutKeyThrowsBeforeAnyRequest() async {
+        let provider = KeenableSearchProvider(environment: [:])
+        do {
+            _ = try await provider.searchNews(query: "swift", options: NewsSearchOptions())
+            XCTFail("expected invalidConfiguration")
+        } catch WebResearchError.invalidConfiguration {
+            // expected
+        } catch {
+            XCTFail("unexpected error: \(error)")
+        }
     }
 
     func testParseResultsWithoutResultsKey() throws {

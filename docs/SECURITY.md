@@ -36,7 +36,7 @@ SAM collects no usage data. There are no analytics, no crash reporters, no phone
 
 1. **AI provider requests** - When you use a cloud AI provider, your messages are sent to that provider's API
 2. **Update checks** - SAM checks for updates via Sparkle (can be disabled)
-3. **Web operations** - When you explicitly ask SAM to search or fetch web pages
+3. **Web operations** - When you explicitly ask SAM to search or fetch web pages. Search queries go to the search providers you have configured. The optional Keenable provider (on only when `KEENABLE_API_KEY` is set) logs each query and its results on Keenable's default data policy, with no fixed retention period; zero data retention is an Enterprise option (see [Keenable data and privacy](https://docs.keenable.ai/data-privacy)).
 4. **ALICE image and audio generation** - When you generate images or music, requests go to your ALICE server
 
 ### What Cloud Providers See

@@ -826,6 +826,9 @@ final class KeenableSearchProvider: SearchProvider, @unchecked Sendable {
     static let searchURL = URL(string: "https://api.keenable.ai/v1/search")!
     /// The API accepts 1 to 50 results per search.
     static let maxResultsLimit = 50
+    /// Snippets run to several thousand characters without a cap (the API
+    /// accepts 180-10000), and they go straight into the model's context.
+    static let snippetMaxLength = 500
 
     private let logger = Logger(label: "com.sam.web.KeenableSearch")
     private let apiKey: String
@@ -856,10 +859,21 @@ final class KeenableSearchProvider: SearchProvider, @unchecked Sendable {
 
         logger.debug("Performing Keenable search for: '\(query)'")
 
+        let data = try await performSearch(query: query, options: options)
+        let results = try Self.parseResults(data, searchEngine: name)
+        logger.debug("Keenable search returned \(results.count) results for: '\(query)'")
+        return results
+    }
+
+    private func performSearch(query: String, options: SearchOptions) async throws -> Data {
+        guard isAvailable else {
+            throw WebResearchError.invalidConfiguration("Keenable API key not configured (set KEENABLE_API_KEY)")
+        }
         let request = try Self.buildSearchRequest(
             query: query,
             maxResults: options.maxResults,
             publishedAfter: options.dateRestriction.map(Self.publishedAfter(for:)),
+            safeSearch: options.safeSearch,
             apiKey: apiKey
         )
         let (data, response) = try await session.data(for: request)
@@ -871,10 +885,7 @@ final class KeenableSearchProvider: SearchProvider, @unchecked Sendable {
             logger.error("Keenable API error: \(httpResponse.statusCode)")
             throw WebResearchError.httpError(response)
         }
-
-        let results = try Self.parseResults(data, searchEngine: name)
-        logger.debug("Keenable search returned \(results.count) results for: '\(query)'")
-        return results
+        return data
     }
 
     public func searchNews(query: String, options: NewsSearchOptions) async throws -> [NewsResult] {
@@ -884,17 +895,8 @@ final class KeenableSearchProvider: SearchProvider, @unchecked Sendable {
             dateRestriction: Self.dateRestriction(for: options.timeRange),
             language: options.language
         )
-        let results = try await search(query: query, options: searchOptions)
-        return results.map { result in
-            NewsResult(
-                title: result.title,
-                url: result.url,
-                summary: result.snippet,
-                source: result.url.host?.replacingOccurrences(of: "www.", with: "") ?? "Unknown",
-                publishedAt: Date(),
-                relevanceScore: result.relevanceScore
-            )
-        }
+        let data = try await performSearch(query: query, options: searchOptions)
+        return try Self.parseNewsResults(data)
     }
 
     public func searchImages(query: String, options: ImageSearchOptions) async throws -> [ImageResult] {
@@ -905,13 +907,28 @@ final class KeenableSearchProvider: SearchProvider, @unchecked Sendable {
 
     // MARK: - Request / Response (static for testing)
 
-    static func buildSearchRequest(query: String, maxResults: Int, publishedAfter: String?, apiKey: String) throws -> URLRequest {
+    static func buildSearchRequest(
+        query: String,
+        maxResults: Int,
+        publishedAfter: String?,
+        safeSearch: SafeSearchLevel = .moderate,
+        apiKey: String
+    ) throws -> URLRequest {
         var body: [String: Any] = [
             "query": query,
-            "max_results": min(max(maxResults, 1), maxResultsLimit)
+            "max_results": min(max(maxResults, 1), maxResultsLimit),
+            "snippet_max_length": snippetMaxLength,
+            /// Cards (cards.keenable.ai URLs) expire after one day, and research
+            /// results are stored, so ask for ordinary web pages instead.
+            "disable_cards": true
         ]
         if let publishedAfter {
             body["published_after"] = publishedAfter
+        }
+        /// Google and Bing filter by SearchOptions.safeSearch; do the same here.
+        /// Keenable has no "off" value: leaving the field out means no moderation.
+        if let moderation = moderation(for: safeSearch) {
+            body["moderation"] = moderation
         }
 
         var request = URLRequest(url: searchURL)
@@ -935,6 +952,14 @@ final class KeenableSearchProvider: SearchProvider, @unchecked Sendable {
         }
     }
 
+    static func moderation(for level: SafeSearchLevel) -> String? {
+        switch level {
+        case .off: return nil
+        case .moderate: return "moderate"
+        case .strict: return "strict"
+        }
+    }
+
     static func dateRestriction(for timeRange: TimeRange) -> DateRestriction {
         switch timeRange {
         case .lastHour, .last24Hours: return .lastDay
@@ -944,7 +969,14 @@ final class KeenableSearchProvider: SearchProvider, @unchecked Sendable {
         }
     }
 
-    static func parseResults(_ data: Data, searchEngine: String) throws -> [SearchResult] {
+    private struct ParsedItem {
+        let title: String
+        let url: URL
+        let snippet: String
+        let publishedAt: Date?
+    }
+
+    private static func decodeItems(_ data: Data) throws -> [ParsedItem] {
         struct KeenableResponse: Decodable {
             let results: [KeenableItem]?
 
@@ -953,22 +985,50 @@ final class KeenableSearchProvider: SearchProvider, @unchecked Sendable {
                 let url: String?
                 let snippet: String?
                 let description: String?
+                let published_at: String?
             }
         }
 
         let response = try JSONDecoder().decode(KeenableResponse.self, from: data)
+        let dateParser = ISO8601DateFormatter()
         return (response.results ?? []).compactMap { item in
             guard let link = item.url, let url = URL(string: link), url.scheme != nil else { return nil }
             let snippet = [item.snippet, item.description]
                 .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
                 .first { !$0.isEmpty } ?? ""
             let title = item.title?.trimmingCharacters(in: .whitespacesAndNewlines)
-            return SearchResult(
+            return ParsedItem(
                 title: (title?.isEmpty == false ? title : nil) ?? link,
                 url: url,
                 snippet: snippet,
+                publishedAt: item.published_at.flatMap { dateParser.date(from: $0) }
+            )
+        }
+    }
+
+    static func parseResults(_ data: Data, searchEngine: String) throws -> [SearchResult] {
+        return try decodeItems(data).map { item in
+            SearchResult(
+                title: item.title,
+                url: item.url,
+                snippet: item.snippet,
                 relevanceScore: 1.0,
                 searchEngine: searchEngine
+            )
+        }
+    }
+
+    /// News results use the page's `published_at` when Keenable knows it, and
+    /// fall back to the current time (what the Google provider always uses).
+    static func parseNewsResults(_ data: Data, now: Date = Date()) throws -> [NewsResult] {
+        return try decodeItems(data).map { item in
+            NewsResult(
+                title: item.title,
+                url: item.url,
+                summary: item.snippet,
+                source: item.url.host?.replacingOccurrences(of: "www.", with: "") ?? "Unknown",
+                publishedAt: item.publishedAt ?? now,
+                relevanceScore: 1.0
             )
         }
     }
