@@ -33,7 +33,9 @@ public class WebResearchService: ObservableObject, @unchecked Sendable {
         self.searchProviders = [
             GoogleSearchProvider(),
             BingSearchProvider(),
-            DuckDuckGoSearchProvider()
+            DuckDuckGoSearchProvider(),
+            /// Opt-in: only used when KEENABLE_API_KEY is set.
+            KeenableSearchProvider()
         ]
 
         self.contentExtractor = WebContentExtractor()
