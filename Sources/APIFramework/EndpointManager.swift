@@ -1166,6 +1166,17 @@ public class EndpointManager: ObservableObject {
                 temperature: ProviderType.martLLM.defaultTemperature
             )
 
+        case .hopscotch:
+            return ProviderConfiguration(
+                providerId: "hopscotch",
+                providerType: .hopscotch,
+                isEnabled: false,
+                baseURL: ProviderType.hopscotch.defaultBaseURL,
+                models: ProviderType.hopscotch.defaultModels,
+                maxTokens: ProviderType.hopscotch.defaultMaxOutputTokens,
+                temperature: ProviderType.hopscotch.defaultTemperature
+            )
+
         case .custom:
             return ProviderConfiguration(
                 providerId: "custom",
@@ -1232,6 +1243,9 @@ public class EndpointManager: ObservableObject {
             return ApiRouteProvider(config: config)
         case .martLLM:
             return MartLLMProvider(config: config)
+
+        case .hopscotch:
+            return HopscotchProvider(config: config)
 
         case .custom:
             return CustomProvider(config: config)

@@ -119,6 +119,7 @@ Choose how SAM talks to you - friendly, professional, creative, or create your o
 | **Cheaper Inference** | OpenAI-compatible gateway to models from several labs |
 | **API Route** | OpenAI-compatible gateway with models discovered using your API key |
 | **MartLLM** | OpenAI-compatible API, one key for chat models from many labs (formerly UberLLM) |
+| **Hopscotch** | OpenAI-compatible LLM router, one key for models from many providers |
 | **Local MLX** | Run models on Apple Silicon Macs |
 | **Local llama.cpp** | High-performance GGUF inference on Apple Silicon Macs |
 | **Remote llama.cpp** | Connect to remote llama.cpp server |

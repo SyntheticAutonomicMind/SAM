@@ -53,7 +53,7 @@ final class ProviderConfigurationTests: XCTestCase {
         // Guard against loosening the flag for providers that genuinely need credentials.
         for type in [ProviderType.openai, .deepseek, .gemini, .minimax, .openrouter,
                      .ollamaCloud, .zai, .zaiCoding, .cheaperInference, .apiRoute,
-                     .martLLM, .custom] {
+                     .martLLM, .hopscotch, .custom] {
             XCTAssertTrue(type.requiresApiKey, "\(type) should still require an API key")
             XCTAssertFalse(type.supportsOptionalApiKey,
                            "\(type) should not be treated as key-optional")
@@ -331,6 +331,72 @@ final class ProviderConfigurationTests: XCTestCase {
                        "gpt-5.4-mini")
     }
 
+    // MARK: - Hopscotch provider
+
+    func testHopscotchProviderTypeMetadata() {
+        XCTAssertTrue(ProviderType.allCases.contains(.hopscotch),
+                      "hopscotch should be in ProviderType.allCases")
+        XCTAssertTrue(ProviderType.hopscotch.requiresApiKey,
+                      "Hopscotch is a hosted API and needs a key")
+        XCTAssertEqual(ProviderType.hopscotch.normalizedProviderName, "hopscotch")
+        XCTAssertEqual(ProviderType.hopscotch.defaultIdentifier, "hopscotch")
+        XCTAssertEqual(ProviderType.hopscotch.displayName, "Hopscotch")
+        XCTAssertEqual(ProviderType.hopscotch.defaultModels.first, "z-ai/glm-5.3")
+        XCTAssertTrue(ProviderType.hopscotch.defaultModels.allSatisfy { $0.contains("/") },
+                      "Hopscotch model IDs are pinned provider/model IDs")
+    }
+
+    @MainActor
+    func testHopscotchProviderCreation() {
+        let config = ProviderConfiguration(
+            providerId: "hopscotch",
+            providerType: .hopscotch,
+            isEnabled: true,
+            apiKey: "test-key",
+            baseURL: ProviderType.hopscotch.defaultBaseURL,
+            models: ["z-ai/glm-5.3"]
+        )
+
+        let provider = HopscotchProvider(config: config)
+
+        XCTAssertEqual(provider.identifier, "hopscotch")
+        XCTAssertEqual(provider.config.providerType, .hopscotch)
+        XCTAssertEqual(provider.config.baseURL, "https://api.hopscotchlabs.ai/v1")
+        XCTAssertTrue(provider.supportsModel("z-ai/glm-5.3"))
+        XCTAssertTrue(provider.supportsModel("hopscotch/z-ai/glm-5.3"),
+                      "A hopscotch/-prefixed ID matches the configured model")
+        XCTAssertFalse(provider.supportsModel("glm-5.3"),
+                       "A bare ID is not a Hopscotch model ID")
+    }
+
+    func testHopscotchModelIdsKeepTheirProvider() {
+        // Hopscotch rejects bare IDs, so the vendor prefix is sent; only hopscotch/ is removed.
+        XCTAssertEqual(HopscotchProvider.modelForAPI("z-ai/glm-5.3"), "z-ai/glm-5.3")
+        XCTAssertEqual(HopscotchProvider.modelForAPI("hopscotch/z-ai/glm-5.3"), "z-ai/glm-5.3")
+        let request = OpenAIChatRequest(model: "z-ai/glm-5.3", messages: [OpenAIChatMessage(role: "user", content: "hi")])
+        let body = request.buildOpenAICompatibleRequestBody(
+            modelOverride: HopscotchProvider.modelForAPI(request.model), cacheControl: true
+        )
+        XCTAssertEqual(body["model"] as? String, "z-ai/glm-5.3")
+    }
+
+    @MainActor
+    func testHopscotchMissingKeyFailsBeforeMakingARequest() async {
+        let config = ProviderConfiguration(
+            providerId: "hopscotch", providerType: .hopscotch, isEnabled: true
+        )
+        let provider = HopscotchProvider(config: config)
+        do {
+            _ = try await provider.processChatCompletion(
+                OpenAIChatRequest(model: "z-ai/glm-5.3", messages: [])
+            )
+            XCTFail("A missing API key must be rejected")
+        } catch ProviderError.authenticationFailed {
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+    }
+
     // MARK: - Context size fallbacks
 
     func testTokenCounterGetContextSizeForRemoteLlamaModel() async {
@@ -427,6 +493,7 @@ final class ProviderConfigurationTests: XCTestCase {
         XCTAssertEqual(ProviderType.githubCopilot.defaultBaseURL, "https://api.githubcopilot.com")
         XCTAssertEqual(ProviderType.cheaperInference.defaultBaseURL, "https://api.cheaperinference.com/v1")
         XCTAssertEqual(ProviderType.martLLM.defaultBaseURL, "https://api.martllm.com/v1")
+        XCTAssertEqual(ProviderType.hopscotch.defaultBaseURL, "https://api.hopscotchlabs.ai/v1")
 
         // These providers have no default URL — user must configure
         XCTAssertNil(ProviderType.localLlama.defaultBaseURL)
