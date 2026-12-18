@@ -1,6 +1,83 @@
 {
   "releases": [
     {
+      "version": "20261219.1",
+      "release_date": "December 19, 2026",
+      "introduction": "Web search is rebuilt around one preferences pane and a smaller set of providers that still answer. Google's Custom Search JSON API shuts down on 1 January 2027 and Microsoft retired the Bing Search APIs in August 2025, so both providers were removed; SerpAPI is the replacement and now answers web_search and research alongside the other providers. Keenable and WebRouter joined as opt-in providers, every optional provider has its own on/off switch in Preferences > Web Search, and search keys moved from environment variables into the macOS Keychain. Separately, the UberLLM provider is now MartLLM; existing setups keep working.",
+      "highlights": [
+        {
+          "id": "one-place-for-web-search",
+          "icon": "magnifyingglass.circle.fill",
+          "title": "One Place For Web Search",
+          "description": "Preferences > Web Search now holds every search provider in one pane: SerpAPI, Keenable and WebRouter. Each has its own on/off switch and all are off by default, so a provider never runs just because a key happens to exist. The SerpAPI key, account usage and engine list are there as well, and SerpAPI's own sidebar section is gone. Keys for the paid providers are stored in the macOS Keychain rather than read from environment variables, though the old variables still work as a fallback; a stored key wins. WebRouter takes the path to its executable, chosen with a Choose... panel, with a status line that says whether that path is usable."
+        },
+        {
+          "id": "serpapi-answers-web-search-and-research",
+          "icon": "magnifyingglass",
+          "title": "SerpAPI Answers web_search And Research",
+          "description": "Before, SerpAPI was only reached when the model chose the serpapi operation. Now, when SerpAPI is enabled, web_search and research query it alongside the other available providers: web results come from its Google engine and news from Google News. The serpapi operation gains google_news and google_images engines, and its output shows publication dates, image URLs and dimensions. Searches map SAM's date restriction to Google's results-within filter, safe search to safe, and the language to hl."
+        },
+        {
+          "id": "two-new-opt-in-search-providers",
+          "icon": "globe",
+          "title": "Two New Opt-In Search Providers",
+          "description": "Keenable is a paid web search API; give it a key from keenable.ai. It maps SAM's safe-search level to its moderation filter, has no image search, and on its default data policy logs each query and its results with no fixed retention period (docs/SECURITY.md says so). WebRouter is a command line tool that puts one interface in front of about 30 search backends; with no keys it falls back across several keyless tiers, and a search-backend key already in the environment is used first. WebRouter runs as a child process; only an allowlist of variables (search-backend keys, proxy settings and WEBROUTER_*) is passed to it, not SAM's other credentials. It does not apply SAM's safe-search or language settings."
+        },
+        {
+          "id": "google-and-bing-search-are-gone",
+          "icon": "minus.circle.fill",
+          "title": "Google And Bing Search Are Gone",
+          "description": "The Google Custom Search provider is removed: the Programmable Search JSON API shuts down on 1 January 2027. The Bing Web Search provider is removed too: Microsoft retired the Bing Search APIs on 11 August 2025. A configured key for either no longer makes a provider available. SerpAPI's Google engine can take the place of Google, DuckDuckGo needs no key, and Keenable and WebRouter are opt-in."
+        }
+      ],
+      "improvements": [
+        {
+          "id": "uberllm-is-now-martllm",
+          "icon": "arrow.triangle.swap",
+          "title": "UberLLM Is Now MartLLM",
+          "description": "The UberLLM provider is called MartLLM. The name, the default base URL (api.martllm.com/v1), the icon and the docs are updated, and the API key help text points at martllm.com. Setups made before the rename keep working: the stored provider id, the Keychain item, the uberllm/... model hints and a saved api.uberllm.dev base URL are all left as they were, and the old Swift names remain as deprecated aliases."
+        },
+        {
+          "id": "search-results-keep-only-web-links",
+          "icon": "link",
+          "title": "Search Results Keep Only Web Links",
+          "description": "Every search provider now keeps only http and https result URLs - a link such as javascript:, data: or file: from a search response is dropped rather than handed to the research pipeline or a tool result. DuckDuckGo's HTML results previously accepted whatever scheme the page contained."
+        },
+        {
+          "id": "keenable-requests-send-sams-settings",
+          "icon": "slider.horizontal.3",
+          "title": "Keenable Requests Send SAM's Settings",
+          "description": "Keenable now receives SAM's safe-search level as its moderation filter (left out for off, which the vendor rejects), sends disable_cards so the vendor's one-day card URLs cannot end up in stored research, and caps snippets at 500 characters so a several-thousand-character snippet does not flow into the model's context. A query that is a bare URL is fetched by Keenable instead of searched, and the vendor rejects moderation for such a query, so it is left out there. When the vendor answers 402 (out of credits) or 429 (rate limited), the log now holds its error code and message instead of just a status number."
+        },
+        {
+          "id": "serpapi-output-shows-dates-and-images",
+          "icon": "photo.on.rectangle",
+          "title": "SerpAPI Output Shows Dates And Images",
+          "description": "The serpapi operation prints its markdown from what the engine returned. News results now show their publication date and thumbnail, and image results show the image URL, thumbnail and dimensions - previously those fields were parsed and then dropped."
+        }
+      ],
+      "bugfixes": [
+        {
+          "id": "a-successful-webrouter-run-is-not-a-timeout",
+          "icon": "clock.fill",
+          "title": "A Successful WebRouter Run Is Not A Timeout",
+          "description": "The WebRouter timeout timer could fire while a process that had already written its output was still exiting, and a run that succeeded came back as a timeout. The exit status is now checked before the timeout flag, so a clean exit wins. A timeout or cancellation kills the CLI: SIGTERM first, SIGKILL two seconds later if it is still running."
+        },
+        {
+          "id": "webrouter-searches-for-dash-leading-terms",
+          "icon": "terminal.fill",
+          "title": "WebRouter Searches For Terms That Start With A Dash",
+          "description": "The query was passed to the webrouter CLI before its flags, so a query beginning with a dash - a CSS vendor prefix such as -webkit-, for example - was read by the CLI's argument parser as an option and the search failed. The query is now passed after -- so it always binds to the search term."
+        },
+        {
+          "id": "the-web-search-error-names-the-current-providers",
+          "icon": "exclamationmark.bubble.fill",
+          "title": "The Web Search Error Names The Current Providers",
+          "description": "When a research call failed with no search keys configured, the message named Google and Bing, which are gone. It now lists SerpAPI, Keenable and DuckDuckGo, and says they are configured in Preferences > Web Search."
+        }
+      ]
+    },
+    {
       "version": "20261201.2",
       "release_date": "December 1, 2026",
       "introduction": "SAM could be brought down by a tool call that pointed outside the data it was reading. A file offset past the end of the file, a negative result limit, or a Mermaid diagram with a closing bracket before its opening one was enough: the bounds check that should have caught it was missing, and Swift traps the process instead of returning an error. This release closes that class of fault across the file tools, search, memory, calendar, weather, Spotlight, web research, document import, Mermaid rendering and HTML extraction. Every path that slices, paginates or does date arithmetic on a supplied value now clamps it first, and tests that reproduce the old crashes are part of the suite.",
