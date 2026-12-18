@@ -178,7 +178,7 @@ SAM has 14 consolidated tools (12 standard plus 2 conditional ALICE image/audio 
 |-----------|-------------|
 | `research` | Multi-source web research with automatic memory storage |
 | `retrieve` | Access previously stored research |
-| `web_search` | Search the web (Google, Bing, DuckDuckGo) |
+| `web_search` | Search the web (Google, Bing, DuckDuckGo; optional Keenable with `KEENABLE_API_KEY`) |
 | `serpapi` | Direct SerpAPI access (Google, Bing, Amazon, eBay, TripAdvisor, Walmart, Yelp) |
 | `scrape` | Full WebKit page rendering with JavaScript support |
 | `fetch` | Fast HTTP fetch without JavaScript |

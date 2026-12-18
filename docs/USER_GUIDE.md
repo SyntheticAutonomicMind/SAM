@@ -222,7 +222,7 @@ SAM isn't just a chatbot. It has real tools that let it interact with your Mac, 
 - Organize files and folders
 
 **Web Research**
-- Search the web using Google, Bing, and other engines
+- Search the web using Google, Bing, and other engines (optionally Keenable: set `KEENABLE_API_KEY`; for the app launched from Finder, use `launchctl setenv KEENABLE_API_KEY <key>` and relaunch SAM)
 - Fetch and analyze web pages
 - Conduct multi-source research and save findings
 - Scrape structured data from websites
