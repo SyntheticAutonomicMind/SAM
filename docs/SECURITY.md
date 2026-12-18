@@ -36,7 +36,7 @@ SAM collects no usage data. There are no analytics, no crash reporters, no phone
 
 1. **AI provider requests** - When you use a cloud AI provider, your messages are sent to that provider's API
 2. **Update checks** - SAM checks for updates via Sparkle (can be disabled)
-3. **Web operations** - When you explicitly ask SAM to search or fetch web pages. Search queries go to the search providers you have configured. SerpAPI (on only when enabled in Preferences, with the key stored in the Keychain) sends the query to serpapi.com, which submits it to the selected search engine under SerpAPI's terms. The optional Keenable provider (on only when a Keenable key is stored, or `KEENABLE_API_KEY` is set) logs each query and its results on Keenable's default data policy, with no fixed retention period; zero data retention is an Enterprise option (see [Keenable data and privacy](https://docs.keenable.ai/data-privacy)). The optional WebRouter provider (on only when `WEBROUTER_PATH` names a `webrouter` executable) runs that local CLI, which sends the query to whichever search API answers it, under that API's own terms; WebRouter itself sends no telemetry, and the CLI only receives an allowlist of environment variables (search-backend keys, proxy settings and `WEBROUTER_*`), not SAM's other credentials.
+3. **Web operations** - When you explicitly ask SAM to search or fetch web pages. Search queries go to the search providers you have configured. SerpAPI (on only when enabled in Preferences, with the key stored in the Keychain) sends the query to serpapi.com, which submits it to the selected search engine under SerpAPI's terms. The optional Keenable provider (on only when enabled in Preferences and a Keenable key is stored or `KEENABLE_API_KEY` is set) logs each query and its results on Keenable's default data policy, with no fixed retention period; zero data retention is an Enterprise option (see [Keenable data and privacy](https://docs.keenable.ai/data-privacy)). The optional WebRouter provider (on only when enabled in Preferences and the configured path - or `WEBROUTER_PATH` - names a `webrouter` executable) runs that local CLI, which sends the query to whichever search API answers it, under that API's own terms; WebRouter itself sends no telemetry, and the CLI only receives an allowlist of environment variables (search-backend keys, proxy settings and `WEBROUTER_*`), not SAM's other credentials.
 4. **ALICE image and audio generation** - When you generate images or music, requests go to your ALICE server
 
 ### What Cloud Providers See
@@ -92,7 +92,7 @@ API keys are stored in the macOS Keychain using the app's keychain access group.
 
 API keys are never written to plain text files, logs, or configuration files on disk.
 
-The search provider keys (`GOOGLE_SEARCH_API_KEY` and `GOOGLE_SEARCH_ENGINE_ID`, `KEENABLE_API_KEY`) are stored in the Keychain like every other key, entered in Preferences > Web Search. An environment variable with the same name is read as a fallback when nothing is stored, for setups made before the pane existed. `WEBROUTER_PATH` is not a secret: it points at a locally installed CLI.
+The search provider key (`KEENABLE_API_KEY`) is stored in the Keychain like every other key, entered in Preferences > Web Search. An environment variable with the same name is read as a fallback when nothing is stored, for setups made before the pane existed. The WebRouter path is not a secret: it points at a locally installed CLI and is stored in UserDefaults, with `WEBROUTER_PATH` as a fallback.
 
 ---
 

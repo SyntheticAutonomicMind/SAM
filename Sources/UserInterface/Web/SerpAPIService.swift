@@ -322,7 +322,7 @@ public class SerpAPIService {
 
     // MARK: - Public API
 
-    /// UserDefaults key for the SerpAPI enabled toggle (Preferences > SerpAPI).
+    /// UserDefaults key for the SerpAPI enabled toggle (Preferences > Web Search).
     public static let serpAPIEnabledDefaultsKey = "serpAPIEnabled"
 
     /// Check if SerpAPI is enabled and configured.

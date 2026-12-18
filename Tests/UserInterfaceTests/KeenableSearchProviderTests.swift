@@ -5,8 +5,8 @@ import XCTest
 @testable import UserInterface
 import SecurityFramework
 
-/// Tests for the opt-in Keenable web search provider: availability is driven
-/// by the key stored in the Keychain (or KEENABLE_API_KEY), and the
+/// Tests for the opt-in Keenable web search provider: availability needs both
+/// the Preferences toggle and a key (Keychain or KEENABLE_API_KEY), and the
 /// request/response mapping stays stable.
 final class KeenableSearchProviderTests: XCTestCase {
 
@@ -15,23 +15,37 @@ final class KeenableSearchProviderTests: XCTestCase {
         { _ in key }
     }
 
+    /// The Preferences toggle stub: on, so the key checks are what is being tested.
+    private let enabled: @Sendable () -> Bool = { true }
+
     func testUnavailableWithoutKey() {
-        XCTAssertFalse(KeenableSearchProvider(environment: [:], storedCredential: stored()).isAvailable)
-        XCTAssertFalse(KeenableSearchProvider(environment: ["KEENABLE_API_KEY": "  \n"], storedCredential: stored()).isAvailable)
-        XCTAssertFalse(KeenableSearchProvider(apiKey: "  \n").isAvailable)
+        XCTAssertFalse(KeenableSearchProvider(environment: [:], storedCredential: stored(), isEnabled: enabled).isAvailable)
+        XCTAssertFalse(KeenableSearchProvider(environment: ["KEENABLE_API_KEY": "  \n"], storedCredential: stored(), isEnabled: enabled).isAvailable)
+        XCTAssertFalse(KeenableSearchProvider(apiKey: "  \n", isEnabled: enabled).isAvailable)
+    }
+
+    func testUnavailableWhenToggleIsOffEvenWithAKey() {
+        let off: @Sendable () -> Bool = { false }
+        XCTAssertFalse(KeenableSearchProvider(environment: ["KEENABLE_API_KEY": "kn-test"],
+                                              storedCredential: stored(), isEnabled: off).isAvailable)
+        XCTAssertFalse(KeenableSearchProvider(environment: [:], storedCredential: stored("kn-stored"),
+                                              isEnabled: off).isAvailable)
+        /// Off is the default: no injected toggle, key present, still unavailable.
+        XCTAssertFalse(KeenableSearchProvider(environment: ["KEENABLE_API_KEY": "kn-test"],
+                                              storedCredential: stored("kn-stored")).isAvailable)
     }
 
     func testAvailableWithKey() {
-        XCTAssertTrue(KeenableSearchProvider(environment: ["KEENABLE_API_KEY": "kn-test"], storedCredential: stored()).isAvailable)
+        XCTAssertTrue(KeenableSearchProvider(environment: ["KEENABLE_API_KEY": "kn-test"], storedCredential: stored(), isEnabled: enabled).isAvailable)
     }
 
     func testStoredKeyIsUsedAndWinsOverEnvironment() {
         /// A key stored in Preferences (Keychain) makes the provider available
         /// with no environment variable at all.
-        XCTAssertTrue(KeenableSearchProvider(environment: [:], storedCredential: stored("kn-stored")).isAvailable)
+        XCTAssertTrue(KeenableSearchProvider(environment: [:], storedCredential: stored("kn-stored"), isEnabled: enabled).isAvailable)
         /// Stored wins when both exist; an explicit override (tests) wins over both.
         XCTAssertTrue(KeenableSearchProvider(apiKey: "kn-explicit", environment: ["KEENABLE_API_KEY": "kn-env"],
-                                             storedCredential: stored("kn-stored")).isAvailable)
+                                             storedCredential: stored("kn-stored"), isEnabled: enabled).isAvailable)
 
         XCTAssertEqual(
             SearchCredential.resolve(nil, credential: .keenableAPIKey,
@@ -51,7 +65,7 @@ final class KeenableSearchProviderTests: XCTestCase {
     }
 
     func testSearchWithoutKeyThrowsBeforeAnyRequest() async {
-        let provider = KeenableSearchProvider(environment: [:], storedCredential: stored())
+        let provider = KeenableSearchProvider(environment: [:], storedCredential: stored(), isEnabled: enabled)
         do {
             _ = try await provider.search(query: "swift", options: SearchOptions())
             XCTFail("expected invalidConfiguration")
@@ -208,7 +222,7 @@ final class KeenableSearchProviderTests: XCTestCase {
     }
 
     func testSearchNewsWithoutKeyThrowsBeforeAnyRequest() async {
-        let provider = KeenableSearchProvider(environment: [:], storedCredential: stored())
+        let provider = KeenableSearchProvider(environment: [:], storedCredential: stored(), isEnabled: enabled)
         do {
             _ = try await provider.searchNews(query: "swift", options: NewsSearchOptions())
             XCTFail("expected invalidConfiguration")

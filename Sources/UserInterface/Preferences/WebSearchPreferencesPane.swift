@@ -4,32 +4,97 @@
 import SwiftUI
 import SecurityFramework
 
-/// Preferences pane for web search providers.
+/// Preferences pane for web search.
 ///
-/// SerpAPI is the recommended paid provider and has its own pane; the
-/// Keychain-backed keys for Google Programmable Search and Keenable are
-/// configured here. Each key also falls back to its environment variable for
+/// Every optional provider has its own on/off switch (off by default): SerpAPI,
+/// Keenable and WebRouter. Credentials are stored in the Keychain, the WebRouter
+/// path in UserDefaults. Keys also fall back to their environment variable for
 /// setups made before this pane existed.
 struct WebSearchPreferencesPane: View {
-    /// Switches the sidebar to the SerpAPI pane.
-    let openSerpAPI: () -> Void
-
     @AppStorage(SerpAPIService.serpAPIEnabledDefaultsKey) private var serpAPIEnabled: Bool = false
-    @State private var serpAPIKeyStored = false
+    @AppStorage(SearchProviderPreferences.keenableEnabledKey) private var keenableEnabled: Bool = false
+    @AppStorage(SearchProviderPreferences.webRouterEnabledKey) private var webRouterEnabled: Bool = false
+    @AppStorage(SearchProviderPreferences.webRouterPathKey) private var webRouterPath: String = ""
 
-    @State private var googleAPIKey = ""
-    @State private var googleEngineID = ""
+    @State private var serpAPIKey = ""
     @State private var keenableAPIKey = ""
     /// Set once the stored values have been read; the fields do not save
     /// before then (the first render would otherwise see empty text).
     @State private var isLoaded = false
 
+    @State private var accountInfo: SerpAPIService.AccountInfo?
+    @State private var isLoadingAccountInfo = false
+    @State private var accountError: String?
+
+    nonisolated(unsafe) private let serpAPI = SerpAPIService()
+
     var body: some View {
         Form {
-            serpAPISection
-            googleSection
+            Section(header: Text("SerpAPI")) {
+                Toggle("Enable SerpAPI", isOn: $serpAPIEnabled)
+                    .onChange(of: serpAPIEnabled) { _, newValue in
+                        if newValue {
+                            Task { await loadAccountInfo() }
+                        }
+                    }
+
+                if serpAPIEnabled {
+                    SerpAPIKeyField(text: $serpAPIKey, isLoaded: isLoaded)
+
+                    HStack {
+                        Link("Get an API key", destination: URL(string: "https://serpapi.com/users/sign_up")!)
+                            .font(.caption)
+
+                        Spacer()
+
+                        if !serpAPIKey.isEmpty {
+                            Button("Refresh Account Info") {
+                                Task { await loadAccountInfo() }
+                            }
+                            .font(.caption)
+                            .buttonStyle(.borderless)
+                        }
+                    }
+                }
+            }
+
+            if serpAPIEnabled && !serpAPIKey.isEmpty {
+                Section(header: Text("Account Status")) {
+                    if isLoadingAccountInfo {
+                        HStack {
+                            ProgressView()
+                                .scaleEffect(0.7)
+                            Text("Loading account information...")
+                                .foregroundColor(.secondary)
+                        }
+                    } else if let error = accountError {
+                        Label {
+                            Text(error)
+                                .foregroundColor(.red)
+                        } icon: {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundColor(.red)
+                        }
+                    } else if let account = accountInfo {
+                        accountInfoView(account)
+                    }
+                }
+
+                Section(header: Text("SerpAPI Engines")) {
+                    ForEach(SerpAPIService.SearchEngine.allCases, id: \.self) { engine in
+                        HStack {
+                            Image(systemName: engine.icon)
+                                .frame(width: 24)
+                                .foregroundColor(.accentColor)
+                            Text(engine.displayName)
+                            Spacer()
+                        }
+                    }
+                }
+            }
+
             keenableSection
-            notesSection
+            webRouterSection
         }
         .formStyle(.grouped)
         .frame(maxWidth: 640)
@@ -38,119 +103,213 @@ struct WebSearchPreferencesPane: View {
         }
     }
 
-    // MARK: - SerpAPI (recommended)
+    // MARK: - SerpAPI account
 
-    private var serpAPISection: some View {
-        Section {
-            VStack(alignment: .leading, spacing: 8) {
+    @ViewBuilder
+    private func accountInfoView(_ account: SerpAPIService.AccountInfo) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let email = account.accountEmail {
                 HStack {
-                    Image(systemName: "magnifyingglass.circle.fill")
-                        .font(.title)
-                        .foregroundColor(.accentColor)
+                    Text("Account:")
+                        .frame(width: 100, alignment: .leading)
+                        .foregroundColor(.secondary)
+                    Text(email)
+                }
+            }
 
-                    VStack(alignment: .leading) {
-                        Text("SerpAPI (Recommended)")
-                            .font(.headline)
-                        Text("Paid web search: Google, Google News, Google Images and more")
+            if let planName = account.planName {
+                HStack {
+                    Text("Plan:")
+                        .frame(width: 100, alignment: .leading)
+                        .foregroundColor(.secondary)
+                    Text(planName)
+                }
+            }
+
+            if let searches = account.searches {
+                Divider()
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Usage This Month")
+                        .font(.subheadline)
+                        .fontWeight(.medium)
+
+                    if let thisMonth = searches.thisMonth,
+                       let limit = searches.thisMonthLimit {
+                        let remaining = limit - thisMonth
+                        let percentage = Double(thisMonth) / Double(limit)
+
+                        HStack {
+                            Text("\(thisMonth)")
+                                .font(.title2)
+                                .fontWeight(.bold)
+                            Text("/ \(limit)")
+                                .foregroundColor(.secondary)
+
+                            Spacer()
+
+                            Text("\(remaining) remaining")
+                                .foregroundColor(remaining > 100 ? .green : remaining > 10 ? .orange : .red)
+                        }
+
+                        ProgressView(value: percentage)
+                            .tint(percentage < 0.7 ? .green : percentage < 0.9 ? .orange : .red)
+
+                        if remaining <= 0 {
+                            Label {
+                                Text("Monthly limit reached. SerpAPI will not be available to SAM until next month.")
+                                    .font(.caption)
+                            } icon: {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                            }
+                            .foregroundColor(.red)
+                        } else if remaining <= 10 {
+                            Label {
+                                Text("Low on searches. Consider upgrading your plan.")
+                                    .font(.caption)
+                            } icon: {
+                                Image(systemName: "exclamationmark.triangle")
+                            }
+                            .foregroundColor(.orange)
+                        }
+                    }
+
+                    if let total = searches.total {
+                        Text("Total searches: \(total)")
                             .font(.caption)
                             .foregroundColor(.secondary)
                     }
                 }
-                .padding(.bottom, 2)
+            }
 
-                Text("SerpAPI is the recommended keyed search provider. When it is enabled, web_search and research query it alongside the other available providers. It is also the replacement path for the Google Custom Search JSON API, which shuts down on 1 January 2027.")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-
+            if let rateLimit = account.accountRateLimitPerMonth {
                 HStack {
-                    Label(serpAPIStatusText, systemImage: serpAPIStatusIcon)
-                        .font(.caption)
-                        .foregroundColor(serpAPIStatusColor)
-                    Spacer()
-                    Button("Open SerpAPI Settings") { openSerpAPI() }
+                    Text("Rate Limit:")
+                        .frame(width: 100, alignment: .leading)
+                        .foregroundColor(.secondary)
+                    Text("\(rateLimit) searches/month")
                 }
             }
-            .padding(.vertical, 4)
         }
     }
 
-    private var serpAPIStatusText: String {
-        if !serpAPIEnabled { return "Not enabled" }
-        return serpAPIKeyStored ? "Enabled" : "Enabled - add your API key in SerpAPI Settings"
-    }
+    private func loadAccountInfo() async {
+        await MainActor.run {
+            isLoadingAccountInfo = true
+            accountError = nil
+            accountInfo = nil
+        }
 
-    private var serpAPIStatusIcon: String {
-        !serpAPIEnabled ? "circle" : (serpAPIKeyStored ? "checkmark.circle.fill" : "exclamationmark.circle")
-    }
-
-    private var serpAPIStatusColor: Color {
-        !serpAPIEnabled ? .secondary : (serpAPIKeyStored ? .green : .orange)
-    }
-
-    // MARK: - Other providers
-
-    private var googleSection: some View {
-        Section(header: Text("Google Programmable Search (shuts down 1 January 2027)")) {
-            VStack(alignment: .leading, spacing: 8) {
-                SearchCredentialField(
-                    credential: .googleAPIKey,
-                    placeholder: "Google API key",
-                    text: $googleAPIKey,
-                    isLoaded: isLoaded
-                )
-                SearchCredentialField(
-                    credential: .googleSearchEngineID,
-                    placeholder: "Programmable Search engine ID",
-                    text: $googleEngineID,
-                    isLoaded: isLoaded
-                )
-                Text("Google closed the Custom Search JSON API to new customers; existing keys stop working on 1 January 2027. SerpAPI (above) is the replacement path.")
-                    .font(.caption2)
-                    .foregroundColor(.secondary)
-                Link("Get a Google API key and search engine ID",
-                     destination: URL(string: "https://programmablesearchengine.google.com/")!)
-                    .font(.caption)
+        do {
+            let info = try await serpAPI.getAccountInfo()
+            await MainActor.run {
+                self.accountInfo = info
+                self.isLoadingAccountInfo = false
             }
-            .padding(.vertical, 4)
+        } catch {
+            await MainActor.run {
+                self.accountError = error.localizedDescription
+                self.isLoadingAccountInfo = false
+            }
         }
     }
+
+    // MARK: - Keenable
 
     private var keenableSection: some View {
-        Section(header: Text("Keenable (optional)")) {
-            VStack(alignment: .leading, spacing: 8) {
-                SearchCredentialField(
-                    credential: .keenableAPIKey,
-                    placeholder: "Keenable API key",
-                    text: $keenableAPIKey,
-                    isLoaded: isLoaded
-                )
-                Text("Keenable logs each query and its results on its default data policy (no fixed retention period).")
-                    .font(.caption2)
-                    .foregroundColor(.secondary)
-                Link("Get a Keenable API key", destination: URL(string: "https://keenable.ai")!)
-                    .font(.caption)
+        Section(header: Text("Keenable")) {
+            Toggle("Enable Keenable", isOn: $keenableEnabled)
+
+            if keenableEnabled {
+                VStack(alignment: .leading, spacing: 8) {
+                    SearchCredentialField(
+                        credential: .keenableAPIKey,
+                        placeholder: "Keenable API key",
+                        text: $keenableAPIKey,
+                        isLoaded: isLoaded
+                    )
+                    Text("Keenable logs each query and its results on its default data policy (no fixed retention period).")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                    Link("Get a Keenable API key", destination: URL(string: "https://keenable.ai")!)
+                        .font(.caption)
+                }
+                .padding(.vertical, 4)
             }
-            .padding(.vertical, 4)
         }
     }
 
-    private var notesSection: some View {
-        Section(header: Text("About")) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("DuckDuckGo is always available and needs no key.")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                Text("Bing Web Search is not an option: Microsoft retired the Bing Search APIs on 11 August 2025.")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                Text("WebRouter is opt-in through the WEBROUTER_PATH environment variable.")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                Text("Keys typed here are stored in the macOS Keychain. An environment variable with the same name (for example GOOGLE_SEARCH_API_KEY) still works as a fallback; a stored key takes precedence.")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
+    // MARK: - WebRouter
+
+    private var webRouterSection: some View {
+        Section(header: Text("WebRouter")) {
+            Toggle("Enable WebRouter", isOn: $webRouterEnabled)
+
+            if webRouterEnabled {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("Executable")
+                            .frame(width: 170, alignment: .leading)
+
+                        TextField("Path to the webrouter executable", text: $webRouterPath)
+                            .textFieldStyle(.roundedBorder)
+
+                        Button("Choose…") { chooseWebRouterExecutable() }
+                    }
+
+                    HStack(spacing: 4) {
+                        Image(systemName: webRouterPathIsExecutable ? "checkmark.circle.fill" : "exclamationmark.circle")
+                            .foregroundColor(webRouterPathIsExecutable ? .green : .orange)
+                        Text(webRouterStatusText)
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                    }
+                    .padding(.leading, 178)
+
+                    Text("WebRouter is a command line tool that puts one interface over many search APIs. Install it, then choose the webrouter executable here. Queries go to whichever search API answers, under that API's terms.")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                    Link("Installation instructions", destination: URL(string: "https://docs.webrouter.net/quickstart")!)
+                        .font(.caption)
+                }
+                .padding(.vertical, 4)
             }
-            .padding(.vertical, 4)
+        }
+    }
+
+    /// The path the provider will use: the stored preference, else `WEBROUTER_PATH`.
+    private var webRouterEffectivePath: String {
+        let stored = webRouterPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !stored.isEmpty { return stored }
+        return (ProcessInfo.processInfo.environment["WEBROUTER_PATH"] ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var webRouterPathIsExecutable: Bool {
+        let path = webRouterEffectivePath
+        guard !path.isEmpty else { return false }
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) else { return false }
+        return !isDirectory.boolValue && FileManager.default.isExecutableFile(atPath: path)
+    }
+
+    private var webRouterStatusText: String {
+        let path = webRouterEffectivePath
+        if path.isEmpty { return "No path set" }
+        if webRouterPathIsExecutable { return "Using \(path)" }
+        return "\(path) is not an executable"
+    }
+
+    private func chooseWebRouterExecutable() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.message = "Select the webrouter executable"
+        panel.title = "WebRouter Executable"
+
+        if panel.runModal() == .OK, let url = panel.url {
+            webRouterPath = url.path
         }
     }
 
@@ -159,19 +318,64 @@ struct WebSearchPreferencesPane: View {
     /// Read the stored values off the main actor; the Keychain reads block
     /// while they run.
     private func loadStoredValues() async {
-        let stored = await Task.detached(priority: .userInitiated) {
-            (
-                serpAPI: CredentialStore.storedSerpAPIKeySynchronously() != nil,
-                googleKey: SearchCredential.googleAPIKey.storedValue() ?? "",
-                googleEngine: SearchCredential.googleSearchEngineID.storedValue() ?? "",
-                keenableKey: SearchCredential.keenableAPIKey.storedValue() ?? ""
-            )
+        keenableAPIKey = await Task.detached(priority: .userInitiated) {
+            SearchCredential.keenableAPIKey.storedValue() ?? ""
         }.value
-        serpAPIKeyStored = stored.serpAPI
-        googleAPIKey = stored.googleKey
-        googleEngineID = stored.googleEngine
-        keenableAPIKey = stored.keenableKey
+
+        serpAPIKey = await CredentialStore.shared.serpAPIKey() ?? ""
         isLoaded = true
+
+        if serpAPIEnabled && !serpAPIKey.isEmpty {
+            await loadAccountInfo()
+        }
+    }
+}
+
+/// SerpAPI API key field. Saves to the Keychain on change (no debounce, skipped
+/// when the value already matches what is stored) and shows a save error inline.
+private struct SerpAPIKeyField: View {
+    @Binding var text: String
+    /// False until the pane has read the stored values; no save runs before that.
+    let isLoaded: Bool
+
+    @State private var saveError: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("API Key")
+                    .frame(width: 170, alignment: .leading)
+
+                SecureField("Enter your SerpAPI key", text: $text)
+                    .textFieldStyle(.roundedBorder)
+                    .task(id: text) { await save(text) }
+            }
+
+            if let saveError {
+                Label(saveError, systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption2)
+                    .foregroundColor(.red)
+                    .padding(.leading, 178)
+            }
+        }
+    }
+
+    /// Store the value in the Keychain; an empty value clears it. There is
+    /// deliberately no debounce: `.task(id:)` is cancelled when the pane
+    /// disappears, so a delay would drop a key typed just before switching
+    /// sections or closing.
+    private func save(_ newValue: String) async {
+        /// `.task(id:)` runs on the first render, before the pane has loaded
+        /// the stored values. Saving "" then would clear a stored key.
+        guard isLoaded else { return }
+        saveError = nil
+        let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed != (CredentialStore.storedSerpAPIKeySynchronously() ?? "") else { return }
+        do {
+            try await CredentialStore.shared.setSerpAPIKey(newValue)
+        } catch {
+            saveError = "Could not save: \(error.localizedDescription)"
+        }
     }
 }
 
@@ -245,6 +449,6 @@ private struct SearchCredentialField: View {
 // MARK: - UI Setup
 
 #Preview {
-    WebSearchPreferencesPane(openSerpAPI: {})
-        .frame(width: 640, height: 700)
+    WebSearchPreferencesPane()
+        .frame(width: 640, height: 800)
 }

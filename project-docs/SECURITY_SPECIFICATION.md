@@ -150,7 +150,7 @@ Tools requiring system permissions:
 - **User-initiated only** - Only executed when AI decides to use them
 - **No automatic web access** - AI must explicitly call tools
 - **SerpAPI** - Optional, requires user-configured API key (stored in the Keychain)
-- **Google / Keenable search** - Optional, key stored in the Keychain (Preferences > Web Search); the matching environment variable is read as a fallback
+- **Keenable search** - Optional, key stored in the Keychain (Preferences > Web Search); `KEENABLE_API_KEY` is read as a fallback
 
 ---
 

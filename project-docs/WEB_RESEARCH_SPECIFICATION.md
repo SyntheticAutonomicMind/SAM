@@ -35,7 +35,7 @@ This specification defines comprehensive web research capabilities for SAM, enab
  Central web research service providing comprehensive web information capabilities.
  
  This service coordinates the complete web research pipeline:
- - Multi-source search engine integration (SerpAPI when enabled, Google, DuckDuckGo, Keenable and the opt-in WebRouter provider)
+ - Multi-source search engine integration (SerpAPI when enabled, DuckDuckGo, Keenable and the opt-in WebRouter provider)
  - Intelligent web crawling with content extraction
  - Real-time information synthesis and analysis
  - Integration with Vector RAG for semantic content processing
@@ -62,10 +62,9 @@ public class WebResearchService: ObservableObject {
         // Initialize search providers
         self.searchProviders = [
             SerpAPIWebSearchProvider(),  // registered first, queried alongside the others when enabled (recommended paid provider)
-            GoogleSearchProvider(),
             DuckDuckGoSearchProvider(),
-            KeenableSearchProvider(),  // opt-in: key in Preferences > Web Search (or KEENABLE_API_KEY)
-            WebRouterSearchProvider()  // opt-in: WEBROUTER_PATH
+            KeenableSearchProvider(),  // opt-in: enable in Preferences > Web Search, key in Keychain (or KEENABLE_API_KEY)
+            WebRouterSearchProvider()  // opt-in: enable in Preferences > Web Search, path to webrouter (or WEBROUTER_PATH)
         ]
         
         self.contentExtractor = WebContentExtractor()
@@ -88,34 +87,8 @@ protocol SearchProvider {
     func searchImages(query: String, options: ImageSearchOptions) async throws -> [ImageResult]
 }
 
-// Google Search Provider (using Custom Search API)
-class GoogleSearchProvider: SearchProvider {
-    let name = "Google"
-    private let apiKey: String
-    private let searchEngineId: String
-    
-    var isAvailable: Bool {
-        return !apiKey.isEmpty && !searchEngineId.isEmpty
-    }
-    
-    func search(query: String, options: SearchOptions) async throws -> [SearchResult] {
-        let url = buildSearchURL(query: query, options: options)
-        let response = try await performHTTPRequest(url: url)
-        return try parseGoogleResults(response)
-    }
-    
-    private func buildSearchURL(query: String, options: SearchOptions) -> URL {
-        var components = URLComponents(string: "https://www.googleapis.com/customsearch/v1")!
-        components.queryItems = [
-            URLQueryItem(name: "key", value: apiKey),
-            URLQueryItem(name: "cx", value: searchEngineId),
-            URLQueryItem(name: "q", value: query),
-            URLQueryItem(name: "num", value: "\(options.maxResults)"),
-            URLQueryItem(name: "dateRestrict", value: options.dateRestriction?.rawValue)
-        ]
-        return components.url!
-    }
-}
+// GoogleSearchProvider was removed: the Custom Search JSON API shuts down on
+// 1 January 2027. SerpAPI's `google` engine covers Google results instead.
 
 // Note: BingSearchProvider was removed. Microsoft retired the Bing Search APIs
 // on 11 August 2025; SerpAPI's `bing` engine covers Bing results instead.
@@ -583,7 +556,7 @@ class SourceAttributionManager {
 
 ### Phase 1: Foundation (Basic Web Research)
 1. **WebResearchService Setup**: Core service architecture with single search provider
-2. **Google Search Integration**: Custom Search API implementation
+2. **First Search Integration**: keyless DuckDuckGo plus a keyed provider
 3. **Basic Content Extraction**: HTML parsing and clean text extraction
 4. **Vector RAG Integration**: Process web content through existing semantic pipeline
 5. **Conversational Interface**: Basic web search through MCP tools

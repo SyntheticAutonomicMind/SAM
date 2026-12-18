@@ -32,14 +32,13 @@ public class WebResearchService: ObservableObject, @unchecked Sendable {
         /// Initialize search providers with configuration. SerpAPI is the
         /// recommended paid provider and is registered first; every available
         /// provider is queried and the results ranked together. Keenable and
-        /// WebRouter are opt-in, the rest are keyed from the Keychain.
+        /// WebRouter are opt-in, DuckDuckGo needs no key.
         self.searchProviders = [
             SerpAPIWebSearchProvider(),
-            GoogleSearchProvider(),
             DuckDuckGoSearchProvider(),
-            /// Opt-in: only used when a Keenable key is stored (or KEENABLE_API_KEY is set).
+            /// Opt-in: only used when enabled in Preferences > Web Search and a key is stored (or KEENABLE_API_KEY is set).
             KeenableSearchProvider(),
-            /// Opt-in: only used when WEBROUTER_PATH names a webrouter executable.
+            /// Opt-in: only used when enabled in Preferences > Web Search and the webrouter path (or WEBROUTER_PATH) is executable.
             WebRouterSearchProvider()
         ]
 

@@ -17,8 +17,8 @@ func webResultURL(_ text: String) -> URL? {
 // MARK: - SerpAPI Search Provider
 
 /// Web search through SerpAPI (https://serpapi.com) - the recommended paid
-/// provider, and the replacement path for the Google Custom Search JSON API
-/// that shuts down on 1 January 2027.
+/// provider. It is the replacement for the Google Custom Search JSON API,
+/// which shuts down on 1 January 2027 and whose provider was removed.
 ///
 /// Registered first in WebResearchService, so `web_search` and `research` query
 /// it (alongside the other available providers) whenever SerpAPI is enabled in
@@ -87,7 +87,7 @@ final class SerpAPIWebSearchProvider: SearchProvider, @unchecked Sendable {
         parameters: [String: String]
     ) async throws -> SerpAPISearchResult {
         guard isAvailable else {
-            throw WebResearchError.invalidConfiguration("SerpAPI not enabled (enable it in Preferences > SerpAPI and add your API key)")
+            throw WebResearchError.invalidConfiguration("SerpAPI not enabled (enable it in Preferences > Web Search and add your API key)")
         }
         do {
             return try await service.search(query: query, engine: engine,
@@ -185,294 +185,6 @@ final class SerpAPIWebSearchProvider: SearchProvider, @unchecked Sendable {
         /// The engine sometimes appends a relative phrase: "12/18/2026, 09:30 AM, 2 hours ago".
         let head = text.components(separatedBy: ", ").prefix(2).joined(separator: ", ")
         return formatter.date(from: head)
-    }
-}
-
-// MARK: - Google Search Provider
-
-/// Google Custom Search API implementation Requires API key and Custom Search Engine ID configuration.
-///
-/// Google closed the Custom Search JSON API to new customers and existing customers
-/// have until 1 January 2027 to transition
-/// (https://developers.google.com/custom-search/v1/overview). SerpAPI is the
-/// recommended replacement; DuckDuckGo, Keenable and WebRouter cover keyless
-/// search. (Microsoft retired the Bing Search APIs on 11 August 2025, so Bing
-/// is not an option.) This provider stays until the endpoint stops answering.
-final class GoogleSearchProvider: SearchProvider, @unchecked Sendable {
-    public let name = "Google"
-
-    private let logger = Logger(label: "com.sam.web.GoogleSearch")
-    private let apiKeyOverride: String?
-    private let searchEngineIDOverride: String?
-    private let environment: [String: String]
-    private let storedCredential: @Sendable (SearchCredential) -> String?
-    private let baseURL = "https://www.googleapis.com/customsearch/v1"
-
-    /// Resolved on each call, so a key stored in Preferences takes effect
-    /// without restarting SAM. Explicit value (tests) > Keychain > environment.
-    private var apiKey: String {
-        SearchCredential.resolve(apiKeyOverride, credential: .googleAPIKey,
-                                 stored: storedCredential, environment: environment)
-    }
-    private var searchEngineId: String {
-        SearchCredential.resolve(searchEngineIDOverride, credential: .googleSearchEngineID,
-                                 stored: storedCredential, environment: environment)
-    }
-
-    /// Use ephemeral URLSession to prevent keychain prompts.
-    private let session: URLSession = {
-        let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 30.0
-        config.timeoutIntervalForResource = 60.0
-        config.urlCredentialStorage = nil
-        return URLSession(configuration: config)
-    }()
-
-    public var isAvailable: Bool {
-        return !apiKey.isEmpty && !searchEngineId.isEmpty
-    }
-
-    /// - Parameters:
-    ///   - apiKey: explicit key (tests); nil reads the Keychain, then `GOOGLE_SEARCH_API_KEY`.
-    ///   - searchEngineID: explicit Programmable Search engine ID; nil reads the Keychain, then `GOOGLE_SEARCH_ENGINE_ID`.
-    ///   - environment: fallback source for the environment variables; injectable for tests.
-    ///   - storedCredential: Keychain lookup; injectable so tests do not depend on the login keychain.
-    public init(
-        apiKey: String? = nil,
-        searchEngineID: String? = nil,
-        environment: [String: String] = ProcessInfo.processInfo.environment,
-        storedCredential: @escaping @Sendable (SearchCredential) -> String? = { $0.storedValue() }
-    ) {
-        self.apiKeyOverride = apiKey
-        self.searchEngineIDOverride = searchEngineID
-        self.environment = environment
-        self.storedCredential = storedCredential
-
-        if !isAvailable {
-            logger.warning("Google Search not available - missing API credentials")
-        } else {
-            logger.warning("Google Custom Search JSON API shuts down on 1 January 2027 - move to SerpAPI (Preferences > SerpAPI) before then")
-        }
-    }
-
-    public func search(query: String, options: SearchOptions) async throws -> [SearchResult] {
-        guard isAvailable else {
-            throw WebResearchError.invalidConfiguration("Google Search API credentials not configured")
-        }
-
-        logger.debug("Performing Google search for: '\(query)'")
-
-        let url = try buildSearchURL(query: query, options: options)
-        let response = try await performHTTPRequest(url: url)
-        let results = try parseGoogleResults(response, searchEngine: name)
-
-        logger.debug("Google search returned \(results.count) results for: '\(query)'")
-        return results
-    }
-
-    public func searchNews(query: String, options: NewsSearchOptions) async throws -> [NewsResult] {
-        guard isAvailable else {
-            throw WebResearchError.invalidConfiguration("Google Search API credentials not configured")
-        }
-
-        logger.debug("Performing Google news search for: '\(query)'")
-
-        /// Use Google News site restriction for news-specific results.
-        let newsQuery = "site:news.google.com OR site:reuters.com OR site:bbc.com \(query)"
-        let searchOptions = SearchOptions(
-            maxResults: options.maxResults,
-            dateRestriction: convertTimeRangeToDateRestriction(options.timeRange),
-            language: options.language,
-            safeSearch: .moderate
-        )
-
-        let searchResults = try await search(query: newsQuery, options: searchOptions)
-        return convertSearchResultsToNews(searchResults)
-    }
-
-    public func searchImages(query: String, options: ImageSearchOptions) async throws -> [ImageResult] {
-        guard isAvailable else {
-            throw WebResearchError.invalidConfiguration("Google Search API credentials not configured")
-        }
-
-        logger.debug("Performing Google image search for: '\(query)'")
-
-        let url = try buildImageSearchURL(query: query, options: options)
-        let response = try await performHTTPRequest(url: url)
-        let results = try parseGoogleImageResults(response)
-
-        logger.debug("Google image search returned \(results.count) results for: '\(query)'")
-        return results
-    }
-
-    // MARK: - Helper Methods
-
-    private func buildSearchURL(query: String, options: SearchOptions) throws -> URL {
-        guard var components = URLComponents(string: baseURL) else {
-            throw WebResearchError.invalidConfiguration("Invalid baseURL: \(baseURL)")
-        }
-
-        var queryItems = [
-            URLQueryItem(name: "key", value: apiKey),
-            URLQueryItem(name: "cx", value: searchEngineId),
-            URLQueryItem(name: "q", value: query),
-            URLQueryItem(name: "num", value: String(min(options.maxResults, 10))),
-            URLQueryItem(name: "safe", value: options.safeSearch.rawValue),
-            URLQueryItem(name: "lr", value: "lang_\(options.language.rawValue)")
-        ]
-
-        if let dateRestriction = options.dateRestriction {
-            queryItems.append(URLQueryItem(name: "dateRestrict", value: dateRestriction.rawValue))
-        }
-
-        components.queryItems = queryItems
-        guard let url = components.url else {
-            throw WebResearchError.invalidConfiguration("Invalid URL components for search")
-        }
-        return url
-    }
-
-    private func buildImageSearchURL(query: String, options: ImageSearchOptions) throws -> URL {
-        guard var components = URLComponents(string: baseURL) else {
-            throw WebResearchError.invalidConfiguration("Invalid baseURL: \(baseURL)")
-        }
-
-        var queryItems = [
-            URLQueryItem(name: "key", value: apiKey),
-            URLQueryItem(name: "cx", value: searchEngineId),
-            URLQueryItem(name: "q", value: query),
-            URLQueryItem(name: "num", value: String(min(options.maxResults, 10))),
-            URLQueryItem(name: "searchType", value: "image"),
-            URLQueryItem(name: "safe", value: options.safeSearch.rawValue)
-        ]
-
-        if options.imageType != .any {
-            queryItems.append(URLQueryItem(name: "imgType", value: options.imageType.rawValue))
-        }
-
-        if options.imageSize != .any {
-            queryItems.append(URLQueryItem(name: "imgSize", value: options.imageSize.rawValue))
-        }
-
-        components.queryItems = queryItems
-        guard let url = components.url else {
-            throw WebResearchError.invalidConfiguration("Invalid URL components for image search")
-        }
-        return url
-    }
-
-    private func performHTTPRequest(url: URL) async throws -> Data {
-        var request = URLRequest(url: url)
-        request.setValue("SAM-Research/1.0", forHTTPHeaderField: "User-Agent")
-        request.timeoutInterval = 30.0
-
-        let (data, response) = try await session.data(for: request)
-
-        guard let httpResponse = response as? HTTPURLResponse else {
-            throw WebResearchError.httpError(response)
-        }
-
-        guard 200...299 ~= httpResponse.statusCode else {
-            logger.error("Google API error: \(httpResponse.statusCode)")
-            throw WebResearchError.httpError(response)
-        }
-
-        return data
-    }
-
-    private func parseGoogleResults(_ data: Data, searchEngine: String) throws -> [SearchResult] {
-        struct GoogleResponse: Codable {
-            let items: [GoogleItem]?
-
-            struct GoogleItem: Codable {
-                let title: String
-                let link: String
-                let snippet: String
-                let displayLink: String?
-            }
-        }
-
-        let decoder = JSONDecoder()
-        let response = try decoder.decode(GoogleResponse.self, from: data)
-
-        return response.items?.compactMap { item in
-            guard let url = webResultURL(item.link) else { return nil }
-
-            return SearchResult(
-                title: item.title,
-                url: url,
-                snippet: item.snippet,
-                relevanceScore: 1.0,
-                searchEngine: searchEngine
-            )
-        } ?? []
-    }
-
-    private func parseGoogleImageResults(_ data: Data) throws -> [ImageResult] {
-        struct GoogleImageResponse: Codable {
-            let items: [GoogleImageItem]?
-
-            struct GoogleImageItem: Codable {
-                let title: String
-                let link: String
-                let image: ImageInfo
-
-                struct ImageInfo: Codable {
-                    let contextLink: String
-                    let thumbnailLink: String
-                    let width: Int
-                    let height: Int
-                    let byteSize: Int?
-                }
-            }
-        }
-
-        let decoder = JSONDecoder()
-        let response = try decoder.decode(GoogleImageResponse.self, from: data)
-
-        return response.items?.compactMap { item in
-            guard let imageURL = webResultURL(item.link),
-                  let thumbnailURL = webResultURL(item.image.thumbnailLink),
-                  let sourceURL = webResultURL(item.image.contextLink) else {
-                return nil
-            }
-
-            return ImageResult(
-                title: item.title,
-                imageURL: imageURL,
-                thumbnailURL: thumbnailURL,
-                sourceURL: sourceURL,
-                width: item.image.width,
-                height: item.image.height,
-                fileSize: item.image.byteSize
-            )
-        } ?? []
-    }
-
-    private func convertSearchResultsToNews(_ searchResults: [SearchResult]) -> [NewsResult] {
-        return searchResults.map { result in
-            NewsResult(
-                title: result.title,
-                url: result.url,
-                summary: result.snippet,
-                source: extractSourceFromURL(result.url),
-                publishedAt: Date(),
-                relevanceScore: result.relevanceScore
-            )
-        }
-    }
-
-    private func extractSourceFromURL(_ url: URL) -> String {
-        return url.host?.replacingOccurrences(of: "www.", with: "") ?? "Unknown"
-    }
-
-    private func convertTimeRangeToDateRestriction(_ timeRange: TimeRange) -> DateRestriction? {
-        switch timeRange {
-        case .lastHour, .last24Hours: return .lastDay
-        case .last7Days: return .lastWeek
-        case .lastMonth: return .lastMonth
-        case .lastYear: return .lastYear
-        }
     }
 }
 
@@ -704,6 +416,7 @@ final class KeenableSearchProvider: SearchProvider, @unchecked Sendable {
     private let apiKeyOverride: String?
     private let environment: [String: String]
     private let storedCredential: @Sendable (SearchCredential) -> String?
+    private let isEnabled: @Sendable () -> Bool
 
     /// Resolved on each call, so a key stored in Preferences takes effect
     /// without restarting SAM. Explicit value (tests) > Keychain > environment.
@@ -721,27 +434,32 @@ final class KeenableSearchProvider: SearchProvider, @unchecked Sendable {
         return URLSession(configuration: config)
     }()
 
+    /// Switched on in Preferences > Web Search (off by default) and a key is
+    /// present. A key alone never turns the provider on.
     public var isAvailable: Bool {
-        return !apiKey.isEmpty
+        return isEnabled() && !apiKey.isEmpty
     }
 
     /// - Parameters:
     ///   - apiKey: explicit key (tests); nil reads the Keychain, then `KEENABLE_API_KEY`.
     ///   - environment: fallback source for the environment variable; injectable for tests.
     ///   - storedCredential: Keychain lookup; injectable so tests do not depend on the login keychain.
+    ///   - isEnabled: the Preferences toggle (`keenableSearchEnabled`); injectable for tests.
     public init(
         apiKey: String? = nil,
         environment: [String: String] = ProcessInfo.processInfo.environment,
-        storedCredential: @escaping @Sendable (SearchCredential) -> String? = { $0.storedValue() }
+        storedCredential: @escaping @Sendable (SearchCredential) -> String? = { $0.storedValue() },
+        isEnabled: @escaping @Sendable () -> Bool = { SearchProviderPreferences.isKeenableEnabled }
     ) {
         self.apiKeyOverride = apiKey
         self.environment = environment
         self.storedCredential = storedCredential
+        self.isEnabled = isEnabled
     }
 
     public func search(query: String, options: SearchOptions) async throws -> [SearchResult] {
         guard isAvailable else {
-            throw WebResearchError.invalidConfiguration("Keenable API key not configured (set it in Preferences > Web Search, or KEENABLE_API_KEY)")
+            throw WebResearchError.invalidConfiguration("Keenable search is not enabled (enable it in Preferences > Web Search and add your API key)")
         }
 
         logger.debug("Performing Keenable search for: '\(query)'")
@@ -754,7 +472,7 @@ final class KeenableSearchProvider: SearchProvider, @unchecked Sendable {
 
     private func performSearch(query: String, options: SearchOptions) async throws -> Data {
         guard isAvailable else {
-            throw WebResearchError.invalidConfiguration("Keenable API key not configured (set it in Preferences > Web Search, or KEENABLE_API_KEY)")
+            throw WebResearchError.invalidConfiguration("Keenable search is not enabled (enable it in Preferences > Web Search and add your API key)")
         }
         let request = try Self.buildSearchRequest(
             query: query,
@@ -781,7 +499,7 @@ final class KeenableSearchProvider: SearchProvider, @unchecked Sendable {
     }
 
     public func searchNews(query: String, options: NewsSearchOptions) async throws -> [NewsResult] {
-        /// Same approach as Google: a date-restricted web search mapped into news results.
+        /// A date-restricted web search mapped into news results.
         let searchOptions = SearchOptions(
             maxResults: options.maxResults,
             dateRestriction: Self.dateRestriction(for: options.timeRange),
@@ -820,7 +538,7 @@ final class KeenableSearchProvider: SearchProvider, @unchecked Sendable {
             /// pages are dropped; that is why Keenable sits after the other providers.
             body["published_after"] = publishedAfter
         }
-        /// Google filters by SearchOptions.safeSearch; do the same here.
+        /// Other providers filter by SearchOptions.safeSearch; do the same here.
         /// Keenable has no "off" value: leaving the field out means no moderation.
         /// The vendor also rejects moderation with a 400 when `query` is a URL that
         /// is fetched as-is, so leave it out for URL-shaped queries.
@@ -944,7 +662,7 @@ final class KeenableSearchProvider: SearchProvider, @unchecked Sendable {
     }
 
     /// News results use the page's `published_at` when Keenable knows it, and
-    /// fall back to the current time (what the Google provider always uses).
+    /// fall back to the current time (what the other providers use).
     static func parseNewsResults(_ data: Data, now: Date = Date()) throws -> [NewsResult] {
         return try decodeItems(data).map { item in
             NewsResult(
@@ -1118,7 +836,9 @@ extension DuckDuckGoSearchProvider {
 
 /// Web search through the WebRouter CLI (https://github.com/Nimbleway/webrouter).
 ///
-/// Off unless `WEBROUTER_PATH` names a `webrouter` executable. With no keys the CLI tries several keyless
+/// Off unless switched on in Preferences > Web Search (off by default) and the
+/// configured path names a `webrouter` executable. The path is chosen there;
+/// `WEBROUTER_PATH` is read as a fallback when nothing is stored. With no keys the CLI tries several keyless
 /// search API tiers in turn; a backend key already in the environment (for example `BRAVE_SEARCH_API_KEY` or
 /// `TAVILY_API_KEY`) is used first. The query goes to whichever search API answers, under that API's terms.
 ///
@@ -1129,36 +849,55 @@ final class WebRouterSearchProvider: SearchProvider, @unchecked Sendable {
     public let name = "WebRouter"
 
     private let logger = Logger(label: "com.sam.web.WebRouterSearch")
-    private let executablePath: String
     private let environment: [String: String]
     private let timeout: TimeInterval
+    private let isEnabled: @Sendable () -> Bool
+    private let storedPath: @Sendable () -> String?
+
+    /// Resolved on each call, so a path entered in Preferences takes effect
+    /// without restarting SAM. Stored preference first, then `WEBROUTER_PATH`.
+    private var executablePath: String {
+        if let stored = storedPath()?.trimmingCharacters(in: .whitespacesAndNewlines), !stored.isEmpty {
+            return stored
+        }
+        return (environment["WEBROUTER_PATH"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 
     public var isAvailable: Bool {
-        guard !executablePath.isEmpty else { return false }
+        guard isEnabled() else { return false }
+        let path = executablePath
+        guard !path.isEmpty else { return false }
         /// Directories have the execute bit set, so isExecutableFile alone would
         /// accept a directory path and fail at spawn time instead.
         var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: executablePath, isDirectory: &isDirectory) else { return false }
-        return !isDirectory.boolValue && FileManager.default.isExecutableFile(atPath: executablePath)
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) else { return false }
+        return !isDirectory.boolValue && FileManager.default.isExecutableFile(atPath: path)
     }
 
+    /// - Parameters:
+    ///   - environment: `WEBROUTER_PATH` fallback and the base for the child
+    ///     environment; injectable for tests.
+    ///   - storedPath: the Preferences path (`webRouterPath`); injectable for tests.
+    ///   - isEnabled: the Preferences toggle (`webRouterSearchEnabled`); injectable for tests.
     public init(
         environment: [String: String] = ProcessInfo.processInfo.environment,
-        timeout: TimeInterval = 60.0
+        timeout: TimeInterval = 60.0,
+        storedPath: @escaping @Sendable () -> String? = { SearchProviderPreferences.storedWebRouterPath() },
+        isEnabled: @escaping @Sendable () -> Bool = { SearchProviderPreferences.isWebRouterEnabled }
     ) {
-        /// Load from environment variables (no Keychain to avoid password prompts).
-        self.executablePath = environment["WEBROUTER_PATH"] ?? ""
         self.environment = environment
         self.timeout = timeout
+        self.storedPath = storedPath
+        self.isEnabled = isEnabled
 
         if !isAvailable {
-            logger.debug("WebRouter search not available - WEBROUTER_PATH is not set to an executable")
+            logger.debug("WebRouter search not available - not enabled, or the configured path is not an executable")
         }
     }
 
     public func search(query: String, options: SearchOptions) async throws -> [SearchResult] {
         guard isAvailable else {
-            throw WebResearchError.invalidConfiguration("WebRouter not configured (set WEBROUTER_PATH)")
+            throw WebResearchError.invalidConfiguration("WebRouter search is not enabled (enable it in Preferences > Web Search and set the webrouter path)")
         }
 
         logger.debug("Performing WebRouter search for: '\(query)'")
@@ -1177,7 +916,7 @@ final class WebRouterSearchProvider: SearchProvider, @unchecked Sendable {
 
     public func searchNews(query: String, options: NewsSearchOptions) async throws -> [NewsResult] {
         guard isAvailable else {
-            throw WebResearchError.invalidConfiguration("WebRouter not configured (set WEBROUTER_PATH)")
+            throw WebResearchError.invalidConfiguration("WebRouter search is not enabled (enable it in Preferences > Web Search and set the webrouter path)")
         }
 
         logger.debug("Performing WebRouter news search for: '\(query)'")

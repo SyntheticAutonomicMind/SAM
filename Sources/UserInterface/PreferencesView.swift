@@ -116,10 +116,7 @@ public struct PreferencesView: View {
                 .environmentObject(endpointManager)
 
         case .webSearch:
-            WebSearchPreferencesPane(openSerpAPI: { selectedSection = .serpAPI })
-
-        case .serpAPI:
-            SerpAPIPreferencesPane()
+            WebSearchPreferencesPane()
 
         case .alice:
             ALICEPreferencesPane()
@@ -327,7 +324,6 @@ public enum PreferencesSection: String, CaseIterable {
     case apiEndpoints = "Remote Providers"
     case localModels = "Local Models"
     case webSearch = "Web Search"
-    case serpAPI = "SerpAPI"
     case alice = "ALICE"
     case advanced = "Advanced"
 
@@ -344,7 +340,6 @@ public enum PreferencesSection: String, CaseIterable {
         case .apiEndpoints: return "network"
         case .localModels: return "externaldrive.fill"
         case .webSearch: return "magnifyingglass"
-        case .serpAPI: return "magnifyingglass.circle"
         case .alice: return "paintbrush"
         case .advanced: return "slider.horizontal.3"
         }
@@ -363,7 +358,6 @@ public enum PreferencesSection: String, CaseIterable {
         case .apiEndpoints: return .green
         case .localModels: return .indigo
         case .webSearch: return .teal
-        case .serpAPI: return .teal
         case .alice: return .purple
         case .advanced: return .pink
         }

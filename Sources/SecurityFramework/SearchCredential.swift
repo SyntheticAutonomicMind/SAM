@@ -5,11 +5,10 @@ import Foundation
 
 /// Keychain-backed credentials for the built-in HTTP search providers.
 ///
-/// Google Programmable Search and Keenable keep their keys in the macOS
-/// Keychain like every other SAM secret, and are configured in
-/// Preferences > Web Search. Each one still reads its environment variable as a
-/// fallback for setups made before the pane existed; a stored key wins when
-/// both are present.
+/// Keenable keeps its key in the macOS Keychain like every other SAM secret,
+/// and is configured in Preferences > Web Search. It still reads its
+/// environment variable as a fallback for setups made before the pane existed;
+/// a stored key wins when both are present.
 ///
 /// Reads are synchronous because a provider's `isAvailable` is a synchronous
 /// property and must see a key the user has just typed into Preferences. The
@@ -18,15 +17,11 @@ import Foundation
 /// invalidated) whenever a key is written through `set(_:)`.
 /// SerpAPI has its own storage in `CredentialStore.serpAPIKey()`.
 public enum SearchCredential: String, CaseIterable, Sendable {
-    case googleAPIKey = "google_search_api_key"
-    case googleSearchEngineID = "google_search_engine_id"
     case keenableAPIKey = "keenable_search_api_key"
 
     /// Environment variable read as a fallback when nothing is stored.
     public var environmentVariable: String {
         switch self {
-        case .googleAPIKey: return "GOOGLE_SEARCH_API_KEY"
-        case .googleSearchEngineID: return "GOOGLE_SEARCH_ENGINE_ID"
         case .keenableAPIKey: return "KEENABLE_API_KEY"
         }
     }
@@ -34,8 +29,6 @@ public enum SearchCredential: String, CaseIterable, Sendable {
     /// Human name for the Preferences pane.
     public var displayName: String {
         switch self {
-        case .googleAPIKey: return "Google API Key"
-        case .googleSearchEngineID: return "Google Search Engine ID"
         case .keenableAPIKey: return "Keenable API Key"
         }
     }
@@ -102,8 +95,7 @@ public enum SearchCredential: String, CaseIterable, Sendable {
 /// A provider's `isAvailable` is consulted several times per search, so hitting
 /// the Keychain each time meant repeated `SecItemCopyMatching` calls on the
 /// main actor. The cache mirrors the Keychain accounts for `SearchCredential`
-/// (`google_search_api_key`, `google_search_engine_id`, `keenable_search_api_key`)
-/// and the SerpAPI key (`serpapi_api_key`). Every write through
+/// (`keenable_search_api_key`) and the SerpAPI key (`serpapi_api_key`). Every write through
 /// `SearchCredential.set(_:)` and `CredentialStore.setSerpAPIKey(_:)` updates
 /// the entry for that account; migration and error paths invalidate it.
 /// A failed lookup is never cached, so a transient Keychain error does not

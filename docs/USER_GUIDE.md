@@ -222,7 +222,7 @@ SAM isn't just a chatbot. It has real tools that let it interact with your Mac, 
 - Organize files and folders
 
 **Web Research**
-- Search the web using SerpAPI (recommended), Google, DuckDuckGo and Keenable. Enter Google and Keenable keys in Preferences > Web Search; SerpAPI has its own preferences section. Keys are stored in the macOS Keychain. Environment variables (`GOOGLE_SEARCH_API_KEY`, `GOOGLE_SEARCH_ENGINE_ID`, `KEENABLE_API_KEY`) still work as a fallback, and WebRouter is opt-in through `WEBROUTER_PATH`. Google's Custom Search JSON API shuts down on 1 January 2027: move to SerpAPI before then. (Microsoft retired the Bing Search APIs on 11 August 2025.)
+- Search the web using SerpAPI (recommended), DuckDuckGo and Keenable. Configure SerpAPI, Keenable and WebRouter in Preferences > Web Search - each has its own on/off switch, off by default. Keys are stored in the macOS Keychain (`KEENABLE_API_KEY` still works as an environment-variable fallback); WebRouter takes a path to the CLI (or `WEBROUTER_PATH`). Google Programmable Search was removed (its Custom Search JSON API shuts down on 1 January 2027); Bing was removed as well (retired 11 August 2025).
 - Fetch and analyze web pages
 - Conduct multi-source research and save findings
 - Scrape structured data from websites
