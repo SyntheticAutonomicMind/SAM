@@ -20,6 +20,9 @@ struct WebSearchPreferencesPane: View {
     @State private var googleAPIKey = ""
     @State private var googleEngineID = ""
     @State private var keenableAPIKey = ""
+    /// Set once the stored values have been read; the fields do not save
+    /// before then (the first render would otherwise see empty text).
+    @State private var isLoaded = false
 
     var body: some View {
         Form {
@@ -92,12 +95,14 @@ struct WebSearchPreferencesPane: View {
                 SearchCredentialField(
                     credential: .googleAPIKey,
                     placeholder: "Google API key",
-                    text: $googleAPIKey
+                    text: $googleAPIKey,
+                    isLoaded: isLoaded
                 )
                 SearchCredentialField(
                     credential: .googleSearchEngineID,
                     placeholder: "Programmable Search engine ID",
-                    text: $googleEngineID
+                    text: $googleEngineID,
+                    isLoaded: isLoaded
                 )
                 Text("Google closed the Custom Search JSON API to new customers; existing keys stop working on 1 January 2027. SerpAPI (above) is the replacement path.")
                     .font(.caption2)
@@ -116,7 +121,8 @@ struct WebSearchPreferencesPane: View {
                 SearchCredentialField(
                     credential: .keenableAPIKey,
                     placeholder: "Keenable API key",
-                    text: $keenableAPIKey
+                    text: $keenableAPIKey,
+                    isLoaded: isLoaded
                 )
                 Text("Keenable logs each query and its results on its default data policy (no fixed retention period).")
                     .font(.caption2)
@@ -165,6 +171,7 @@ struct WebSearchPreferencesPane: View {
         googleAPIKey = stored.googleKey
         googleEngineID = stored.googleEngine
         keenableAPIKey = stored.keenableKey
+        isLoaded = true
     }
 }
 
@@ -175,6 +182,8 @@ private struct SearchCredentialField: View {
     let credential: SearchCredential
     let placeholder: String
     @Binding var text: String
+    /// False until the pane has read the stored values; no save runs before that.
+    let isLoaded: Bool
 
     @State private var saveError: String?
 
@@ -210,6 +219,10 @@ private struct SearchCredentialField: View {
     /// rewrite every key. `.task(id:)` cancels a pending write when the next
     /// keystroke arrives, which also debounces the writes.
     private func save(_ newValue: String) async {
+        /// `.task(id:)` runs on the first render, before the pane has loaded
+        /// the stored values. Saving "" then would clear a stored key.
+        guard isLoaded else { return }
+        saveError = nil
         let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed != (credential.storedValue() ?? "") else { return }
         do {

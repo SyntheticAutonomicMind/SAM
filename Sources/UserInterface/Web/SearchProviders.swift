@@ -1069,10 +1069,10 @@ extension DuckDuckGoSearchProvider {
                 encodedURL = remainder
             }
             guard let decodedURL = encodedURL.removingPercentEncoding else { return nil }
-            return URL(string: decodedURL)
+            return webResultURL(decodedURL)
         }
 
-        return URL(string: hrefValue)
+        return webResultURL(hrefValue)
     }
 
     private func extractTitleFromResultLine(_ line: String) -> String? {

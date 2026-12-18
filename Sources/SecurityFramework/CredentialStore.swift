@@ -218,14 +218,22 @@ public final class CredentialStore: ObservableObject {
     /// Cached by `SearchCredentialCache`; `setSerpAPIKey` keeps the cache in step.
     public nonisolated static func storedSerpAPIKeySynchronously() -> String? {
         let account = serpAPIKeychainAccount
-        if SearchCredentialCache.shared.isKnown(account) {
-            return SearchCredentialCache.shared.value(for: account)
+        if let cached = SearchCredentialCache.shared.cachedValue(for: account) {
+            return cached
         }
-        let raw = KeychainManager.shared.retrieveSynchronously(for: account)
-        let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let value = (trimmed?.isEmpty == false) ? trimmed : nil
-        SearchCredentialCache.shared.store(value, for: account)
-        return value
+        switch KeychainManager.shared.lookupSynchronously(for: account) {
+        case .value(let raw):
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            let value = trimmed.isEmpty ? nil : trimmed
+            SearchCredentialCache.shared.store(value, for: account)
+            return value
+        case .notFound:
+            SearchCredentialCache.shared.store(nil, for: account)
+            return nil
+        case .failed:
+            /// A failed lookup is not cached; the next call retries the Keychain.
+            return nil
+        }
     }
 
     // MARK: - Provider API Keys

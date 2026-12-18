@@ -42,14 +42,23 @@ public enum SearchCredential: String, CaseIterable, Sendable {
 
     /// The stored value, trimmed, or nil when nothing is stored.
     public func storedValue() -> String? {
-        if SearchCredentialCache.shared.isKnown(rawValue) {
-            return SearchCredentialCache.shared.value(for: rawValue)
+        let account = rawValue
+        if let cached = SearchCredentialCache.shared.cachedValue(for: account) {
+            return cached
         }
-        let raw = KeychainManager.shared.retrieveSynchronously(for: rawValue)
-        let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let value = (trimmed?.isEmpty == false) ? trimmed : nil
-        SearchCredentialCache.shared.store(value, for: rawValue)
-        return value
+        switch KeychainManager.shared.lookupSynchronously(for: account) {
+        case .value(let raw):
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            let value = trimmed.isEmpty ? nil : trimmed
+            SearchCredentialCache.shared.store(value, for: account)
+            return value
+        case .notFound:
+            SearchCredentialCache.shared.store(nil, for: account)
+            return nil
+        case .failed:
+            /// A failed lookup is not cached; the next call retries the Keychain.
+            return nil
+        }
     }
 
     /// Store or delete the value. An empty or whitespace-only value clears it.
@@ -92,8 +101,13 @@ public enum SearchCredential: String, CaseIterable, Sendable {
 ///
 /// A provider's `isAvailable` is consulted several times per search, so hitting
 /// the Keychain each time meant repeated `SecItemCopyMatching` calls on the
-/// main actor. Every write through `SearchCredential.set(_:)` updates the entry
-/// for that account, and `CredentialStore` does the same for the SerpAPI key.
+/// main actor. The cache mirrors the Keychain accounts for `SearchCredential`
+/// (`google_search_api_key`, `google_search_engine_id`, `keenable_search_api_key`)
+/// and the SerpAPI key (`serpapi_api_key`). Every write through
+/// `SearchCredential.set(_:)` and `CredentialStore.setSerpAPIKey(_:)` updates
+/// the entry for that account; migration and error paths invalidate it.
+/// A failed lookup is never cached, so a transient Keychain error does not
+/// hide a stored key until restart.
 final class SearchCredentialCache: @unchecked Sendable {
     static let shared = SearchCredentialCache()
 
@@ -107,19 +121,17 @@ final class SearchCredentialCache: @unchecked Sendable {
 
     private init() {}
 
-    /// True when the account has been looked up and the result cached.
-    func isKnown(_ account: String) -> Bool {
+    /// The cached value for an account, wrapped so the caller can tell a
+    /// cached "nothing stored" (`.some(nil)`) from "not cached" (`.none`).
+    /// One lock acquisition, so a concurrent write cannot split the lookup.
+    func cachedValue(for account: String) -> String?? {
         lock.lock()
         defer { lock.unlock() }
-        return entries[account] != nil
-    }
-
-    /// Cached value; nil when the account is absent or not yet cached.
-    func value(for account: String) -> String? {
-        lock.lock()
-        defer { lock.unlock() }
-        if case .value(let value)? = entries[account] { return value }
-        return nil
+        guard let entry = entries[account] else { return .none }
+        switch entry {
+        case .value(let value): return .some(value)
+        case .absent: return .some(nil)
+        }
     }
 
     /// Cache a lookup result. nil records that nothing is stored.
