@@ -109,13 +109,21 @@ public actor KeychainManager {
         }
     }
 
-    // MARK: - Delete
+    // MARK: - Retrieve (Synchronous)
 
-    /// Synchronous retrieval for call sites that cannot `await`, such as a
-    /// search provider's `isAvailable` property (which must reflect a key the
-    /// user has just entered in Preferences). Returns nil when the item is
-    /// absent or the lookup fails; errors are logged, not thrown.
-    public nonisolated func retrieveSynchronously(for account: String) -> String? {
+    /// Outcome of a synchronous Keychain lookup. `notFound` can be cached as
+    /// "no key stored"; a `failed` lookup must not be, or one transient error
+    /// (keychain locked, denial) would hide a stored key for the process lifetime.
+    public enum SynchronousLookup: Sendable, Equatable {
+        case value(String)
+        case notFound
+        case failed(OSStatus)
+    }
+
+    /// Synchronous lookup for call sites that cannot `await`, such as a search
+    /// provider's `isAvailable` property (which must reflect a key the user has
+    /// just entered in Preferences). Failures are logged, not thrown.
+    public nonisolated func lookupSynchronously(for account: String) -> SynchronousLookup {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -131,13 +139,17 @@ public actor KeychainManager {
         case errSecSuccess:
             guard let data = result as? Data,
                   let secret = String(data: data, encoding: .utf8) else {
-                return nil
+                logger.error("Failed to decode secret for account \(account)")
+                /// The lookup succeeded but the payload is not UTF-8: report a
+                /// decode failure rather than errSecSuccess as the OSStatus.
+                return .failed(errSecDecode)
             }
-            return secret
+            return .value(secret)
         case errSecItemNotFound:
-            return nil
+            return .notFound
         default:
-            return nil
+            logger.error("Failed to retrieve secret for account \(account): OSStatus \(status)")
+            return .failed(status)
         }
     }
 

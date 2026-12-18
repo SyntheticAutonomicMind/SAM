@@ -5,16 +5,26 @@ import Foundation
 import Logging
 import SecurityFramework
 
+/// Only http(s) links are kept from a provider's response; anything else
+/// (`javascript:`, `data:`, `file:`) is dropped instead of being handed to the
+/// research pipeline or to a tool result.
+func webResultURL(_ text: String) -> URL? {
+    guard let url = URL(string: text), let scheme = url.scheme?.lowercased(),
+          scheme == "http" || scheme == "https" else { return nil }
+    return url
+}
+
 // MARK: - SerpAPI Search Provider
 
 /// Web search through SerpAPI (https://serpapi.com) - the recommended paid
 /// provider, and the replacement path for the Google Custom Search JSON API
 /// that shuts down on 1 January 2027.
 ///
-/// Registered first in WebResearchService, so `web_search` and `research` use it
-/// whenever SerpAPI is enabled in Preferences and a key is stored in the
-/// Keychain. Off otherwise. Uses the Google engine for web results, Google News
-/// for news and Google Images for images.
+/// Registered first in WebResearchService, so `web_search` and `research` query
+/// it (alongside the other available providers) whenever SerpAPI is enabled in
+/// Preferences and a key is stored in the Keychain. Off otherwise. Uses the
+/// Google engine for web results, Google News for news and Google Images for
+/// images.
 ///
 /// `safeSearch` maps to Google's `safe`, `language` to `hl`, and
 /// `dateRestriction` / `timeRange` to `tbs=qdr:...`.
@@ -23,25 +33,24 @@ final class SerpAPIWebSearchProvider: SearchProvider, @unchecked Sendable {
 
     private let logger = Logger(label: "com.sam.web.SerpAPISearch")
     private let service = SerpAPIService()
-    private let isAvailableOverride: Bool?
+    private let isEnabled: @Sendable () -> Bool
     private let storedKey: @Sendable () -> String?
 
     /// Enabled in Preferences (`serpAPIEnabled`) and a key is in the Keychain.
     public var isAvailable: Bool {
-        if let isAvailableOverride { return isAvailableOverride }
-        guard service.isEnabled() else { return false }
+        guard isEnabled() else { return false }
         let key = (storedKey() ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         return !key.isEmpty
     }
 
     /// - Parameters:
-    ///   - enabled: replaces the Preferences toggle and key check (tests).
+    ///   - isEnabled: the Preferences toggle (`serpAPIEnabled`); injectable for tests.
     ///   - storedKey: Keychain lookup for the SerpAPI key; injectable for tests.
     public init(
-        enabled: Bool? = nil,
+        isEnabled: @escaping @Sendable () -> Bool = { UserDefaults.standard.bool(forKey: SerpAPIService.serpAPIEnabledDefaultsKey) },
         storedKey: @escaping @Sendable () -> String? = { CredentialStore.storedSerpAPIKeySynchronously() }
     ) {
-        self.isAvailableOverride = enabled
+        self.isEnabled = isEnabled
         self.storedKey = storedKey
     }
 
@@ -123,7 +132,7 @@ final class SerpAPIWebSearchProvider: SearchProvider, @unchecked Sendable {
 
     static func searchResults(from result: SerpAPISearchResult, searchEngine: String) -> [SearchResult] {
         result.items.compactMap { item in
-            guard let url = webURL(item.link) else { return nil }
+            guard let url = webResultURL(item.link) else { return nil }
             return SearchResult(
                 title: item.title.isEmpty ? item.link : item.title,
                 url: url,
@@ -136,14 +145,14 @@ final class SerpAPIWebSearchProvider: SearchProvider, @unchecked Sendable {
 
     static func newsResults(from result: SerpAPISearchResult, now: Date = Date()) -> [NewsResult] {
         result.items.compactMap { item in
-            guard let url = webURL(item.link) else { return nil }
+            guard let url = webResultURL(item.link) else { return nil }
             return NewsResult(
                 title: item.title.isEmpty ? item.link : item.title,
                 url: url,
                 summary: item.snippet,
                 source: item.source,
                 publishedAt: item.date.flatMap(parseNewsDate) ?? now,
-                imageURL: item.thumbnailURL.flatMap(webURL),
+                imageURL: webResultURL(item.thumbnailURL ?? ""),
                 relevanceScore: 1.0
             )
         }
@@ -151,23 +160,17 @@ final class SerpAPIWebSearchProvider: SearchProvider, @unchecked Sendable {
 
     static func imageResults(from result: SerpAPISearchResult) -> [ImageResult] {
         result.items.compactMap { item in
-            guard let imageURL = item.imageURL.flatMap(webURL),
-                  let sourceURL = webURL(item.link) else { return nil }
+            guard let imageURL = webResultURL(item.imageURL ?? ""),
+                  let sourceURL = webResultURL(item.link) else { return nil }
             return ImageResult(
                 title: item.title,
                 imageURL: imageURL,
-                thumbnailURL: item.thumbnailURL.flatMap(webURL) ?? imageURL,
+                thumbnailURL: webResultURL(item.thumbnailURL ?? "") ?? imageURL,
                 sourceURL: sourceURL,
                 width: item.width ?? 0,
                 height: item.height ?? 0
             )
         }
-    }
-
-    private static func webURL(_ text: String) -> URL? {
-        guard let url = URL(string: text), let scheme = url.scheme?.lowercased(),
-              scheme == "http" || scheme == "https" else { return nil }
-        return url
     }
 
     /// Google News returns `iso_date` when it has one and a localised `date`
@@ -192,9 +195,9 @@ final class SerpAPIWebSearchProvider: SearchProvider, @unchecked Sendable {
 /// Google closed the Custom Search JSON API to new customers and existing customers
 /// have until 1 January 2027 to transition
 /// (https://developers.google.com/custom-search/v1/overview). SerpAPI is the
-/// recommended replacement, Bing is the other keyed option, and DuckDuckGo,
-/// Keenable and WebRouter cover keyless search. This provider stays until the
-/// endpoint stops answering.
+/// recommended replacement; DuckDuckGo, Keenable and WebRouter cover keyless
+/// search. (Microsoft retired the Bing Search APIs on 11 August 2025, so Bing
+/// is not an option.) This provider stays until the endpoint stops answering.
 final class GoogleSearchProvider: SearchProvider, @unchecked Sendable {
     public let name = "Google"
 
@@ -248,7 +251,7 @@ final class GoogleSearchProvider: SearchProvider, @unchecked Sendable {
         if !isAvailable {
             logger.warning("Google Search not available - missing API credentials")
         } else {
-            logger.warning("Google Custom Search JSON API shuts down on 1 January 2027 - move to SerpAPI (Preferences > SerpAPI) or Bing before then")
+            logger.warning("Google Custom Search JSON API shuts down on 1 January 2027 - move to SerpAPI (Preferences > SerpAPI) before then")
         }
     }
 
@@ -393,7 +396,7 @@ final class GoogleSearchProvider: SearchProvider, @unchecked Sendable {
         let response = try decoder.decode(GoogleResponse.self, from: data)
 
         return response.items?.compactMap { item in
-            guard let url = URL(string: item.link) else { return nil }
+            guard let url = webResultURL(item.link) else { return nil }
 
             return SearchResult(
                 title: item.title,
@@ -428,9 +431,9 @@ final class GoogleSearchProvider: SearchProvider, @unchecked Sendable {
         let response = try decoder.decode(GoogleImageResponse.self, from: data)
 
         return response.items?.compactMap { item in
-            guard let imageURL = URL(string: item.link),
-                  let thumbnailURL = URL(string: item.image.thumbnailLink),
-                  let sourceURL = URL(string: item.image.contextLink) else {
+            guard let imageURL = webResultURL(item.link),
+                  let thumbnailURL = webResultURL(item.image.thumbnailLink),
+                  let sourceURL = webResultURL(item.image.contextLink) else {
                 return nil
             }
 
@@ -469,376 +472,6 @@ final class GoogleSearchProvider: SearchProvider, @unchecked Sendable {
         case .last7Days: return .lastWeek
         case .lastMonth: return .lastMonth
         case .lastYear: return .lastYear
-        }
-    }
-}
-
-// MARK: - Bing Search Provider
-
-/// Microsoft Bing Web Search API implementation Requires Bing Search API subscription key.
-final class BingSearchProvider: SearchProvider, @unchecked Sendable {
-    public let name = "Bing"
-
-    private let logger = Logger(label: "com.sam.web.BingSearch")
-    private let apiKeyOverride: String?
-    private let environment: [String: String]
-    private let storedCredential: @Sendable (SearchCredential) -> String?
-    private let baseURL = "https://api.bing.microsoft.com/v7.0"
-
-    /// Resolved on each call, so a key stored in Preferences takes effect
-    /// without restarting SAM. Explicit value (tests) > Keychain > environment.
-    private var apiKey: String {
-        SearchCredential.resolve(apiKeyOverride, credential: .bingAPIKey,
-                                 stored: storedCredential, environment: environment)
-    }
-
-    /// Use ephemeral URLSession to prevent keychain prompts.
-    private let session: URLSession = {
-        let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 30.0
-        config.timeoutIntervalForResource = 60.0
-        config.urlCredentialStorage = nil
-        return URLSession(configuration: config)
-    }()
-
-    public var isAvailable: Bool {
-        return !apiKey.isEmpty
-    }
-
-    /// - Parameters:
-    ///   - apiKey: explicit key (tests); nil reads the Keychain, then `BING_SEARCH_API_KEY`.
-    ///   - environment: fallback source for the environment variable; injectable for tests.
-    ///   - storedCredential: Keychain lookup; injectable so tests do not depend on the login keychain.
-    public init(
-        apiKey: String? = nil,
-        environment: [String: String] = ProcessInfo.processInfo.environment,
-        storedCredential: @escaping @Sendable (SearchCredential) -> String? = { $0.storedValue() }
-    ) {
-        self.apiKeyOverride = apiKey
-        self.environment = environment
-        self.storedCredential = storedCredential
-
-        if !isAvailable {
-            logger.warning("Bing Search not available - missing API key")
-        }
-    }
-
-    public func search(query: String, options: SearchOptions) async throws -> [SearchResult] {
-        guard isAvailable else {
-            throw WebResearchError.invalidConfiguration("Bing Search API key not configured")
-        }
-
-        logger.debug("Performing Bing search for: '\(query)'")
-
-        guard let url = URL(string: "\(baseURL)/search") else {
-            throw WebResearchError.invalidConfiguration("Invalid Bing search URL")
-        }
-        let response = try await performBingRequest(url: url, query: query, options: options)
-        let results = try parseBingResults(response, searchEngine: name)
-
-        logger.debug("Bing search returned \(results.count) results for: '\(query)'")
-        return results
-    }
-
-    public func searchNews(query: String, options: NewsSearchOptions) async throws -> [NewsResult] {
-        guard isAvailable else {
-            throw WebResearchError.invalidConfiguration("Bing Search API key not configured")
-        }
-
-        logger.debug("Performing Bing news search for: '\(query)'")
-
-        guard let url = URL(string: "\(baseURL)/news/search") else {
-            throw WebResearchError.invalidConfiguration("Invalid Bing news URL")
-        }
-        let response = try await performBingNewsRequest(url: url, query: query, options: options)
-        let results = try parseBingNewsResults(response)
-
-        logger.debug("Bing news search returned \(results.count) results for: '\(query)'")
-        return results
-    }
-
-    public func searchImages(query: String, options: ImageSearchOptions) async throws -> [ImageResult] {
-        guard isAvailable else {
-            throw WebResearchError.invalidConfiguration("Bing Search API key not configured")
-        }
-
-        logger.debug("Performing Bing image search for: '\(query)'")
-
-        guard let url = URL(string: "\(baseURL)/images/search") else {
-            throw WebResearchError.invalidConfiguration("Invalid Bing image search URL")
-        }
-        let response = try await performBingImageRequest(url: url, query: query, options: options)
-        let results = try parseBingImageResults(response)
-
-        logger.debug("Bing image search returned \(results.count) results for: '\(query)'")
-        return results
-    }
-
-    // MARK: - Helper Methods
-
-    private func performBingRequest(url: URL, query: String, options: SearchOptions) async throws -> Data {
-        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
-            throw WebResearchError.invalidConfiguration("Invalid URL components for Bing request")
-        }
-
-        var queryItems = [
-            URLQueryItem(name: "q", value: query),
-            URLQueryItem(name: "count", value: String(options.maxResults)),
-            URLQueryItem(name: "safeSearch", value: options.safeSearch.rawValue),
-            URLQueryItem(name: "mkt", value: "\(options.language.rawValue)-US")
-        ]
-
-        if let dateRestriction = options.dateRestriction {
-            queryItems.append(URLQueryItem(name: "freshness", value: convertDateRestrictionToBingFreshness(dateRestriction)))
-        }
-
-        components.queryItems = queryItems
-
-        guard let requestURL = components.url else {
-            throw WebResearchError.invalidConfiguration("Invalid URL from Bing query components")
-        }
-        var request = URLRequest(url: requestURL)
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(apiKey, forHTTPHeaderField: "Ocp-Apim-Subscription-Key")
-        request.setValue("SAM-Research/1.0", forHTTPHeaderField: "User-Agent")
-        request.timeoutInterval = 30.0
-
-        let (data, response) = try await session.data(for: request)
-
-        guard let httpResponse = response as? HTTPURLResponse,
-              200...299 ~= httpResponse.statusCode else {
-            logger.error("Bing API error: \((response as? HTTPURLResponse)?.statusCode ?? -1)")
-            throw WebResearchError.httpError(response)
-        }
-
-        return data
-    }
-
-    private func performBingNewsRequest(url: URL, query: String, options: NewsSearchOptions) async throws -> Data {
-        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
-            throw WebResearchError.invalidConfiguration("Invalid URL components for Bing news request")
-        }
-
-        components.queryItems = [
-            URLQueryItem(name: "q", value: query),
-            URLQueryItem(name: "count", value: String(options.maxResults)),
-            URLQueryItem(name: "mkt", value: "\(options.language.rawValue)-US"),
-            URLQueryItem(name: "sortBy", value: options.sortBy.rawValue),
-            URLQueryItem(name: "freshness", value: convertTimeRangeToBingFreshness(options.timeRange))
-        ]
-
-        guard let requestURL = components.url else {
-            throw WebResearchError.invalidConfiguration("Invalid URL from Bing news query components")
-        }
-        var request = URLRequest(url: requestURL)
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(apiKey, forHTTPHeaderField: "Ocp-Apim-Subscription-Key")
-        request.setValue("SAM-Research/1.0", forHTTPHeaderField: "User-Agent")
-        request.timeoutInterval = 30.0
-
-        let (data, response) = try await session.data(for: request)
-
-        guard let httpResponse = response as? HTTPURLResponse,
-              200...299 ~= httpResponse.statusCode else {
-            throw WebResearchError.httpError(response)
-        }
-
-        return data
-    }
-
-    private func performBingImageRequest(url: URL, query: String, options: ImageSearchOptions) async throws -> Data {
-        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
-            throw WebResearchError.invalidConfiguration("Invalid URL components for Bing image request")
-        }
-
-        var queryItems = [
-            URLQueryItem(name: "q", value: query),
-            URLQueryItem(name: "count", value: String(options.maxResults)),
-            URLQueryItem(name: "safeSearch", value: options.safeSearch.rawValue)
-        ]
-
-        if options.imageType != .any {
-            queryItems.append(URLQueryItem(name: "imageType", value: options.imageType.rawValue))
-        }
-
-        if options.imageSize != .any {
-            queryItems.append(URLQueryItem(name: "size", value: options.imageSize.rawValue))
-        }
-
-        components.queryItems = queryItems
-
-        guard let requestURL = components.url else {
-            throw WebResearchError.invalidConfiguration("Invalid URL from Bing image query components")
-        }
-        var request = URLRequest(url: requestURL)
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(apiKey, forHTTPHeaderField: "Ocp-Apim-Subscription-Key")
-        request.setValue("SAM-Research/1.0", forHTTPHeaderField: "User-Agent")
-        request.timeoutInterval = 30.0
-
-        let (data, response) = try await session.data(for: request)
-
-        guard let httpResponse = response as? HTTPURLResponse,
-              200...299 ~= httpResponse.statusCode else {
-            throw WebResearchError.httpError(response)
-        }
-
-        return data
-    }
-
-    private func parseBingResults(_ data: Data, searchEngine: String) throws -> [SearchResult] {
-        struct BingResponse: Codable {
-            let webPages: WebPages?
-
-            struct WebPages: Codable {
-                let value: [WebPage]
-
-                struct WebPage: Codable {
-                    let name: String
-                    let url: String
-                    let snippet: String
-                    let displayUrl: String?
-                }
-            }
-        }
-
-        let decoder = JSONDecoder()
-        let response = try decoder.decode(BingResponse.self, from: data)
-
-        return response.webPages?.value.compactMap { page in
-            guard let url = URL(string: page.url) else { return nil }
-
-            return SearchResult(
-                title: page.name,
-                url: url,
-                snippet: page.snippet,
-                relevanceScore: 1.0,
-                searchEngine: searchEngine
-            )
-        } ?? []
-    }
-
-    private func parseBingNewsResults(_ data: Data) throws -> [NewsResult] {
-        struct BingNewsResponse: Codable {
-            let value: [NewsArticle]
-
-            struct NewsArticle: Codable {
-                let name: String
-                let url: String
-                let description: String?
-                let provider: [Provider]
-                let datePublished: String?
-                let image: Image?
-
-                struct Provider: Codable {
-                    let name: String
-                }
-
-                struct Image: Codable {
-                    let thumbnail: Thumbnail?
-
-                    struct Thumbnail: Codable {
-                        let contentUrl: String
-                    }
-                }
-            }
-        }
-
-        let decoder = JSONDecoder()
-        let response = try decoder.decode(BingNewsResponse.self, from: data)
-
-        let dateFormatter = ISO8601DateFormatter()
-
-        return response.value.compactMap { article in
-            guard let url = URL(string: article.url) else { return nil }
-
-            let publishedAt: Date
-            if let dateString = article.datePublished {
-                publishedAt = dateFormatter.date(from: dateString) ?? Date()
-            } else {
-                publishedAt = Date()
-            }
-
-            let imageURL: URL?
-            if let imageUrlString = article.image?.thumbnail?.contentUrl {
-                imageURL = URL(string: imageUrlString)
-            } else {
-                imageURL = nil
-            }
-
-            return NewsResult(
-                title: article.name,
-                url: url,
-                summary: article.description,
-                source: article.provider.first?.name ?? "Unknown",
-                publishedAt: publishedAt,
-                imageURL: imageURL
-            )
-        }
-    }
-
-    private func parseBingImageResults(_ data: Data) throws -> [ImageResult] {
-        struct BingImageResponse: Codable {
-            let value: [Image]
-
-            struct Image: Codable {
-                let name: String
-                let contentUrl: String
-                let thumbnailUrl: String
-                let hostPageUrl: String
-                let width: Int
-                let height: Int
-                let contentSize: String?
-                let encodingFormat: String?
-            }
-        }
-
-        let decoder = JSONDecoder()
-        let response = try decoder.decode(BingImageResponse.self, from: data)
-
-        return response.value.compactMap { image in
-            guard let imageURL = URL(string: image.contentUrl),
-                  let thumbnailURL = URL(string: image.thumbnailUrl),
-                  let sourceURL = URL(string: image.hostPageUrl) else {
-                return nil
-            }
-
-            let fileSize: Int?
-            if let sizeString = image.contentSize,
-               let size = Int(sizeString.replacingOccurrences(of: " B", with: "")) {
-                fileSize = size
-            } else {
-                fileSize = nil
-            }
-
-            return ImageResult(
-                title: image.name,
-                imageURL: imageURL,
-                thumbnailURL: thumbnailURL,
-                sourceURL: sourceURL,
-                width: image.width,
-                height: image.height,
-                fileSize: fileSize,
-                mimeType: image.encodingFormat
-            )
-        }
-    }
-
-    private func convertDateRestrictionToBingFreshness(_ restriction: DateRestriction) -> String {
-        switch restriction {
-        case .lastDay: return "Day"
-        case .lastWeek: return "Week"
-        case .lastMonth: return "Month"
-        case .lastYear: return "Year"
-        }
-    }
-
-    private func convertTimeRangeToBingFreshness(_ range: TimeRange) -> String {
-        switch range {
-        case .lastHour, .last24Hours: return "Day"
-        case .last7Days: return "Week"
-        case .lastMonth: return "Month"
-        case .lastYear: return "Year"
         }
     }
 }
@@ -951,7 +584,7 @@ final class DuckDuckGoSearchProvider: SearchProvider, @unchecked Sendable {
         if let abstract = response.Abstract,
            !abstract.isEmpty,
            let urlString = response.AbstractURL,
-           let url = URL(string: urlString) {
+           let url = webResultURL(urlString) {
 
             results.append(SearchResult(
                 title: response.AbstractSource ?? "DuckDuckGo Abstract",
@@ -967,7 +600,7 @@ final class DuckDuckGoSearchProvider: SearchProvider, @unchecked Sendable {
             for topic in relatedTopics {
                 if let text = topic.Text,
                    let urlString = topic.FirstURL,
-                   let url = URL(string: urlString) {
+                   let url = webResultURL(urlString) {
 
                     let title = extractTitleFromText(text)
                     let snippet = extractSnippetFromText(text)
@@ -988,7 +621,7 @@ final class DuckDuckGoSearchProvider: SearchProvider, @unchecked Sendable {
             for result in directResults {
                 if let text = result.Text,
                    let urlString = result.FirstURL,
-                   let url = URL(string: urlString) {
+                   let url = webResultURL(urlString) {
 
                     let title = extractTitleFromText(text)
                     let snippet = extractSnippetFromText(text)
@@ -1056,7 +689,7 @@ final class DuckDuckGoSearchProvider: SearchProvider, @unchecked Sendable {
 /// `SearchOptions.language` is not sent: Keenable's request schema has no language
 /// parameter. `dateRestriction` maps to `published_after`, which is a hard filter
 /// (pages with no known publish date are left out), the same way Google's
-/// `dateRestrict` and Bing's `freshness` narrow a search.
+/// `dateRestrict` narrows a search.
 final class KeenableSearchProvider: SearchProvider, @unchecked Sendable {
     public let name = "Keenable"
 
@@ -1187,7 +820,7 @@ final class KeenableSearchProvider: SearchProvider, @unchecked Sendable {
             /// pages are dropped; that is why Keenable sits after the other providers.
             body["published_after"] = publishedAfter
         }
-        /// Google and Bing filter by SearchOptions.safeSearch; do the same here.
+        /// Google filters by SearchOptions.safeSearch; do the same here.
         /// Keenable has no "off" value: leaving the field out means no moderation.
         /// The vendor also rejects moderation with a 400 when `query` is a URL that
         /// is fetched as-is, so leave it out for URL-shaped queries.
@@ -1225,11 +858,12 @@ final class KeenableSearchProvider: SearchProvider, @unchecked Sendable {
     }
 
     /// A query that is a bare http(s) URL is fetched by Keenable instead of searched,
-    /// and `moderation` is rejected with a 400 for that case.
+    /// and `moderation` is rejected with a 400 for that case. Only an explicit
+    /// http(s) scheme with a host counts; a scheme-less hostname is sent as an
+    /// ordinary search (the vendor's docs describe the 400 for a URL query
+    /// without defining the predicate, so this is the conservative reading).
     static func isURLQuery(_ query: String) -> Bool {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let url = URL(string: trimmed), let scheme = url.scheme?.lowercased(),
-              scheme == "http" || scheme == "https" else { return false }
+        guard let url = webResultURL(query.trimmingCharacters(in: .whitespacesAndNewlines)) else { return false }
         return url.host != nil
     }
 
@@ -1435,10 +1069,10 @@ extension DuckDuckGoSearchProvider {
                 encodedURL = remainder
             }
             guard let decodedURL = encodedURL.removingPercentEncoding else { return nil }
-            return URL(string: decodedURL)
+            return webResultURL(decodedURL)
         }
 
-        return URL(string: hrefValue)
+        return webResultURL(hrefValue)
     }
 
     private func extractTitleFromResultLine(_ line: String) -> String? {
@@ -1504,9 +1138,8 @@ final class WebRouterSearchProvider: SearchProvider, @unchecked Sendable {
         /// Directories have the execute bit set, so isExecutableFile alone would
         /// accept a directory path and fail at spawn time instead.
         var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: executablePath, isDirectory: &isDirectory),
-              !isDirectory.boolValue else { return false }
-        return FileManager.default.isExecutableFile(atPath: executablePath)
+        guard FileManager.default.fileExists(atPath: executablePath, isDirectory: &isDirectory) else { return false }
+        return !isDirectory.boolValue && FileManager.default.isExecutableFile(atPath: executablePath)
     }
 
     public init(
@@ -1649,7 +1282,7 @@ final class WebRouterSearchProvider: SearchProvider, @unchecked Sendable {
     /// Results with a web link, each with the backend's score or, since keyless backends send none, a score
     /// from its rank (1.0 down to 1/n), the way DuckDuckGoSearchProvider grades its results.
     private static func webResults(_ data: Data) throws -> [(CLIResult, URL, Double)] {
-        let kept = try decode(data).compactMap { item in webURL(item.url).map { (item, $0) } }
+        let kept = try decode(data).compactMap { item in webResultURL(item.url).map { (item, $0) } }
         return kept.enumerated().map { index, pair in
             (pair.0, pair.1, pair.0.score ?? Double(kept.count - index) / Double(kept.count))
         }
@@ -1659,12 +1292,6 @@ final class WebRouterSearchProvider: SearchProvider, @unchecked Sendable {
     private static func nonEmpty(_ text: String?) -> String? {
         guard let text = text, !text.isEmpty else { return nil }
         return text
-    }
-
-    /// Only http and https links are kept; anything else in the output is dropped.
-    private static func webURL(_ text: String) -> URL? {
-        guard let url = URL(string: text), let scheme = url.scheme?.lowercased() else { return nil }
-        return scheme == "http" || scheme == "https" ? url : nil
     }
 
     private static func parseDate(_ text: String) -> Date? {

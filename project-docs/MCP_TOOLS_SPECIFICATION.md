@@ -192,7 +192,7 @@ Tools are registered in a fixed order to maintain KV cache stability across requ
 - **research:** Comprehensive multi-source research + automatic memory storage + synthesis
 - **retrieve:** Access previously stored research from memory
 - **web_search:** Standard web search with configurable engine
-- **serpapi:** Direct SerpAPI access for structured results (requires SerpAPI enabled in Preferences with a Keychain key); when enabled, `web_search` and `research` also query SerpAPI first
+- **serpapi:** Direct SerpAPI access for structured results (requires SerpAPI enabled in Preferences with a Keychain key); when enabled, `web_search` and `research` also query SerpAPI alongside the other available providers
 - **scrape:** Full WebKit rendering with JavaScript support
 - **fetch:** Fast HTTP fetch without JavaScript
 

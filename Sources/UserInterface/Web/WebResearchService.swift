@@ -30,12 +30,12 @@ public class WebResearchService: ObservableObject, @unchecked Sendable {
         self.conversationManager = conversationManager
 
         /// Initialize search providers with configuration. SerpAPI is the
-        /// recommended paid provider, so it comes first when enabled; the
-        /// rest are opt-in (Keenable, WebRouter) or keyed from the Keychain.
+        /// recommended paid provider and is registered first; every available
+        /// provider is queried and the results ranked together. Keenable and
+        /// WebRouter are opt-in, the rest are keyed from the Keychain.
         self.searchProviders = [
             SerpAPIWebSearchProvider(),
             GoogleSearchProvider(),
-            BingSearchProvider(),
             DuckDuckGoSearchProvider(),
             /// Opt-in: only used when a Keenable key is stored (or KEENABLE_API_KEY is set).
             KeenableSearchProvider(),
@@ -218,11 +218,12 @@ public class WebResearchService: ObservableObject, @unchecked Sendable {
             safeSearch: .moderate
         )
 
-        /// Search across all available providers.
-        logger.debug("Available search providers: \(self.searchProviders.filter(\.isAvailable).map(\.name).joined(separator: ", "))")
+        /// Search across all available providers. Filter once: `isAvailable` is
+        /// consulted per provider and the list is logged from the same result.
+        let providers = searchProviders.filter(\.isAvailable)
+        logger.debug("Available search providers: \(providers.map(\.name).joined(separator: ", "))")
 
         let options = searchOptions  /// Capture as immutable for Sendable safety
-        let providers = searchProviders.filter(\.isAvailable)
 
         for (offset, provider) in providers.enumerated() {
             do {

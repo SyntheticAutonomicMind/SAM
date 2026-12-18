@@ -141,7 +141,7 @@ public class WebResearchTool: MCPTool, @unchecked Sendable {
                             No research data found for query: "\(query)"
 
                             This usually means:
-                            - Search providers (SerpAPI, Google, Bing) need a key configured in Preferences
+                            - Search providers (SerpAPI, Google, Keenable) need a key configured in Preferences
                             - DuckDuckGo search may have rate limits or connection issues
                             - The query may be too specific or have no web results
 
@@ -175,7 +175,7 @@ public class WebResearchTool: MCPTool, @unchecked Sendable {
                             No news data found for query: "\(query)"
 
                             This usually means:
-                            - Search providers (SerpAPI, Google, Bing) need a key configured in Preferences
+                            - Search providers (SerpAPI, Google, Keenable) need a key configured in Preferences
                             - DuckDuckGo search may have rate limits or connection issues
                             - No recent news found for this query
 
@@ -208,7 +208,7 @@ public class WebResearchTool: MCPTool, @unchecked Sendable {
                             No technical research data found for query: "\(query)"
 
                             This usually means:
-                            - Search providers (SerpAPI, Google, Bing) need a key configured in Preferences
+                            - Search providers (SerpAPI, Google, Keenable) need a key configured in Preferences
                             - DuckDuckGo search may have rate limits or connection issues
                             - The query may not have technical documentation available
 
@@ -250,10 +250,9 @@ public class WebResearchTool: MCPTool, @unchecked Sendable {
                 errorMessage = """
                 Research failed: Search provider API keys not configured
 
-                Search providers need a key: SerpAPI (recommended), Google and Bing are
-                configured in Preferences (Web Search, or the SerpAPI section). DuckDuckGo
-                is always available (no API key required); Keenable and WebRouter
-                (WEBROUTER_PATH) are opt-in.
+                Search providers that need a key: SerpAPI (recommended), Google and Keenable,
+                configured in Preferences (SerpAPI, or the Web Search section). DuckDuckGo is
+                always available and needs no key; WebRouter is opt-in through WEBROUTER_PATH.
 
                 RECOMMENDATION: Use 'web_operations' tool with operation='fetch' to scrape specific URLs directly instead.
                 This is more reliable and doesn't require API keys.

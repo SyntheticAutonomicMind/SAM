@@ -57,8 +57,20 @@ public struct SerpAPISearchResult {
         for (index, item) in items.enumerated() {
             markdown += "## \(index + 1). \(item.title)\n"
             markdown += "**Source:** \(item.source)\n"
+            if let date = item.date, !date.isEmpty {
+                markdown += "**Date:** \(date)\n"
+            }
             if !item.link.isEmpty {
                 markdown += "**URL:** \(item.link)\n"
+            }
+            if let imageURL = item.imageURL, !imageURL.isEmpty {
+                markdown += "**Image:** \(imageURL)\n"
+            }
+            if let thumbnailURL = item.thumbnailURL, !thumbnailURL.isEmpty {
+                markdown += "**Thumbnail:** \(thumbnailURL)\n"
+            }
+            if let width = item.width, let height = item.height, width > 0, height > 0 {
+                markdown += "**Dimensions:** \(width)x\(height)\n"
             }
             if let snippet = item.snippet {
                 markdown += "\n\(snippet)\n"
@@ -70,7 +82,7 @@ public struct SerpAPISearchResult {
     }
 }
 
-/// SerpAPI service for web search integration Supports: Google Search, AI Overview, Bing, Amazon, Ebay, Walmart, TripAdvisor, Yelp.
+/// SerpAPI service for web search integration. Supports: Google Search, Google News, Google Images, Bing, Amazon, Ebay, Walmart, TripAdvisor, Yelp.
 public class SerpAPIService {
     private let logger = Logger(label: "com.sam.web.serpapi")
     private let baseURL = "https://serpapi.com"
@@ -310,9 +322,12 @@ public class SerpAPIService {
 
     // MARK: - Public API
 
+    /// UserDefaults key for the SerpAPI enabled toggle (Preferences > SerpAPI).
+    public static let serpAPIEnabledDefaultsKey = "serpAPIEnabled"
+
     /// Check if SerpAPI is enabled and configured.
     public func isEnabled() -> Bool {
-        return UserDefaults.standard.bool(forKey: "serpAPIEnabled")
+        return UserDefaults.standard.bool(forKey: Self.serpAPIEnabledDefaultsKey)
     }
 
     /// Get configured API key from CredentialStore (Keychain).
@@ -486,6 +501,12 @@ public class SerpAPIService {
     }
 
     // MARK: - Response Parsing
+
+    /// Parse a SerpAPI response body into its items for an engine. Internal so
+    /// tests can pin the JSON parsing without a network call.
+    func parseResponse(data: Data, engine: SearchEngine) throws -> [SerpAPISearchResult.Item] {
+        try parseSearchResult(data: data, engine: engine, config: getEngineConfig(for: engine)).items
+    }
 
     private func parseSearchResult(data: Data, engine: SearchEngine, config: EngineConfig) throws -> SerpAPISearchResult {
         let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]

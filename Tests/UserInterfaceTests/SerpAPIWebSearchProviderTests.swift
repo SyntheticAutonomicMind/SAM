@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// SPDX-FileCopyrightText: Copyright (c) 2026 Andrew Wyatt (Fewtarius)
+// SPDX-FileCopyrightText: Copyright (c) 2025 Andrew Wyatt (Fewtarius)
 
 import XCTest
 @testable import UserInterface
@@ -15,7 +15,7 @@ final class SerpAPIWebSearchProviderTests: XCTestCase {
     // MARK: - Availability
 
     func testUnavailableWhenDisabled() async {
-        let provider = SerpAPIWebSearchProvider(enabled: false)
+        let provider = SerpAPIWebSearchProvider(isEnabled: { false }, storedKey: { "key" })
         XCTAssertFalse(provider.isAvailable)
         do {
             _ = try await provider.search(query: "q", options: SearchOptions())
@@ -28,14 +28,61 @@ final class SerpAPIWebSearchProviderTests: XCTestCase {
     }
 
     func testUnavailableWithoutStoredKey() {
-        /// The Preferences toggle is off by default in the test environment, and
-        /// an empty key never counts as configured.
-        XCTAssertFalse(SerpAPIWebSearchProvider(storedKey: { nil }).isAvailable)
-        XCTAssertFalse(SerpAPIWebSearchProvider(storedKey: { "   " }).isAvailable)
+        XCTAssertFalse(SerpAPIWebSearchProvider(isEnabled: { true }, storedKey: { nil }).isAvailable)
+        XCTAssertFalse(SerpAPIWebSearchProvider(isEnabled: { true }, storedKey: { "   " }).isAvailable)
     }
 
-    func testAvailableOverride() {
-        XCTAssertTrue(SerpAPIWebSearchProvider(enabled: true).isAvailable)
+    func testAvailableWhenEnabledAndKeyStored() {
+        XCTAssertTrue(SerpAPIWebSearchProvider(isEnabled: { true }, storedKey: { "key" }).isAvailable)
+    }
+
+    // MARK: - JSON parsing
+
+    func testParseGoogleNewsResponse() throws {
+        let data = Data("""
+        {"news_results":[
+          {"title":"A","link":"https://news.example.com/a","source":"Example News","snippet":"S","iso_date":"2026-12-18T09:30:00Z","thumbnail":"https://news.example.com/t.jpg"},
+          {"title":"B","link":"https://news.example.com/b","source":{"name":"Object Source","icon":"x"},"date":"12/17/2026, 09:30 AM"},
+          {"title":"C","link":"https://news.example.com/c"}
+        ]}
+        """.utf8)
+        let items = try SerpAPIService().parseResponse(data: data, engine: .googleNews)
+        XCTAssertEqual(items.count, 3)
+        XCTAssertEqual(items[0].source, "Example News")
+        XCTAssertEqual(items[0].date, "2026-12-18T09:30:00Z")
+        XCTAssertEqual(items[0].thumbnailURL, "https://news.example.com/t.jpg")
+        XCTAssertEqual(items[1].source, "Object Source", "a source object falls back to its name")
+        XCTAssertEqual(items[1].date, "12/17/2026, 09:30 AM")
+        XCTAssertEqual(items[2].source, "Google News", "a missing source falls back to the engine name")
+    }
+
+    func testParseGoogleImagesResponse() throws {
+        let data = Data("""
+        {"images_results":[
+          {"title":"Photo","link":"https://example.com/page","original":"https://example.com/full.jpg","thumbnail":"https://example.com/thumb.jpg","original_width":1200,"original_height":800},
+          {"title":"No image","link":"https://example.com/page2"}
+        ]}
+        """.utf8)
+        let items = try SerpAPIService().parseResponse(data: data, engine: .googleImages)
+        XCTAssertEqual(items.count, 2)
+        XCTAssertEqual(items[0].imageURL, "https://example.com/full.jpg")
+        XCTAssertEqual(items[0].thumbnailURL, "https://example.com/thumb.jpg")
+        XCTAssertEqual(items[0].width, 1200)
+        XCTAssertEqual(items[0].height, 800)
+        XCTAssertNil(items[1].imageURL)
+    }
+
+    func testMarkdownRendersDateImageAndDimensions() {
+        let result = serpResult(engine: .googleImages, items: [
+            .init(title: "Photo", link: "https://example.com/page", source: "Google Images",
+                  date: "2026-12-18", imageURL: "https://example.com/full.jpg",
+                  thumbnailURL: "https://example.com/thumb.jpg", width: 1200, height: 800),
+        ])
+        let markdown = result.toMarkdown()
+        XCTAssertTrue(markdown.contains("**Date:** 2026-12-18"))
+        XCTAssertTrue(markdown.contains("**Image:** https://example.com/full.jpg"))
+        XCTAssertTrue(markdown.contains("**Thumbnail:** https://example.com/thumb.jpg"))
+        XCTAssertTrue(markdown.contains("**Dimensions:** 1200x800"))
     }
 
     // MARK: - Option mapping

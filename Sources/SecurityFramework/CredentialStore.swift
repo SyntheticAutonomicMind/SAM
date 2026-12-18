@@ -194,6 +194,9 @@ public final class CredentialStore: ObservableObject {
     private func storeAndBump(secret: String, for account: String) async throws {
         try await keychain.store(secret: secret, for: account)
         migratedCount += 1
+        /// A synchronous search-credential read may have cached "absent" before
+        /// migration ran; drop it so the migrated value is visible.
+        SearchCredentialCache.shared.invalidate(account)
     }
 
     // MARK: - Keychain Account Names
@@ -212,8 +215,25 @@ public final class CredentialStore: ObservableObject {
 
     /// Synchronous Keychain lookup for call sites that cannot `await`, such as
     /// `SerpAPIWebSearchProvider.isAvailable`. Returns nil when no key is stored.
+    /// Cached by `SearchCredentialCache`; `setSerpAPIKey` keeps the cache in step.
     public nonisolated static func storedSerpAPIKeySynchronously() -> String? {
-        KeychainManager.shared.retrieveSynchronously(for: serpAPIKeychainAccount)
+        let account = serpAPIKeychainAccount
+        if let cached = SearchCredentialCache.shared.cachedValue(for: account) {
+            return cached
+        }
+        switch KeychainManager.shared.lookupSynchronously(for: account) {
+        case .value(let raw):
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            let value = trimmed.isEmpty ? nil : trimmed
+            SearchCredentialCache.shared.store(value, for: account)
+            return value
+        case .notFound:
+            SearchCredentialCache.shared.store(nil, for: account)
+            return nil
+        case .failed:
+            /// A failed lookup is not cached; the next call retries the Keychain.
+            return nil
+        }
     }
 
     // MARK: - Provider API Keys
@@ -266,10 +286,18 @@ public final class CredentialStore: ObservableObject {
 
     /// Store or delete the SerpAPI key in Keychain.
     public func setSerpAPIKey(_ key: String?) async throws {
-        if let key = key, !key.isEmpty {
-            try await keychain.store(secret: key, for: serpAPIKeychainAccount)
-        } else {
-            try? await keychain.delete(for: serpAPIKeychainAccount)
+        let trimmed = key?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        do {
+            if trimmed.isEmpty {
+                try await keychain.delete(for: serpAPIKeychainAccount)
+            } else {
+                try await keychain.store(secret: trimmed, for: serpAPIKeychainAccount)
+            }
+            SearchCredentialCache.shared.store(trimmed.isEmpty ? nil : trimmed, for: Self.serpAPIKeychainAccount)
+        } catch {
+            /// Do not leave the cache asserting a value the Keychain rejected.
+            SearchCredentialCache.shared.invalidate(Self.serpAPIKeychainAccount)
+            throw error
         }
     }
 
