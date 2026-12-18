@@ -185,14 +185,14 @@ Tools are registered in a fixed order to maintain KV cache stability across requ
 { "operation": "fetch", "url": "string", "timeout": 30 }
 
 // serpapi
-{ "operation": "serpapi", "query": "string", "engine": "google|bing|amazon|ebay|tripadvisor|walmart|yelp" }
+{ "operation": "serpapi", "query": "string", "engine": "google|bing|google_news|google_images|amazon|ebay|tripadvisor|walmart|yelp" }
 ```
 
 **Operation Details:**
 - **research:** Comprehensive multi-source research + automatic memory storage + synthesis
 - **retrieve:** Access previously stored research from memory
 - **web_search:** Standard web search with configurable engine
-- **serpapi:** Direct SerpAPI access for structured results (requires SerpAPI key)
+- **serpapi:** Direct SerpAPI access for structured results (requires SerpAPI enabled in Preferences with a Keychain key); when enabled, `web_search` and `research` also query SerpAPI first
 - **scrape:** Full WebKit rendering with JavaScript support
 - **fetch:** Fast HTTP fetch without JavaScript
 

@@ -3,6 +3,187 @@
 
 import Foundation
 import Logging
+import SecurityFramework
+
+// MARK: - SerpAPI Search Provider
+
+/// Web search through SerpAPI (https://serpapi.com) - the recommended paid
+/// provider, and the replacement path for the Google Custom Search JSON API
+/// that shuts down on 1 January 2027.
+///
+/// Registered first in WebResearchService, so `web_search` and `research` use it
+/// whenever SerpAPI is enabled in Preferences and a key is stored in the
+/// Keychain. Off otherwise. Uses the Google engine for web results, Google News
+/// for news and Google Images for images.
+///
+/// `safeSearch` maps to Google's `safe`, `language` to `hl`, and
+/// `dateRestriction` / `timeRange` to `tbs=qdr:...`.
+final class SerpAPIWebSearchProvider: SearchProvider, @unchecked Sendable {
+    public let name = "SerpAPI"
+
+    private let logger = Logger(label: "com.sam.web.SerpAPISearch")
+    private let service = SerpAPIService()
+    private let isAvailableOverride: Bool?
+    private let storedKey: @Sendable () -> String?
+
+    /// Enabled in Preferences (`serpAPIEnabled`) and a key is in the Keychain.
+    public var isAvailable: Bool {
+        if let isAvailableOverride { return isAvailableOverride }
+        guard service.isEnabled() else { return false }
+        let key = (storedKey() ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return !key.isEmpty
+    }
+
+    /// - Parameters:
+    ///   - enabled: replaces the Preferences toggle and key check (tests).
+    ///   - storedKey: Keychain lookup for the SerpAPI key; injectable for tests.
+    public init(
+        enabled: Bool? = nil,
+        storedKey: @escaping @Sendable () -> String? = { CredentialStore.storedSerpAPIKeySynchronously() }
+    ) {
+        self.isAvailableOverride = enabled
+        self.storedKey = storedKey
+    }
+
+    public func search(query: String, options: SearchOptions) async throws -> [SearchResult] {
+        logger.debug("Performing SerpAPI Google search for: '\(query)'")
+        let result = try await perform(query: query, engine: .google,
+                                       numResults: options.maxResults,
+                                       parameters: Self.parameters(for: options))
+        let results = Self.searchResults(from: result, searchEngine: name)
+        logger.debug("SerpAPI search returned \(results.count) results for: '\(query)'")
+        return results
+    }
+
+    public func searchNews(query: String, options: NewsSearchOptions) async throws -> [NewsResult] {
+        logger.debug("Performing SerpAPI Google News search for: '\(query)'")
+        let result = try await perform(query: query, engine: .googleNews,
+                                       numResults: options.maxResults,
+                                       parameters: ["tbs": Self.recency(for: options.timeRange)])
+        return Self.newsResults(from: result)
+    }
+
+    public func searchImages(query: String, options: ImageSearchOptions) async throws -> [ImageResult] {
+        logger.debug("Performing SerpAPI Google Images search for: '\(query)'")
+        let result = try await perform(query: query, engine: .googleImages,
+                                       numResults: options.maxResults,
+                                       parameters: ["safe": options.safeSearch == .off ? "off" : "active"])
+        return Self.imageResults(from: result)
+    }
+
+    private func perform(
+        query: String,
+        engine: SerpAPIService.SearchEngine,
+        numResults: Int,
+        parameters: [String: String]
+    ) async throws -> SerpAPISearchResult {
+        guard isAvailable else {
+            throw WebResearchError.invalidConfiguration("SerpAPI not enabled (enable it in Preferences > SerpAPI and add your API key)")
+        }
+        do {
+            return try await service.search(query: query, engine: engine,
+                                            numResults: numResults, parameters: parameters)
+        } catch let error as SerpAPIError {
+            throw WebResearchError.invalidConfiguration(error.errorDescription ?? "SerpAPI request failed")
+        }
+    }
+
+    // MARK: - Option mapping (static for testing)
+
+    static func parameters(for options: SearchOptions) -> [String: String] {
+        var parameters = ["safe": options.safeSearch == .off ? "off" : "active",
+                          "hl": options.language.rawValue]
+        if let restriction = options.dateRestriction {
+            parameters["tbs"] = tbs(for: restriction)
+        }
+        return parameters
+    }
+
+    /// Google's "results within the last ..." filter.
+    static func tbs(for restriction: DateRestriction) -> String {
+        switch restriction {
+        case .lastDay: return "qdr:d"
+        case .lastWeek: return "qdr:w"
+        case .lastMonth: return "qdr:m"
+        case .lastYear: return "qdr:y"
+        }
+    }
+
+    static func recency(for timeRange: TimeRange) -> String {
+        switch timeRange {
+        case .lastHour: return "qdr:h"
+        case .last24Hours: return "qdr:d"
+        case .last7Days: return "qdr:w"
+        case .lastMonth: return "qdr:m"
+        case .lastYear: return "qdr:y"
+        }
+    }
+
+    // MARK: - Result mapping (static for testing)
+
+    static func searchResults(from result: SerpAPISearchResult, searchEngine: String) -> [SearchResult] {
+        result.items.compactMap { item in
+            guard let url = webURL(item.link) else { return nil }
+            return SearchResult(
+                title: item.title.isEmpty ? item.link : item.title,
+                url: url,
+                snippet: item.snippet ?? "",
+                relevanceScore: 1.0,
+                searchEngine: searchEngine
+            )
+        }
+    }
+
+    static func newsResults(from result: SerpAPISearchResult, now: Date = Date()) -> [NewsResult] {
+        result.items.compactMap { item in
+            guard let url = webURL(item.link) else { return nil }
+            return NewsResult(
+                title: item.title.isEmpty ? item.link : item.title,
+                url: url,
+                summary: item.snippet,
+                source: item.source,
+                publishedAt: item.date.flatMap(parseNewsDate) ?? now,
+                imageURL: item.thumbnailURL.flatMap(webURL),
+                relevanceScore: 1.0
+            )
+        }
+    }
+
+    static func imageResults(from result: SerpAPISearchResult) -> [ImageResult] {
+        result.items.compactMap { item in
+            guard let imageURL = item.imageURL.flatMap(webURL),
+                  let sourceURL = webURL(item.link) else { return nil }
+            return ImageResult(
+                title: item.title,
+                imageURL: imageURL,
+                thumbnailURL: item.thumbnailURL.flatMap(webURL) ?? imageURL,
+                sourceURL: sourceURL,
+                width: item.width ?? 0,
+                height: item.height ?? 0
+            )
+        }
+    }
+
+    private static func webURL(_ text: String) -> URL? {
+        guard let url = URL(string: text), let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else { return nil }
+        return url
+    }
+
+    /// Google News returns `iso_date` when it has one and a localised `date`
+    /// such as `12/18/2026, 09:30 AM` otherwise; an unreadable value falls back
+    /// to `now` in the caller, like the other providers.
+    static func parseNewsDate(_ text: String) -> Date? {
+        if let date = ISO8601DateFormatter().date(from: text) { return date }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "M/d/yyyy, h:mm a"
+        if let date = formatter.date(from: text) { return date }
+        /// The engine sometimes appends a relative phrase: "12/18/2026, 09:30 AM, 2 hours ago".
+        let head = text.components(separatedBy: ", ").prefix(2).joined(separator: ", ")
+        return formatter.date(from: head)
+    }
+}
 
 // MARK: - Google Search Provider
 
@@ -10,16 +191,30 @@ import Logging
 ///
 /// Google closed the Custom Search JSON API to new customers and existing customers
 /// have until 1 January 2027 to transition
-/// (https://developers.google.com/custom-search/v1/overview). Bing is the keyed
-/// replacement, and DuckDuckGo, Keenable and WebRouter cover keyless and other
-/// options. This provider stays until the endpoint stops answering.
+/// (https://developers.google.com/custom-search/v1/overview). SerpAPI is the
+/// recommended replacement, Bing is the other keyed option, and DuckDuckGo,
+/// Keenable and WebRouter cover keyless search. This provider stays until the
+/// endpoint stops answering.
 final class GoogleSearchProvider: SearchProvider, @unchecked Sendable {
     public let name = "Google"
 
     private let logger = Logger(label: "com.sam.web.GoogleSearch")
-    private let apiKey: String
-    private let searchEngineId: String
+    private let apiKeyOverride: String?
+    private let searchEngineIDOverride: String?
+    private let environment: [String: String]
+    private let storedCredential: @Sendable (SearchCredential) -> String?
     private let baseURL = "https://www.googleapis.com/customsearch/v1"
+
+    /// Resolved on each call, so a key stored in Preferences takes effect
+    /// without restarting SAM. Explicit value (tests) > Keychain > environment.
+    private var apiKey: String {
+        SearchCredential.resolve(apiKeyOverride, credential: .googleAPIKey,
+                                 stored: storedCredential, environment: environment)
+    }
+    private var searchEngineId: String {
+        SearchCredential.resolve(searchEngineIDOverride, credential: .googleSearchEngineID,
+                                 stored: storedCredential, environment: environment)
+    }
 
     /// Use ephemeral URLSession to prevent keychain prompts.
     private let session: URLSession = {
@@ -34,15 +229,26 @@ final class GoogleSearchProvider: SearchProvider, @unchecked Sendable {
         return !apiKey.isEmpty && !searchEngineId.isEmpty
     }
 
-    public init() {
-        /// Load from environment variables (no Keychain to avoid password prompts).
-        self.apiKey = ProcessInfo.processInfo.environment["GOOGLE_SEARCH_API_KEY"] ?? ""
-        self.searchEngineId = ProcessInfo.processInfo.environment["GOOGLE_SEARCH_ENGINE_ID"] ?? ""
+    /// - Parameters:
+    ///   - apiKey: explicit key (tests); nil reads the Keychain, then `GOOGLE_SEARCH_API_KEY`.
+    ///   - searchEngineID: explicit Programmable Search engine ID; nil reads the Keychain, then `GOOGLE_SEARCH_ENGINE_ID`.
+    ///   - environment: fallback source for the environment variables; injectable for tests.
+    ///   - storedCredential: Keychain lookup; injectable so tests do not depend on the login keychain.
+    public init(
+        apiKey: String? = nil,
+        searchEngineID: String? = nil,
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        storedCredential: @escaping @Sendable (SearchCredential) -> String? = { $0.storedValue() }
+    ) {
+        self.apiKeyOverride = apiKey
+        self.searchEngineIDOverride = searchEngineID
+        self.environment = environment
+        self.storedCredential = storedCredential
 
         if !isAvailable {
             logger.warning("Google Search not available - missing API credentials")
         } else {
-            logger.warning("Google Custom Search JSON API shuts down on 1 January 2027 - move to Bing, Keenable or WebRouter before then")
+            logger.warning("Google Custom Search JSON API shuts down on 1 January 2027 - move to SerpAPI (Preferences > SerpAPI) or Bing before then")
         }
     }
 
@@ -274,8 +480,17 @@ final class BingSearchProvider: SearchProvider, @unchecked Sendable {
     public let name = "Bing"
 
     private let logger = Logger(label: "com.sam.web.BingSearch")
-    private let apiKey: String
+    private let apiKeyOverride: String?
+    private let environment: [String: String]
+    private let storedCredential: @Sendable (SearchCredential) -> String?
     private let baseURL = "https://api.bing.microsoft.com/v7.0"
+
+    /// Resolved on each call, so a key stored in Preferences takes effect
+    /// without restarting SAM. Explicit value (tests) > Keychain > environment.
+    private var apiKey: String {
+        SearchCredential.resolve(apiKeyOverride, credential: .bingAPIKey,
+                                 stored: storedCredential, environment: environment)
+    }
 
     /// Use ephemeral URLSession to prevent keychain prompts.
     private let session: URLSession = {
@@ -290,9 +505,18 @@ final class BingSearchProvider: SearchProvider, @unchecked Sendable {
         return !apiKey.isEmpty
     }
 
-    public init() {
-        /// Load from environment variables (no Keychain to avoid password prompts).
-        self.apiKey = ProcessInfo.processInfo.environment["BING_SEARCH_API_KEY"] ?? ""
+    /// - Parameters:
+    ///   - apiKey: explicit key (tests); nil reads the Keychain, then `BING_SEARCH_API_KEY`.
+    ///   - environment: fallback source for the environment variable; injectable for tests.
+    ///   - storedCredential: Keychain lookup; injectable so tests do not depend on the login keychain.
+    public init(
+        apiKey: String? = nil,
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        storedCredential: @escaping @Sendable (SearchCredential) -> String? = { $0.storedValue() }
+    ) {
+        self.apiKeyOverride = apiKey
+        self.environment = environment
+        self.storedCredential = storedCredential
 
         if !isAvailable {
             logger.warning("Bing Search not available - missing API key")
@@ -824,10 +1048,10 @@ final class DuckDuckGoSearchProvider: SearchProvider, @unchecked Sendable {
 // MARK: - Keenable Search Provider
 
 /// Keenable web search API (https://docs.keenable.ai/api-reference/search).
-/// Opt-in: only available when `KEENABLE_API_KEY` is set, so the default provider
-/// chain (Google, Bing, DuckDuckGo) is unchanged for everyone else. Keenable logs
-/// the query and results with or without a key on its default data policy
-/// (https://docs.keenable.ai/data-privacy).
+/// Opt-in: only available when a key is stored in Preferences > Web Search (or
+/// `KEENABLE_API_KEY` is set), so the default provider chain is unchanged for
+/// everyone else. Keenable logs the query and results with or without a key on
+/// its default data policy (https://docs.keenable.ai/data-privacy).
 ///
 /// `SearchOptions.language` is not sent: Keenable's request schema has no language
 /// parameter. `dateRestriction` maps to `published_after`, which is a hard filter
@@ -844,7 +1068,16 @@ final class KeenableSearchProvider: SearchProvider, @unchecked Sendable {
     static let snippetMaxLength = 500
 
     private let logger = Logger(label: "com.sam.web.KeenableSearch")
-    private let apiKey: String
+    private let apiKeyOverride: String?
+    private let environment: [String: String]
+    private let storedCredential: @Sendable (SearchCredential) -> String?
+
+    /// Resolved on each call, so a key stored in Preferences takes effect
+    /// without restarting SAM. Explicit value (tests) > Keychain > environment.
+    private var apiKey: String {
+        SearchCredential.resolve(apiKeyOverride, credential: .keenableAPIKey,
+                                 stored: storedCredential, environment: environment)
+    }
 
     /// Use ephemeral URLSession to prevent keychain prompts.
     private let session: URLSession = {
@@ -859,15 +1092,23 @@ final class KeenableSearchProvider: SearchProvider, @unchecked Sendable {
         return !apiKey.isEmpty
     }
 
-    /// - Parameter environment: injectable for tests; defaults to the process environment.
-    public init(environment: [String: String] = ProcessInfo.processInfo.environment) {
-        /// Load from environment variables (no Keychain to avoid password prompts).
-        self.apiKey = (environment["KEENABLE_API_KEY"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    /// - Parameters:
+    ///   - apiKey: explicit key (tests); nil reads the Keychain, then `KEENABLE_API_KEY`.
+    ///   - environment: fallback source for the environment variable; injectable for tests.
+    ///   - storedCredential: Keychain lookup; injectable so tests do not depend on the login keychain.
+    public init(
+        apiKey: String? = nil,
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        storedCredential: @escaping @Sendable (SearchCredential) -> String? = { $0.storedValue() }
+    ) {
+        self.apiKeyOverride = apiKey
+        self.environment = environment
+        self.storedCredential = storedCredential
     }
 
     public func search(query: String, options: SearchOptions) async throws -> [SearchResult] {
         guard isAvailable else {
-            throw WebResearchError.invalidConfiguration("Keenable API key not configured (set KEENABLE_API_KEY)")
+            throw WebResearchError.invalidConfiguration("Keenable API key not configured (set it in Preferences > Web Search, or KEENABLE_API_KEY)")
         }
 
         logger.debug("Performing Keenable search for: '\(query)'")
@@ -880,7 +1121,7 @@ final class KeenableSearchProvider: SearchProvider, @unchecked Sendable {
 
     private func performSearch(query: String, options: SearchOptions) async throws -> Data {
         guard isAvailable else {
-            throw WebResearchError.invalidConfiguration("Keenable API key not configured (set KEENABLE_API_KEY)")
+            throw WebResearchError.invalidConfiguration("Keenable API key not configured (set it in Preferences > Web Search, or KEENABLE_API_KEY)")
         }
         let request = try Self.buildSearchRequest(
             query: query,

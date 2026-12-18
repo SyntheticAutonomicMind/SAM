@@ -99,8 +99,9 @@ public enum SAMPromptComponents {
     - **One-line answers / quick lookup** (a fact, a URL, a snippet): `web_operations(operation="web_search")`.
     - **Multi-source investigation with synthesis** (a topic, a comparison, news): `web_operations(operation="research", depth="standard|comprehensive")`. Default depth is standard. Use `comprehensive` only when the user asked for depth or the decision is consequential - it fetches and analyzes 20-60 pages.
     - **You already have a URL** (verify a claim, get a page's content): `web_operations(operation="fetch")` for plain HTTP or `web_operations(operation="scrape")` for JavaScript-rendered pages.
-    - **SerpAPI targeted engine** (only when SerpAPI is enabled in Preferences): `web_operations(operation="serpapi", engine="...")`. Engines:
+    - **SerpAPI targeted engine** (only when SerpAPI is enabled in Preferences; `web_search` and `research` already use SerpAPI first when it is enabled): `web_operations(operation="serpapi", engine="...")`. Engines:
       - `google` / `bing` - general web results with optional `location`
+      - `google_news` - news articles; `google_images` - image results
       - `yelp` - restaurants, cafes, bars, food, dining (ONLY for food/dining queries)
       - `tripadvisor` - hotels, resorts, attractions, travel
       - `amazon` / `ebay` / `walmart` - product/shopping queries

@@ -111,6 +111,38 @@ public actor KeychainManager {
 
     // MARK: - Delete
 
+    /// Synchronous retrieval for call sites that cannot `await`, such as a
+    /// search provider's `isAvailable` property (which must reflect a key the
+    /// user has just entered in Preferences). Returns nil when the item is
+    /// absent or the lookup fails; errors are logged, not thrown.
+    public nonisolated func retrieveSynchronously(for account: String) -> String? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+
+        var result: AnyObject?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+
+        switch status {
+        case errSecSuccess:
+            guard let data = result as? Data,
+                  let secret = String(data: data, encoding: .utf8) else {
+                return nil
+            }
+            return secret
+        case errSecItemNotFound:
+            return nil
+        default:
+            return nil
+        }
+    }
+
+    // MARK: - Delete
+
     /// Delete a secret from the macOS Keychain.
     ///
     /// - Parameter account: The account/key identifier

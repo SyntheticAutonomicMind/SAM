@@ -204,8 +204,17 @@ public final class CredentialStore: ObservableObject {
     }
 
     private var aliceKeychainAccount: String { "alice_api_key" }
-    private var serpAPIKeychainAccount: String { "serpapi_api_key" }
     private var samAPITokenKeychainAccount: String { "sam_api_token" }
+
+    /// Keychain account for the SerpAPI key.
+    public nonisolated static let serpAPIKeychainAccount = "serpapi_api_key"
+    private var serpAPIKeychainAccount: String { Self.serpAPIKeychainAccount }
+
+    /// Synchronous Keychain lookup for call sites that cannot `await`, such as
+    /// `SerpAPIWebSearchProvider.isAvailable`. Returns nil when no key is stored.
+    public nonisolated static func storedSerpAPIKeySynchronously() -> String? {
+        KeychainManager.shared.retrieveSynchronously(for: serpAPIKeychainAccount)
+    }
 
     // MARK: - Provider API Keys
 

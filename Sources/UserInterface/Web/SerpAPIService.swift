@@ -18,6 +18,36 @@ public struct SerpAPISearchResult {
         public let link: String
         public let snippet: String?
         public let source: String
+        /// Raw date text the engine returned (Google News: `iso_date` or `date`).
+        public let date: String?
+        /// Image URL (Google Images: the full-size image).
+        public let imageURL: String?
+        /// Thumbnail URL (Google Images, Google News).
+        public let thumbnailURL: String?
+        public let width: Int?
+        public let height: Int?
+
+        public init(
+            title: String,
+            link: String,
+            snippet: String? = nil,
+            source: String,
+            date: String? = nil,
+            imageURL: String? = nil,
+            thumbnailURL: String? = nil,
+            width: Int? = nil,
+            height: Int? = nil
+        ) {
+            self.title = title
+            self.link = link
+            self.snippet = snippet
+            self.source = source
+            self.date = date
+            self.imageURL = imageURL
+            self.thumbnailURL = thumbnailURL
+            self.width = width
+            self.height = height
+        }
     }
 
     /// Format results as markdown for LLM consumption.
@@ -175,6 +205,32 @@ public class SerpAPIService {
                 resultKey: "organic_results",
                 additionalParams: [:]
             )
+
+        case .googleNews:
+            return EngineConfig(
+                queryParamName: "q",
+                queryRequired: true,
+                supportsLocation: true,
+                locationParamName: "location",
+                locationRequired: false,
+                supportsResultCount: false,  // Google News returns its own page of results
+                resultCountParamName: nil,
+                resultKey: "news_results",
+                additionalParams: [:]
+            )
+
+        case .googleImages:
+            return EngineConfig(
+                queryParamName: "q",
+                queryRequired: true,
+                supportsLocation: false,
+                locationParamName: nil,
+                locationRequired: false,
+                supportsResultCount: true,  // Google Images honours num
+                resultCountParamName: "num",
+                resultKey: "images_results",
+                additionalParams: [:]
+            )
         }
     }
 
@@ -218,6 +274,8 @@ public class SerpAPIService {
         case walmart = "walmart"
         case tripadvisor = "tripadvisor"
         case yelp = "yelp"
+        case googleNews = "google_news"
+        case googleImages = "google_images"
 
         public var displayName: String {
             switch self {
@@ -228,6 +286,8 @@ public class SerpAPIService {
             case .walmart: return "Walmart Search"
             case .tripadvisor: return "TripAdvisor Search"
             case .yelp: return "Yelp Search"
+            case .googleNews: return "Google News"
+            case .googleImages: return "Google Images"
             }
         }
 
@@ -240,6 +300,8 @@ public class SerpAPIService {
             case .walmart: return "bag"
             case .tripadvisor: return "airplane"
             case .yelp: return "fork.knife"
+            case .googleNews: return "newspaper"
+            case .googleImages: return "photo.on.rectangle"
             }
         }
     }
@@ -323,7 +385,8 @@ public class SerpAPIService {
         query: String,
         engine: SearchEngine = .google,
         location: String? = nil,
-        numResults: Int = 10
+        numResults: Int = 10,
+        parameters: [String: String] = [:]
     ) async throws -> SerpAPISearchResult {
         guard isEnabled() else {
             throw SerpAPIError.serviceDisabled
@@ -375,6 +438,11 @@ public class SerpAPIService {
 
         /// Add additional required parameters.
         for (key, value) in config.additionalParams {
+            queryItems.append(URLQueryItem(name: key, value: value))
+        }
+
+        /// Caller-supplied parameters (for example `tbs` for a date restriction).
+        for (key, value) in parameters {
             queryItems.append(URLQueryItem(name: key, value: value))
         }
 
@@ -445,18 +513,50 @@ public class SerpAPIService {
                 }
             }
 
-        case .google:
-            /// Also include organic results.
-            if let organicResults = json["organic_results"] as? [[String: Any]] {
-                for result in organicResults {
+        case .googleNews:
+            /// Google News returns `news_results`. `source` is the publication,
+            /// either as a name or as an object carrying a name and icon.
+            if let newsResults = json["news_results"] as? [[String: Any]] {
+                for result in newsResults {
                     if let title = result["title"] as? String,
                        let link = result["link"] as? String {
-                        let snippet = result["snippet"] as? String
+                        let sourceName: String
+                        if let name = result["source"] as? String {
+                            sourceName = name
+                        } else if let source = result["source"] as? [String: Any],
+                                  let name = source["name"] as? String {
+                            sourceName = name
+                        } else {
+                            sourceName = "Google News"
+                        }
                         items.append(SerpAPISearchResult.Item(
                             title: title,
                             link: link,
-                            snippet: snippet,
-                            source: "Google"
+                            snippet: result["snippet"] as? String,
+                            source: sourceName,
+                            date: result["iso_date"] as? String ?? result["date"] as? String,
+                            thumbnailURL: result["thumbnail"] as? String
+                        ))
+                    }
+                }
+            }
+
+        case .googleImages:
+            /// Google Images returns `images_results`: `link` is the page that
+            /// hosts the image, `original` the image itself.
+            if let imageResults = json["images_results"] as? [[String: Any]] {
+                for result in imageResults {
+                    if let title = result["title"] as? String,
+                       let link = result["link"] as? String {
+                        items.append(SerpAPISearchResult.Item(
+                            title: title,
+                            link: link,
+                            snippet: result["snippet"] as? String,
+                            source: "Google Images",
+                            imageURL: result["original"] as? String,
+                            thumbnailURL: result["thumbnail"] as? String,
+                            width: result["original_width"] as? Int,
+                            height: result["original_height"] as? Int
                         ))
                     }
                 }
