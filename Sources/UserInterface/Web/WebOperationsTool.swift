@@ -124,11 +124,12 @@ public class WebOperationsTool: ConsolidatedMCP, @unchecked Sendable {
 
         /// Add SerpAPI parameters only if it's available.
         if isSerpAPIAvailable() {
+            let engines = SerpAPIService.SearchEngine.allCases.map(\.rawValue)
             baseParams["engine"] = MCPToolParameter(
                 type: .string,
-                description: "Search engine for serpapi operation: google, bing, google_news, google_images, amazon, ebay, walmart, tripadvisor, yelp",
+                description: "Search engine for serpapi operation: \(engines.joined(separator: ", "))",
                 required: false,
-                enumValues: ["google", "bing", "google_news", "google_images", "amazon", "ebay", "walmart", "tripadvisor", "yelp"]
+                enumValues: engines
             )
             baseParams["location"] = MCPToolParameter(
                 type: .string,
@@ -798,6 +799,7 @@ public class WebOperationsTool: ConsolidatedMCP, @unchecked Sendable {
         /// Parse engine parameter.
         let engineString = parameters["engine"] as? String ?? "google"
         guard let engine = SerpAPIService.SearchEngine(rawValue: engineString) else {
+            let validEngines = SerpAPIService.SearchEngine.allCases.map(\.rawValue).joined(separator: ", ")
             return MCPToolResult(
                 toolName: name,
                 success: false,
@@ -805,7 +807,7 @@ public class WebOperationsTool: ConsolidatedMCP, @unchecked Sendable {
                     content: """
                     {
                         "error": true,
-                        "message": "Invalid engine '\(engineString)'. Valid engines: google, bing, amazon, ebay, walmart, tripadvisor, yelp"
+                        "message": "Invalid engine '\(engineString)'. Valid engines: \(validEngines)"
                     }
                     """,
                     mimeType: "application/json"

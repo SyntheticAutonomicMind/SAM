@@ -219,6 +219,17 @@ final class WebRouterSearchProviderTests: XCTestCase {
         XCTAssertLessThan(Date().timeIntervalSince(started), 10)
     }
 
+    func testSuccessfulExitIsNotReportedAsTimeout() async throws {
+        /// The timer fires while the CLI is still shutting down: it traps SIGTERM,
+        /// sleeps past the timeout, then prints its JSON and exits 0. The exit
+        /// status must win over the timeout flag - the run succeeded.
+        let json = sample.replacingOccurrences(of: "\n", with: " ")
+        let path = try fakeCLI("trap '' TERM\nsleep 1\ncat <<'EOF'\n\(json)\nEOF")
+        let provider = WebRouterSearchProvider(environment: environment(path), timeout: 0.5)
+        let results = try await provider.search(query: "q", options: SearchOptions())
+        XCTAssertEqual(results.count, 2)
+    }
+
     func testCancellingTheTaskStopsTheCLI() async throws {
         let path = try fakeCLI("exec sleep 5")
         let provider = WebRouterSearchProvider(environment: environment(path), timeout: 30)

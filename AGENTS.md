@@ -396,6 +396,26 @@ git commit -m "docs(api): Add ALICE integration guide"
 
 ## Key Development Workflows
 
+### Pull Requests: Wait for the CLIO-bot Review
+
+Every PR gets an automated CLIO-bot review. **Do not merge a PR until that
+review has been read and acted on**, even when CI is green and the change is
+small.
+
+- CLIO-bot posts its review as an **issue comment**, not a formal GitHub
+  review. `gh pr view --json reviews` returns empty for it; read the comments:
+  `gh api repos/:owner/:repo/issues/<number>/comments`
+- A `Changes Requested` review is a blocker. Either fix the findings in the PR
+  (preferred) or reply on the PR explaining why a finding does not apply, then
+  say so in the merge note.
+- `LGTM - Ready for Human Review` still deserves a read - its suggestions are
+  often worth taking in the same PR.
+- Check for the review before merging: `gh pr checks <number>` for CI, and the
+  CLIO-bot comment for the review. A PR with no CLIO-bot comment yet is not
+  ready to merge - wait for it.
+- After a finding caused a follow-up fix, link the follow-up PR from the
+  review thread so the history is traceable.
+
 ### Adding a New Tool to MCP Framework
 
 1. Create file in `Sources/MCPFramework/Tools/MyTool.swift`

@@ -92,7 +92,7 @@ API keys are stored in the macOS Keychain using the app's keychain access group.
 
 API keys are never written to plain text files, logs, or configuration files on disk.
 
-The search provider keys (`GOOGLE_SEARCH_API_KEY` and `GOOGLE_SEARCH_ENGINE_ID`, `BING_SEARCH_API_KEY`, `KEENABLE_API_KEY`) are stored in the Keychain like every other key, entered in Preferences > Web Search. An environment variable with the same name is read as a fallback when nothing is stored, for setups made before the pane existed. `WEBROUTER_PATH` is not a secret: it points at a locally installed CLI.
+The search provider keys (`GOOGLE_SEARCH_API_KEY` and `GOOGLE_SEARCH_ENGINE_ID`, `KEENABLE_API_KEY`) are stored in the Keychain like every other key, entered in Preferences > Web Search. An environment variable with the same name is read as a fallback when nothing is stored, for setups made before the pane existed. `WEBROUTER_PATH` is not a secret: it points at a locally installed CLI.
 
 ---
 

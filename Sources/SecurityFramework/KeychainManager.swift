@@ -109,7 +109,7 @@ public actor KeychainManager {
         }
     }
 
-    // MARK: - Delete
+    // MARK: - Retrieve (Synchronous)
 
     /// Synchronous retrieval for call sites that cannot `await`, such as a
     /// search provider's `isAvailable` property (which must reflect a key the
@@ -131,12 +131,14 @@ public actor KeychainManager {
         case errSecSuccess:
             guard let data = result as? Data,
                   let secret = String(data: data, encoding: .utf8) else {
+                logger.error("Failed to decode secret for account \(account)")
                 return nil
             }
             return secret
         case errSecItemNotFound:
             return nil
         default:
+            logger.error("Failed to retrieve secret for account \(account): OSStatus \(status)")
             return nil
         }
     }

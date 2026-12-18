@@ -35,7 +35,7 @@ This specification defines comprehensive web research capabilities for SAM, enab
  Central web research service providing comprehensive web information capabilities.
  
  This service coordinates the complete web research pipeline:
- - Multi-source search engine integration (SerpAPI when enabled, Google, Bing, DuckDuckGo, Keenable and the opt-in WebRouter provider)
+ - Multi-source search engine integration (SerpAPI when enabled, Google, DuckDuckGo, Keenable and the opt-in WebRouter provider)
  - Intelligent web crawling with content extraction
  - Real-time information synthesis and analysis
  - Integration with Vector RAG for semantic content processing
@@ -61,9 +61,8 @@ public class WebResearchService: ObservableObject {
         
         // Initialize search providers
         self.searchProviders = [
-            SerpAPIWebSearchProvider(),  // first when enabled in Preferences (recommended paid provider)
+            SerpAPIWebSearchProvider(),  // registered first, queried alongside the others when enabled (recommended paid provider)
             GoogleSearchProvider(),
-            BingSearchProvider(),
             DuckDuckGoSearchProvider(),
             KeenableSearchProvider(),  // opt-in: key in Preferences > Web Search (or KEENABLE_API_KEY)
             WebRouterSearchProvider()  // opt-in: WEBROUTER_PATH
@@ -118,25 +117,8 @@ class GoogleSearchProvider: SearchProvider {
     }
 }
 
-// Bing Search Provider (using Bing Web Search API)
-class BingSearchProvider: SearchProvider {
-    let name = "Bing"
-    private let apiKey: String
-    
-    var isAvailable: Bool {
-        return !apiKey.isEmpty
-    }
-    
-    func search(query: String, options: SearchOptions) async throws -> [SearchResult] {
-        var request = URLRequest(url: URL(string: "https://api.bing.microsoft.com/v7.0/search")!)
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(apiKey, forHTTPHeaderField: "Ocp-Apim-Subscription-Key")
-        
-        // Build query parameters and execute search
-        let response = try await performBingSearch(request: request, query: query, options: options)
-        return try parseBingResults(response)
-    }
-}
+// Note: BingSearchProvider was removed. Microsoft retired the Bing Search APIs
+// on 11 August 2025; SerpAPI's `bing` engine covers Bing results instead.
 
 // DuckDuckGo Search Provider (using Instant Answer API)
 class DuckDuckGoSearchProvider: SearchProvider {
@@ -607,7 +589,7 @@ class SourceAttributionManager {
 5. **Conversational Interface**: Basic web search through MCP tools
 
 ### Phase 2: Enhanced Search (Multi-Source)
-1. **Multiple Search Providers**: Bing and DuckDuckGo integration
+1. **Multiple Search Providers**: DuckDuckGo integration
 2. **Advanced Content Extraction**: Better HTML parsing, metadata extraction
 3. **Research Synthesis**: Combine multiple sources intelligently
 4. **Performance Optimization**: Rate limiting, concurrent processing
