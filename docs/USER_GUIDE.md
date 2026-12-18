@@ -222,7 +222,7 @@ SAM isn't just a chatbot. It has real tools that let it interact with your Mac, 
 - Organize files and folders
 
 **Web Research**
-- Search the web using Google, Bing, and other engines (optionally Keenable: set `KEENABLE_API_KEY`; for the app launched from Finder, use `launchctl setenv KEENABLE_API_KEY <key>` and relaunch SAM)
+- Search the web using Google, Bing, and other engines (optionally Keenable: set `KEENABLE_API_KEY`; WebRouter: set `WEBROUTER_PATH`; for the app launched from Finder, use `launchctl setenv <NAME> <value>` and relaunch SAM). Google's Custom Search JSON API shuts down on 1 January 2027: use Bing (`BING_SEARCH_API_KEY`) or one of the opt-in providers instead.
 - Fetch and analyze web pages
 - Conduct multi-source research and save findings
 - Scrape structured data from websites

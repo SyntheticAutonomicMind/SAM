@@ -276,7 +276,7 @@ final class ProviderConfigurationTests: XCTestCase {
                        "MartLLM should ship a default model list")
     }
 
-    func testMartLLMKeepsPreRenameIds() {
+    func testMartLLMKeepsPreRenameIds() throws {
         // The stored id, model hint and Keychain key were "uberllm" before the rename;
         // they must not change, or existing setups lose their config and key.
         XCTAssertEqual(ProviderType.martLLM.rawValue, "uberllm")
@@ -286,9 +286,13 @@ final class ProviderConfigurationTests: XCTestCase {
 
         // A configuration saved before the rename still decodes, old base URL kept as saved.
         let saved = #"{"providerId":"uberllm","providerType":"uberllm","isEnabled":true,"baseURL":"https://api.uberllm.dev/v1","models":["gpt-5.4-mini"]}"#
-        let config = try? JSONDecoder().decode(ProviderConfiguration.self, from: Data(saved.utf8))
-        XCTAssertEqual(config?.providerType, .martLLM)
-        XCTAssertEqual(config?.baseURL, "https://api.uberllm.dev/v1")
+        let config = try JSONDecoder().decode(ProviderConfiguration.self, from: Data(saved.utf8))
+        XCTAssertEqual(config.providerType, .martLLM)
+        XCTAssertEqual(config.baseURL, "https://api.uberllm.dev/v1")
+
+        // Writing it back keeps the stored id, so configs saved after the rename do too.
+        let encoded = try XCTUnwrap(String(data: try JSONEncoder().encode(config), encoding: .utf8))
+        XCTAssertTrue(encoded.contains(#""providerType":"uberllm""#), encoded)
 
         // Old Swift names still resolve.
         XCTAssertEqual(ProviderType.uberLLM, .martLLM)

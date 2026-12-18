@@ -251,7 +251,8 @@ public class WebResearchTool: MCPTool, @unchecked Sendable {
                 Research failed: Search provider API keys not configured
 
                 The web_research tool requires API keys for Google and Bing search providers.
-                Currently only DuckDuckGo is available (no API key required).
+                DuckDuckGo is always available (no API key required); the Keenable
+                (KEENABLE_API_KEY) and WebRouter (WEBROUTER_PATH) providers are opt-in.
 
                 RECOMMENDATION: Use 'web_operations' tool with operation='fetch' to scrape specific URLs directly instead.
                 This is more reliable and doesn't require API keys.

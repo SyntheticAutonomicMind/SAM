@@ -36,7 +36,7 @@ SAM collects no usage data. There are no analytics, no crash reporters, no phone
 
 1. **AI provider requests** - When you use a cloud AI provider, your messages are sent to that provider's API
 2. **Update checks** - SAM checks for updates via Sparkle (can be disabled)
-3. **Web operations** - When you explicitly ask SAM to search or fetch web pages. Search queries go to the search providers you have configured. The optional Keenable provider (on only when `KEENABLE_API_KEY` is set) logs each query and its results on Keenable's default data policy, with no fixed retention period; zero data retention is an Enterprise option (see [Keenable data and privacy](https://docs.keenable.ai/data-privacy)).
+3. **Web operations** - When you explicitly ask SAM to search or fetch web pages. Search queries go to the search providers you have configured. The optional Keenable provider (on only when `KEENABLE_API_KEY` is set) logs each query and its results on Keenable's default data policy, with no fixed retention period; zero data retention is an Enterprise option (see [Keenable data and privacy](https://docs.keenable.ai/data-privacy)). The optional WebRouter provider (on only when `WEBROUTER_PATH` names a `webrouter` executable) runs that local CLI, which sends the query to whichever search API answers it, under that API's own terms; WebRouter itself sends no telemetry, and the CLI only receives an allowlist of environment variables (search-backend keys, proxy settings and `WEBROUTER_*`), not SAM's other credentials.
 4. **ALICE image and audio generation** - When you generate images or music, requests go to your ALICE server
 
 ### What Cloud Providers See
@@ -91,6 +91,8 @@ API keys are stored in the macOS Keychain using the app's keychain access group.
 - Automatic locking when the Mac sleeps or locks
 
 API keys are never written to plain text files, logs, or configuration files on disk.
+
+Search provider keys are the exception outside the Keychain: `GOOGLE_SEARCH_API_KEY`, `GOOGLE_SEARCH_ENGINE_ID`, `BING_SEARCH_API_KEY` and `KEENABLE_API_KEY` are read from the process environment, and `WEBROUTER_PATH` points at a locally installed CLI. The user sets them (for example with `launchctl setenv`) and SAM stores them nowhere.
 
 ---
 
