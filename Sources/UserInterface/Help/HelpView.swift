@@ -1107,7 +1107,7 @@ struct TroubleshootingContent: View {
                 solution: """
                 Check:
                 • Internet connection is active
-                • Search API keys configured (Google, Bing) in Preferences
+                • Search API keys configured in Preferences (SerpAPI is recommended; Google and Bing are under Web Search)
                 • Query is specific enough (avoid single-word queries)
                 • Try rephrasing your research question
                 """

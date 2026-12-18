@@ -37,7 +37,7 @@ public class WebOperationsTool: ConsolidatedMCP, @unchecked Sendable {
     Pass `operation` to select the action:
     - research: multi-source research with synthesis (depth shallow/standard/comprehensive)
     - web_search: quick lookup, returns top URLs/snippets
-    - serpapi: targeted engine search (google/bing/amazon/ebay/walmart/tripadvisor/yelp) when SerpAPI is enabled
+    - serpapi: targeted engine search (google/bing/google_news/google_images/amazon/ebay/walmart/tripadvisor/yelp) when SerpAPI is enabled
     - fetch: HTTP fetch of one or more URLs (basic, no JS)
     - scrape: WebKit-rendered fetch with JavaScript support
     - retrieve: pull previously stored research from memory
@@ -126,9 +126,9 @@ public class WebOperationsTool: ConsolidatedMCP, @unchecked Sendable {
         if isSerpAPIAvailable() {
             baseParams["engine"] = MCPToolParameter(
                 type: .string,
-                description: "Search engine for serpapi operation: google, bing, amazon, ebay, walmart, tripadvisor, yelp",
+                description: "Search engine for serpapi operation: google, bing, google_news, google_images, amazon, ebay, walmart, tripadvisor, yelp",
                 required: false,
-                enumValues: ["google", "bing", "amazon", "ebay", "walmart", "tripadvisor", "yelp"]
+                enumValues: ["google", "bing", "google_news", "google_images", "amazon", "ebay", "walmart", "tripadvisor", "yelp"]
             )
             baseParams["location"] = MCPToolParameter(
                 type: .string,

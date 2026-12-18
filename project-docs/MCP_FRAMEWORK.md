@@ -167,8 +167,8 @@ Tools are registered in a fixed order to maintain KV cache stability across requ
 
 - **research:** Comprehensive multi-source research + memory storage
 - **retrieve:** Access stored research from memory
-- **web_search:** Search web (Google, Bing, DuckDuckGo, optional Keenable with KEENABLE_API_KEY, opt-in WebRouter)
-- **serpapi:** Direct SerpAPI access (Google, Bing, Amazon, eBay, TripAdvisor, Walmart, Yelp)
+- **web_search:** Search web (SerpAPI when enabled, Google, Bing, DuckDuckGo, Keenable, opt-in WebRouter)
+- **serpapi:** Direct SerpAPI access (Google, Google News, Google Images, Bing, Amazon, eBay, TripAdvisor, Walmart, Yelp)
 - **scrape:** WebKit with JS support (slower, complete)
 - **fetch:** Basic HTTP, no JS (faster)
 

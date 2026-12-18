@@ -29,12 +29,15 @@ public class WebResearchService: ObservableObject, @unchecked Sendable {
         self.vectorRAGService = vectorRAGService
         self.conversationManager = conversationManager
 
-        /// Initialize search providers with configuration.
+        /// Initialize search providers with configuration. SerpAPI is the
+        /// recommended paid provider, so it comes first when enabled; the
+        /// rest are opt-in (Keenable, WebRouter) or keyed from the Keychain.
         self.searchProviders = [
+            SerpAPIWebSearchProvider(),
             GoogleSearchProvider(),
             BingSearchProvider(),
             DuckDuckGoSearchProvider(),
-            /// Opt-in: only used when KEENABLE_API_KEY is set.
+            /// Opt-in: only used when a Keenable key is stored (or KEENABLE_API_KEY is set).
             KeenableSearchProvider(),
             /// Opt-in: only used when WEBROUTER_PATH names a webrouter executable.
             WebRouterSearchProvider()
