@@ -66,7 +66,7 @@ public enum SearchCredential: String, CaseIterable, Sendable {
         let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         do {
             if trimmed.isEmpty {
-                try? await KeychainManager.shared.delete(for: rawValue)
+                try await KeychainManager.shared.delete(for: rawValue)
             } else {
                 try await KeychainManager.shared.store(secret: trimmed, for: rawValue)
             }
@@ -107,7 +107,8 @@ public enum SearchCredential: String, CaseIterable, Sendable {
 /// `SearchCredential.set(_:)` and `CredentialStore.setSerpAPIKey(_:)` updates
 /// the entry for that account; migration and error paths invalidate it.
 /// A failed lookup is never cached, so a transient Keychain error does not
-/// hide a stored key until restart.
+/// hide a stored key until restart. AI-provider keys and the ALICE key are not
+/// read through this cache.
 final class SearchCredentialCache: @unchecked Sendable {
     static let shared = SearchCredentialCache()
 

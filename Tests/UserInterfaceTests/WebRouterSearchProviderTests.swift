@@ -223,6 +223,8 @@ final class WebRouterSearchProviderTests: XCTestCase {
         /// The timer fires while the CLI is still shutting down: it traps SIGTERM,
         /// sleeps past the timeout, then prints its JSON and exits 0. The exit
         /// status must win over the timeout flag - the run succeeded.
+        /// Timing: timeout 0.5s, child exits at ~1s, SIGKILL grace is 2s after
+        /// the SIGTERM, so the child exits about 1.5s before it would be killed.
         let json = sample.replacingOccurrences(of: "\n", with: " ")
         let path = try fakeCLI("trap '' TERM\nsleep 1\ncat <<'EOF'\n\(json)\nEOF")
         let provider = WebRouterSearchProvider(environment: environment(path), timeout: 0.5)

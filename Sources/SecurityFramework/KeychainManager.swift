@@ -140,7 +140,9 @@ public actor KeychainManager {
             guard let data = result as? Data,
                   let secret = String(data: data, encoding: .utf8) else {
                 logger.error("Failed to decode secret for account \(account)")
-                return .failed(status)
+                /// The lookup succeeded but the payload is not UTF-8: report a
+                /// decode failure rather than errSecSuccess as the OSStatus.
+                return .failed(errSecDecode)
             }
             return .value(secret)
         case errSecItemNotFound:

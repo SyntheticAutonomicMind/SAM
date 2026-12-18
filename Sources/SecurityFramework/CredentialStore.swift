@@ -289,7 +289,7 @@ public final class CredentialStore: ObservableObject {
         let trimmed = key?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         do {
             if trimmed.isEmpty {
-                try? await keychain.delete(for: serpAPIKeychainAccount)
+                try await keychain.delete(for: serpAPIKeychainAccount)
             } else {
                 try await keychain.store(secret: trimmed, for: serpAPIKeychainAccount)
             }

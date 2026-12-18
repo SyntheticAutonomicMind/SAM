@@ -216,8 +216,9 @@ private struct SearchCredentialField: View {
 
     /// Store the value in the Keychain; an empty value clears it. A value that
     /// already matches what is stored is skipped, so loading the pane does not
-    /// rewrite every key. `.task(id:)` cancels a pending write when the next
-    /// keystroke arrives, which also debounces the writes.
+    /// rewrite every key. There is deliberately no debounce: `.task(id:)` is
+    /// cancelled when the pane disappears, so a short delay would drop a key
+    /// typed (or cleared) just before switching sections or closing.
     private func save(_ newValue: String) async {
         /// `.task(id:)` runs on the first render, before the pane has loaded
         /// the stored values. Saving "" then would clear a stored key.
@@ -226,11 +227,8 @@ private struct SearchCredentialField: View {
         let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed != (credential.storedValue() ?? "") else { return }
         do {
-            try await Task.sleep(for: .milliseconds(300))
             try await credential.set(newValue)
             saveError = nil
-        } catch is CancellationError {
-            /// Superseded by the next keystroke.
         } catch {
             saveError = "Could not save: \(error.localizedDescription)"
         }

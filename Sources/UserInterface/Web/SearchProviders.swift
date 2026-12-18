@@ -47,7 +47,7 @@ final class SerpAPIWebSearchProvider: SearchProvider, @unchecked Sendable {
     ///   - isEnabled: the Preferences toggle (`serpAPIEnabled`); injectable for tests.
     ///   - storedKey: Keychain lookup for the SerpAPI key; injectable for tests.
     public init(
-        isEnabled: @escaping @Sendable () -> Bool = { UserDefaults.standard.bool(forKey: "serpAPIEnabled") },
+        isEnabled: @escaping @Sendable () -> Bool = { UserDefaults.standard.bool(forKey: SerpAPIService.serpAPIEnabledDefaultsKey) },
         storedKey: @escaping @Sendable () -> String? = { CredentialStore.storedSerpAPIKeySynchronously() }
     ) {
         self.isEnabled = isEnabled

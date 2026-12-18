@@ -322,9 +322,12 @@ public class SerpAPIService {
 
     // MARK: - Public API
 
+    /// UserDefaults key for the SerpAPI enabled toggle (Preferences > SerpAPI).
+    public static let serpAPIEnabledDefaultsKey = "serpAPIEnabled"
+
     /// Check if SerpAPI is enabled and configured.
     public func isEnabled() -> Bool {
-        return UserDefaults.standard.bool(forKey: "serpAPIEnabled")
+        return UserDefaults.standard.bool(forKey: Self.serpAPIEnabledDefaultsKey)
     }
 
     /// Get configured API key from CredentialStore (Keychain).

@@ -6,7 +6,7 @@ import SecurityFramework
 
 /// Preferences pane for SerpAPI configuration.
 struct SerpAPIPreferencesPane: View {
-    @AppStorage("serpAPIEnabled") private var isEnabled: Bool = false
+    @AppStorage(SerpAPIService.serpAPIEnabledDefaultsKey) private var isEnabled: Bool = false
     @State private var apiKey: String = ""
 
     @State private var accountInfo: SerpAPIService.AccountInfo?
