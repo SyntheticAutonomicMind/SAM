@@ -321,8 +321,8 @@ struct EndpointManagementView: View {
 
         case .apiRoute:
             return "Get your API key from www.api-route.com"
-        case .uberLLM:
-            return "Get your API key from uberllm.dev"
+        case .martLLM:
+            return "Get your API key from martllm.com"
 
         case .custom:
             return "Enter the API key for your custom provider"
@@ -472,7 +472,7 @@ struct ProviderRowView: View {
         case .zaiCoding: return "z.circle"
         case .cheaperInference: return "c.circle"
         case .apiRoute: return "arrow.triangle.swap"
-        case .uberLLM: return "u.circle"
+        case .martLLM: return "m.square"
         case .custom: return "gear"
         }
     }
@@ -905,8 +905,8 @@ struct ProviderConfigurationSheet: View {
 
         case .apiRoute:
             return "Get your API key from www.api-route.com - select models available to your key"
-        case .uberLLM:
-            return "Get your API key from uberllm.dev - one key for chat models from many labs"
+        case .martLLM:
+            return "Get your API key from martllm.com - one key for chat models from many labs"
 
         case .custom:
             return "Enter the API key provided by your custom endpoint"
@@ -967,7 +967,7 @@ struct ProviderConfigurationSheet: View {
             }
         } else if providerType.requiresApiKey && !apiKey.isEmpty {
             switch providerType {
-            case .openai, .deepseek, .minimax, .cheaperInference, .apiRoute, .uberLLM, .custom:
+            case .openai, .deepseek, .minimax, .cheaperInference, .apiRoute, .martLLM, .custom:
                 request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
 
             case .openrouter:

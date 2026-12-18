@@ -1155,15 +1155,15 @@ public class EndpointManager: ObservableObject {
                 temperature: ProviderType.apiRoute.defaultTemperature
             )
 
-        case .uberLLM:
+        case .martLLM:
             return ProviderConfiguration(
-                providerId: "uberllm",
-                providerType: .uberLLM,
+                providerId: ProviderType.martLLM.defaultIdentifier,
+                providerType: .martLLM,
                 isEnabled: false,
-                baseURL: "https://api.uberllm.dev/v1",
-                models: ProviderType.uberLLM.defaultModels,
-                maxTokens: ProviderType.uberLLM.defaultMaxOutputTokens,
-                temperature: ProviderType.uberLLM.defaultTemperature
+                baseURL: ProviderType.martLLM.defaultBaseURL,
+                models: ProviderType.martLLM.defaultModels,
+                maxTokens: ProviderType.martLLM.defaultMaxOutputTokens,
+                temperature: ProviderType.martLLM.defaultTemperature
             )
 
         case .custom:
@@ -1230,8 +1230,8 @@ public class EndpointManager: ObservableObject {
 
         case .apiRoute:
             return ApiRouteProvider(config: config)
-        case .uberLLM:
-            return UberLLMProvider(config: config)
+        case .martLLM:
+            return MartLLMProvider(config: config)
 
         case .custom:
             return CustomProvider(config: config)
