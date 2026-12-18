@@ -35,7 +35,7 @@ This specification defines comprehensive web research capabilities for SAM, enab
  Central web research service providing comprehensive web information capabilities.
  
  This service coordinates the complete web research pipeline:
- - Multi-source search engine integration (Google, Bing, DuckDuckGo, and opt-in WebRouter)
+ - Multi-source search engine integration (Google, Bing, DuckDuckGo, and the opt-in Keenable and WebRouter providers)
  - Intelligent web crawling with content extraction
  - Real-time information synthesis and analysis
  - Integration with Vector RAG for semantic content processing
@@ -64,6 +64,7 @@ public class WebResearchService: ObservableObject {
             GoogleSearchProvider(),
             BingSearchProvider(),
             DuckDuckGoSearchProvider(),
+            KeenableSearchProvider(),  // opt-in: KEENABLE_API_KEY
             WebRouterSearchProvider()  // opt-in: WEBROUTER_PATH
         ]
         

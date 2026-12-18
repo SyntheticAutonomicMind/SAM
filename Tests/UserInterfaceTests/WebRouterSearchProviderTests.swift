@@ -64,6 +64,14 @@ final class WebRouterSearchProviderTests: XCTestCase {
         XCTAssertFalse(WebRouterSearchProvider(environment: environment(path)).isAvailable)
     }
 
+    func testUnavailableWhenPathIsADirectory() throws {
+        /// Directories have the execute bit set, so isExecutableFile alone would
+        /// accept one and fail at spawn time.
+        let dir = scratch.appendingPathComponent("a-directory")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        XCTAssertFalse(WebRouterSearchProvider(environment: environment(dir.path)).isAvailable)
+    }
+
     func testSearchThrowsWhenUnavailable() async {
         do {
             _ = try await WebRouterSearchProvider(environment: [:]).search(query: "q", options: SearchOptions())

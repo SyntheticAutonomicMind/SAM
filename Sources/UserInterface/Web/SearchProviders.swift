@@ -7,6 +7,12 @@ import Logging
 // MARK: - Google Search Provider
 
 /// Google Custom Search API implementation Requires API key and Custom Search Engine ID configuration.
+///
+/// Google closed the Custom Search JSON API to new customers and existing customers
+/// have until 1 January 2027 to transition
+/// (https://developers.google.com/custom-search/v1/overview). Bing is the keyed
+/// replacement, and DuckDuckGo, Keenable and WebRouter cover keyless and other
+/// options. This provider stays until the endpoint stops answering.
 final class GoogleSearchProvider: SearchProvider, @unchecked Sendable {
     public let name = "Google"
 
@@ -35,6 +41,8 @@ final class GoogleSearchProvider: SearchProvider, @unchecked Sendable {
 
         if !isAvailable {
             logger.warning("Google Search not available - missing API credentials")
+        } else {
+            logger.warning("Google Custom Search JSON API shuts down on 1 January 2027 - move to Bing, Keenable or WebRouter before then")
         }
     }
 
@@ -820,6 +828,11 @@ final class DuckDuckGoSearchProvider: SearchProvider, @unchecked Sendable {
 /// chain (Google, Bing, DuckDuckGo) is unchanged for everyone else. Keenable logs
 /// the query and results with or without a key on its default data policy
 /// (https://docs.keenable.ai/data-privacy).
+///
+/// `SearchOptions.language` is not sent: Keenable's request schema has no language
+/// parameter. `dateRestriction` maps to `published_after`, which is a hard filter
+/// (pages with no known publish date are left out), the same way Google's
+/// `dateRestrict` and Bing's `freshness` narrow a search.
 final class KeenableSearchProvider: SearchProvider, @unchecked Sendable {
     public let name = "Keenable"
 
@@ -882,7 +895,12 @@ final class KeenableSearchProvider: SearchProvider, @unchecked Sendable {
             throw WebResearchError.httpError(response)
         }
         guard 200...299 ~= httpResponse.statusCode else {
-            logger.error("Keenable API error: \(httpResponse.statusCode)")
+            /// A 402 (out of credits) or 429 (rate limited) carries a structured body
+            /// (code, message, retry_after_seconds). Log it, or a paying user whose
+            /// balance runs out sees Keenable silently stop contributing with only a
+            /// bare status number (WebResearchService catches and moves on).
+            let summary = Self.errorSummary(from: data)
+            logger.error("Keenable API error: \(httpResponse.statusCode)\(summary.isEmpty ? "" : " - \(summary)")")
             throw WebResearchError.httpError(response)
         }
         return data
@@ -923,11 +941,16 @@ final class KeenableSearchProvider: SearchProvider, @unchecked Sendable {
             "disable_cards": true
         ]
         if let publishedAfter {
+            /// Hard filter: pages with no known publish date are left out. The
+            /// research depths set lastMonth/lastYear here, so undated documentation
+            /// pages are dropped; that is why Keenable sits after the other providers.
             body["published_after"] = publishedAfter
         }
         /// Google and Bing filter by SearchOptions.safeSearch; do the same here.
         /// Keenable has no "off" value: leaving the field out means no moderation.
-        if let moderation = moderation(for: safeSearch) {
+        /// The vendor also rejects moderation with a 400 when `query` is a URL that
+        /// is fetched as-is, so leave it out for URL-shaped queries.
+        if let moderation = moderation(for: safeSearch), !isURLQuery(query) {
             body["moderation"] = moderation
         }
 
@@ -958,6 +981,29 @@ final class KeenableSearchProvider: SearchProvider, @unchecked Sendable {
         case .moderate: return "moderate"
         case .strict: return "strict"
         }
+    }
+
+    /// A query that is a bare http(s) URL is fetched by Keenable instead of searched,
+    /// and `moderation` is rejected with a 400 for that case.
+    static func isURLQuery(_ query: String) -> Bool {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: trimmed), let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else { return false }
+        return url.host != nil
+    }
+
+    /// One-line summary of Keenable's structured error body
+    /// (https://docs.keenable.ai/errors) for the log, empty when the body is not JSON.
+    static func errorSummary(from data: Data) -> String {
+        struct KeenableErrorBody: Decodable {
+            let code: String?
+            let message: String?
+        }
+        guard let body = try? JSONDecoder().decode(KeenableErrorBody.self, from: data) else { return "" }
+        return [body.code, body.message]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: ": ")
     }
 
     static func dateRestriction(for timeRange: TimeRange) -> DateRestriction {
@@ -991,8 +1037,12 @@ final class KeenableSearchProvider: SearchProvider, @unchecked Sendable {
 
         let response = try JSONDecoder().decode(KeenableResponse.self, from: data)
         let dateParser = ISO8601DateFormatter()
+        /// The vendor currently sends whole seconds; accept fractional seconds too.
+        let fractionalParser = ISO8601DateFormatter()
+        fractionalParser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return (response.results ?? []).compactMap { item in
-            guard let link = item.url, let url = URL(string: link), url.scheme != nil else { return nil }
+            guard let link = item.url, let url = URL(string: link),
+                  let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return nil }
             let snippet = [item.snippet, item.description]
                 .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
                 .first { !$0.isEmpty } ?? ""
@@ -1001,7 +1051,7 @@ final class KeenableSearchProvider: SearchProvider, @unchecked Sendable {
                 title: (title?.isEmpty == false ? title : nil) ?? link,
                 url: url,
                 snippet: snippet,
-                publishedAt: item.published_at.flatMap { dateParser.date(from: $0) }
+                publishedAt: item.published_at.flatMap { dateParser.date(from: $0) ?? fractionalParser.date(from: $0) }
             )
         }
     }
@@ -1209,7 +1259,13 @@ final class WebRouterSearchProvider: SearchProvider, @unchecked Sendable {
     private let timeout: TimeInterval
 
     public var isAvailable: Bool {
-        return !executablePath.isEmpty && FileManager.default.isExecutableFile(atPath: executablePath)
+        guard !executablePath.isEmpty else { return false }
+        /// Directories have the execute bit set, so isExecutableFile alone would
+        /// accept a directory path and fail at spawn time instead.
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: executablePath, isDirectory: &isDirectory),
+              !isDirectory.boolValue else { return false }
+        return FileManager.default.isExecutableFile(atPath: executablePath)
     }
 
     public init(
@@ -1513,10 +1569,13 @@ private final class CLIRun: @unchecked Sendable {
         lock.unlock()
 
         if wasCancelled { throw CancellationError() }
-        if didTimeOut {
-            throw WebResearchError.invalidData("WebRouter search timed out after \(String(format: "%g", timeout))s")
-        }
+        /// Check the exit status before the timeout flag: the timer can fire while a
+        /// child that has already written its output is exiting normally, and a
+        /// successful run should not be reported as a timeout.
         guard process.terminationReason == .exit, process.terminationStatus == 0 else {
+            if didTimeOut {
+                throw WebResearchError.invalidData("WebRouter search timed out after \(String(format: "%g", timeout))s")
+            }
             let message = String(data: errors.data, encoding: .utf8)?
                 .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             throw WebResearchError.invalidData(

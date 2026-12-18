@@ -61,6 +61,43 @@ final class KeenableSearchProviderTests: XCTestCase {
         XCTAssertNil(try moderation(.off), "Keenable has no 'off' value; omitting the field means no moderation")
     }
 
+    func testModerationOmittedForURLQuery() throws {
+        /// Keenable returns 400 when moderation is sent with a query that is a URL
+        /// it fetches as-is.
+        func moderation(_ query: String) throws -> Any? {
+            let request = try KeenableSearchProvider.buildSearchRequest(
+                query: query, maxResults: 5, publishedAfter: nil, safeSearch: .moderate, apiKey: "kn-test"
+            )
+            let json = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any])
+            return json["moderation"]
+        }
+        XCTAssertNil(try moderation("https://example.com/article"), "URL queries are fetched, not moderated")
+        XCTAssertNil(try moderation("  http://example.com  "))
+        XCTAssertEqual(try moderation("example.com syntax") as? String, "moderate",
+                       "a bare host is still an ordinary query")
+    }
+
+    func testIsURLQuery() {
+        XCTAssertTrue(KeenableSearchProvider.isURLQuery("https://example.com/path?q=1"))
+        XCTAssertTrue(KeenableSearchProvider.isURLQuery("http://example.com"))
+        XCTAssertFalse(KeenableSearchProvider.isURLQuery("https://"))
+        XCTAssertFalse(KeenableSearchProvider.isURLQuery("swift concurrency"))
+        XCTAssertFalse(KeenableSearchProvider.isURLQuery("what is https://example.com"))
+    }
+
+    func testErrorSummary() {
+        let data = Data("""
+        {"error":"Rate limit exceeded","type":"rate_limit_error","code":"rate_limit_per_second",
+         "message":"Too many requests: wait 1s.","retryable":true,"retry_after_seconds":1}
+        """.utf8)
+        XCTAssertEqual(
+            KeenableSearchProvider.errorSummary(from: data),
+            "rate_limit_per_second: Too many requests: wait 1s."
+        )
+        XCTAssertEqual(KeenableSearchProvider.errorSummary(from: Data("not json".utf8)), "")
+        XCTAssertEqual(KeenableSearchProvider.errorSummary(from: Data("{}".utf8)), "")
+    }
+
     func testBuildSearchRequestOmitsPublishedAfterWhenUnrestricted() throws {
         let request = try KeenableSearchProvider.buildSearchRequest(
             query: "q", maxResults: 0, publishedAfter: nil, apiKey: "kn-test"
@@ -83,7 +120,9 @@ final class KeenableSearchProviderTests: XCTestCase {
           {"title":"Concurrency","url":"https://docs.swift.org/concurrency","description":"","snippet":"Swift has built-in support"},
           {"title":"","url":"https://example.org/a","description":"Fallback description"},
           {"title":"No URL"},
-          {"title":"Bad URL","url":"not a url"}
+          {"title":"Bad URL","url":"not a url"},
+          {"title":"Script","url":"javascript:alert(1)"},
+          {"title":"Local","url":"file:///etc/hosts"}
         ]}
         """.utf8)
         let results = try KeenableSearchProvider.parseResults(data, searchEngine: "Keenable")
@@ -100,16 +139,39 @@ final class KeenableSearchProviderTests: XCTestCase {
         let data = Data("""
         {"results":[
           {"title":"Swift 6.2 Released","url":"https://www.swift.org/blog/swift-6.2-released","snippet":"S","published_at":"2025-09-15T10:00:00Z"},
+          {"title":"Fractional","url":"https://www.swift.org/blog/fractional","snippet":"F","published_at":"2025-09-16T10:00:00.500Z"},
           {"title":"No date","url":"https://example.org/b","snippet":"T"}
         ]}
         """.utf8)
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let news = try KeenableSearchProvider.parseNewsResults(data, now: now)
-        XCTAssertEqual(news.count, 2)
+        XCTAssertEqual(news.count, 3)
         XCTAssertEqual(news[0].source, "swift.org")
         XCTAssertEqual(news[0].summary, "S")
         XCTAssertEqual(news[0].publishedAt, ISO8601DateFormatter().date(from: "2025-09-15T10:00:00Z"))
-        XCTAssertEqual(news[1].publishedAt, now, "falls back to now when the date is unknown, like the Google provider")
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        XCTAssertEqual(news[1].publishedAt, fractional.date(from: "2025-09-16T10:00:00.500Z"))
+        XCTAssertEqual(news[2].publishedAt, now, "falls back to now when the date is unknown, like the Google provider")
+    }
+
+    func testNewsTimeRangeMapsToPublishedAfter() throws {
+        XCTAssertEqual(KeenableSearchProvider.dateRestriction(for: .lastHour), .lastDay)
+        XCTAssertEqual(KeenableSearchProvider.dateRestriction(for: .last24Hours), .lastDay)
+        XCTAssertEqual(KeenableSearchProvider.dateRestriction(for: .last7Days), .lastWeek)
+        XCTAssertEqual(KeenableSearchProvider.dateRestriction(for: .lastMonth), .lastMonth)
+        XCTAssertEqual(KeenableSearchProvider.dateRestriction(for: .lastYear), .lastYear)
+
+        /// The news path builds a SearchOptions with that restriction and sends it
+        /// through the same request builder as a web search.
+        let request = try KeenableSearchProvider.buildSearchRequest(
+            query: "q", maxResults: 5,
+            publishedAfter: KeenableSearchProvider.publishedAfter(
+                for: KeenableSearchProvider.dateRestriction(for: .last7Days)),
+            apiKey: "kn-test"
+        )
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any])
+        XCTAssertEqual(json["published_after"] as? String, "7d")
     }
 
     func testSearchNewsWithoutKeyThrowsBeforeAnyRequest() async {
