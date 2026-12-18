@@ -14,7 +14,7 @@ struct WebSearchPreferencesPane: View {
     /// Switches the sidebar to the SerpAPI pane.
     let openSerpAPI: () -> Void
 
-    @AppStorage("serpAPIEnabled") private var serpAPIEnabled: Bool = false
+    @AppStorage(SerpAPIService.serpAPIEnabledDefaultsKey) private var serpAPIEnabled: Bool = false
     @State private var serpAPIKeyStored = false
 
     @State private var googleAPIKey = ""
@@ -175,9 +175,10 @@ struct WebSearchPreferencesPane: View {
     }
 }
 
-/// One Keychain-backed search credential field. Saves on change (debounced),
-/// shows a save error inline, and says so when the environment variable is
-/// supplying the value instead.
+/// One Keychain-backed search credential field. Saves on change (no debounce,
+/// skipped when the value already matches what is stored), shows a save error
+/// inline, and says so when the environment variable is supplying the value
+/// instead.
 private struct SearchCredentialField: View {
     let credential: SearchCredential
     let placeholder: String
