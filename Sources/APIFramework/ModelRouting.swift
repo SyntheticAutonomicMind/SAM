@@ -113,6 +113,25 @@ public enum ModelRouting {
 
         // Direct model mapping. Sorted because dictionaries are unordered and an
         // arbitrary pick here is what sent capability queries to a placeholder.
+        //
+        // A provider that lists the whole identifier wins first: routers list
+        // vendor-prefixed IDs (`z-ai/glm-5.3`), where the leading segment names the
+        // model's vendor, not a SAM provider, and the stripped name (`glm-5.3`)
+        // can belong to a different provider.
+        let fullModel = model.trimmingCharacters(in: .whitespaces)
+        if hint != nil {
+            let fullMatches = providers
+                .filter { provider in
+                    provider.isEnabled
+                        && (!requireUsableEndpoint || provider.hasBaseURL)
+                        && provider.models.contains(fullModel)
+                }
+                .sorted { $0.identifier < $1.identifier }
+            if let fullMatch = fullMatches.first {
+                return fullMatch.identifier
+            }
+        }
+
         let matches = providers
             .filter(usable)
             .sorted { $0.identifier < $1.identifier }

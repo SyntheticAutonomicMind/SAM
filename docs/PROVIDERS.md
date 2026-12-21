@@ -290,7 +290,7 @@ Formerly UberLLM. Setups made before the rename keep working: the provider keeps
 
 **Models:** Model IDs are pinned `provider/model` IDs, for example `z-ai/glm-5.3`, `z-ai/glm-5.3-flash`, `google-aistudio/gemini-4-neon`. A bare ID (`glm-5.3`) is rejected, so SAM sends the ID as configured. The live list is at `https://api.hopscotchlabs.ai/v1/models` (needs the key). It also lists embedding, image and speech models; pick a chat model.
 
-**Same model on two providers.** If you also have Z.AI enabled with `glm-5.3`, a request for `z-ai/glm-5.3` can be routed to Z.AI. Enter `hopscotch/z-ai/glm-5.3` to send it to Hopscotch; SAM removes the `hopscotch/` prefix before the request.
+**Same model on two providers.** SAM routes a model to the provider whose model list contains it, so a model must be in the Hopscotch model list to be sent to Hopscotch. A request for `z-ai/glm-5.3` goes to Hopscotch when that ID is in its list, even if Z.AI is also enabled with `glm-5.3`, because only Hopscotch lists the full `provider/model` ID. To name Hopscotch explicitly, use `hopscotch/z-ai/glm-5.3`; SAM resolves the `hopscotch/` prefix to the Hopscotch provider and removes it before the request. The model after the prefix (`z-ai/glm-5.3`) must still be in the Hopscotch model list.
 
 ---
 

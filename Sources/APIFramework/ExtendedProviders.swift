@@ -1884,7 +1884,6 @@ public class HopscotchProvider: AIProvider {
     }
 }
 
-
 // MARK: - Z.AI Provider
 
 /// Z.AI provider with rate limit handling and thinking parameter support.
