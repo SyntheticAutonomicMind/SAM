@@ -198,6 +198,7 @@ public enum ProviderType: String, CaseIterable, Codable {
     /// provider id (UserDefaults config key, Keychain item, `uberllm/...` model ids
     /// in saved conversations), so setups made before the rename keep working.
     case martLLM = "uberllm"
+    case hopscotch = "hopscotch"
     case custom = "custom"
 
     /// The pre-rename case name, kept so code written against it still compiles.
@@ -221,6 +222,7 @@ public enum ProviderType: String, CaseIterable, Codable {
         case .cheaperInference: return "Cheaper Inference"
         case .apiRoute: return "API Route"
         case .martLLM: return "MartLLM"
+        case .hopscotch: return "Hopscotch"
         case .custom: return "Custom"
         }
     }
@@ -247,6 +249,7 @@ public enum ProviderType: String, CaseIterable, Codable {
         case .cheaperInference: return "cheaper_inference"
         case .apiRoute: return "api_route"
         case .martLLM: return "uberllm"  // = the stored provider id, so `uberllm/...` hints keep routing
+        case .hopscotch: return "hopscotch"
         case .custom: return "custom"
         }
     }
@@ -254,7 +257,7 @@ public enum ProviderType: String, CaseIterable, Codable {
     public var requiresApiKey: Bool {
         switch self {
         case .localLlama, .localMLX, .remoteLlama: return false
-        case .openai, .githubCopilot, .deepseek, .gemini, .minimax, .openrouter, .ollamaCloud, .zai, .zaiCoding, .cheaperInference, .apiRoute, .martLLM, .custom: return true
+        case .openai, .githubCopilot, .deepseek, .gemini, .minimax, .openrouter, .ollamaCloud, .zai, .zaiCoding, .cheaperInference, .apiRoute, .martLLM, .hopscotch, .custom: return true
         }
     }
 
@@ -290,6 +293,7 @@ public enum ProviderType: String, CaseIterable, Codable {
         case .cheaperInference: return "https://api.cheaperinference.com/v1"
         case .apiRoute: return "https://global.api-route.com/v1"
         case .martLLM: return "https://api.martllm.com/v1"
+        case .hopscotch: return "https://api.hopscotchlabs.ai/v1"
         case .localLlama, .localMLX, .remoteLlama, .custom: return nil
         }
     }
@@ -313,6 +317,7 @@ public enum ProviderType: String, CaseIterable, Codable {
         case .cheaperInference: return "cheaper-inference"
         case .apiRoute: return "api-route"
         case .martLLM: return "martllm"
+        case .hopscotch: return "hopscotch"
         case .custom: return "custom"
         }
     }
@@ -354,6 +359,8 @@ public enum ProviderType: String, CaseIterable, Codable {
             return []
         case .martLLM:
             return ["gpt-5.4-mini", "gpt-5.4", "claude-sonnet-5", "deepseek-v4.1-flash", "glm-5.3"]
+        case .hopscotch:
+            return ["z-ai/glm-5.3", "z-ai/glm-5.3-flash", "google-aistudio/gemini-4-neon"]
         case .custom:
             return []
         }
@@ -380,6 +387,7 @@ public enum ProviderType: String, CaseIterable, Codable {
         case .cheaperInference: return 8192  // Varies by model, reasonable default
         case .apiRoute: return 8192
         case .martLLM: return 8192  // Varies by model, reasonable default
+        case .hopscotch: return 8192  // Varies by model, reasonable default
         case .custom: return 4096      // Conservative default for unknown providers
         }
     }
@@ -402,6 +410,7 @@ public enum ProviderType: String, CaseIterable, Codable {
         case .cheaperInference: return 0.7
         case .apiRoute: return 0.7
         case .martLLM: return 0.7
+        case .hopscotch: return 0.7
         case .custom: return 0.7
         }
     }
@@ -417,6 +426,7 @@ public enum ProviderType: String, CaseIterable, Codable {
         case .cheaperInference: return 60
         case .apiRoute: return 60
         case .martLLM: return 60
+        case .hopscotch: return 60
         case .custom: return 30
         }
     }
@@ -432,6 +442,7 @@ public enum ProviderType: String, CaseIterable, Codable {
         case .cheaperInference: return 3
         case .apiRoute: return 3
         case .martLLM: return 3
+        case .hopscotch: return 3
         case .custom: return 2
         }
     }
@@ -472,6 +483,8 @@ public enum ProviderType: String, CaseIterable, Codable {
             return "arrow.triangle.swap"
         case .martLLM:
             return "m.square.fill"
+        case .hopscotch:
+            return "h.circle.fill"
         case .custom:
             return "network"
         }
@@ -515,6 +528,8 @@ public enum ProviderType: String, CaseIterable, Codable {
             return .blue
         case .martLLM:
             return .brown
+        case .hopscotch:
+            return .orange
 
         case .custom:
             return .secondary

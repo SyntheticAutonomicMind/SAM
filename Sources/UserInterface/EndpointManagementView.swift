@@ -323,6 +323,8 @@ struct EndpointManagementView: View {
             return "Get your API key from www.api-route.com"
         case .martLLM:
             return "Get your API key from martllm.com"
+        case .hopscotch:
+            return "Get your API key from platform.hopscotchlabs.ai/keys"
 
         case .custom:
             return "Enter the API key for your custom provider"
@@ -473,6 +475,7 @@ struct ProviderRowView: View {
         case .cheaperInference: return "c.circle"
         case .apiRoute: return "arrow.triangle.swap"
         case .martLLM: return "m.square"
+        case .hopscotch: return "h.circle"
         case .custom: return "gear"
         }
     }
@@ -907,6 +910,8 @@ struct ProviderConfigurationSheet: View {
             return "Get your API key from www.api-route.com - select models available to your key"
         case .martLLM:
             return "Get your API key from martllm.com - one key for chat models from many labs"
+        case .hopscotch:
+            return "Get your API key from platform.hopscotchlabs.ai/keys - model IDs are provider/model, for example z-ai/glm-5.3"
 
         case .custom:
             return "Enter the API key provided by your custom endpoint"
@@ -967,7 +972,7 @@ struct ProviderConfigurationSheet: View {
             }
         } else if providerType.requiresApiKey && !apiKey.isEmpty {
             switch providerType {
-            case .openai, .deepseek, .minimax, .cheaperInference, .apiRoute, .martLLM, .custom:
+            case .openai, .deepseek, .minimax, .cheaperInference, .apiRoute, .martLLM, .hopscotch, .custom:
                 request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
 
             case .openrouter:

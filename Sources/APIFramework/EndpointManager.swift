@@ -1166,6 +1166,17 @@ public class EndpointManager: ObservableObject {
                 temperature: ProviderType.martLLM.defaultTemperature
             )
 
+        case .hopscotch:
+            return ProviderConfiguration(
+                providerId: "hopscotch",
+                providerType: .hopscotch,
+                isEnabled: false,
+                baseURL: ProviderType.hopscotch.defaultBaseURL,
+                models: ProviderType.hopscotch.defaultModels,
+                maxTokens: ProviderType.hopscotch.defaultMaxOutputTokens,
+                temperature: ProviderType.hopscotch.defaultTemperature
+            )
+
         case .custom:
             return ProviderConfiguration(
                 providerId: "custom",
@@ -1233,6 +1244,9 @@ public class EndpointManager: ObservableObject {
         case .martLLM:
             return MartLLMProvider(config: config)
 
+        case .hopscotch:
+            return HopscotchProvider(config: config)
+
         case .custom:
             return CustomProvider(config: config)
         }
@@ -1243,24 +1257,11 @@ public class EndpointManager: ObservableObject {
         logger.debug("SELECT_PROVIDER: Searching for provider for model '\(model)' [req:\(requestId)]")
 
         /// Handle provider-prefixed models: "github_copilot/gpt-4" → provider="github_copilot", modelName="gpt-4" Local models use full path matching: "lmstudio-community_Qwen2.5-Coder-7B-Instruct-MLX-4bit".
-        let (providerHint, modelForMatching): (String?, String)
-
-        if model.contains("/") {
-            let parts = model.components(separatedBy: "/")
-            if parts.count == 2 {
-                /// Format: "provider/model" - extract both parts.
-                providerHint = parts[0]
-                modelForMatching = parts[1]
-                logger.debug("SELECT_PROVIDER: Detected provider hint '\(providerHint!)' for model '\(modelForMatching)' [req:\(requestId)]")
-            } else {
-                /// Unusual format, use full string.
-                providerHint = nil
-                modelForMatching = model
-            }
-        } else {
-            /// No provider prefix, use model name as-is.
-            providerHint = nil
-            modelForMatching = model
+        /// Only the leading segment is a hint (same rule as ModelRouting.split), so
+        /// "hopscotch/z-ai/glm-5.3" → provider="hopscotch", modelName="z-ai/glm-5.3".
+        let (providerHint, modelForMatching) = ModelRouting.split(model)
+        if let providerHint {
+            logger.debug("SELECT_PROVIDER: Detected provider hint '\(providerHint)' for model '\(modelForMatching)' [req:\(requestId)]")
         }
 
         /// If we have a provider hint, try to find that specific provider first.
@@ -1282,6 +1283,29 @@ public class EndpointManager: ObservableObject {
                 return provider
             } else {
                 logger.warning("Provider hint '\(hint)' found but doesn't support model '\(modelForMatching)' [req:\(requestId)]")
+            }
+        }
+
+        /// A provider that lists the whole identifier wins next. Routers list
+        /// vendor-prefixed IDs ("z-ai/glm-5.3") whose leading segment names the
+        /// model's vendor, not a SAM provider, and the stripped name ("glm-5.3")
+        /// can belong to a different provider. Sorted for a stable pick.
+        if providerHint != nil {
+            let fullMatch = providers.values
+                .filter { $0.config.isEnabled && $0.config.models.contains(model) }
+                .sorted { $0.identifier < $1.identifier }
+                .first
+            if let provider = fullMatch {
+                logger.debug("Found provider \(provider.identifier) listing full model ID \(model) [req:\(requestId)]")
+
+                /// Handle local model switching with proper unloading.
+                if let llamaProvider = provider as? LlamaProvider {
+                    await handleLocalModelSwitch(to: provider.identifier, provider: llamaProvider)
+                } else if let mlxProvider = provider as? MLXProvider {
+                    await handleLocalModelSwitch(to: provider.identifier, provider: mlxProvider)
+                }
+
+                return provider
             }
         }
 

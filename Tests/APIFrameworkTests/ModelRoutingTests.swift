@@ -193,4 +193,61 @@ final class ModelRoutingTests: XCTestCase {
         )
         XCTAssertEqual(resolved, "remote-llama", "exact identifier must beat a prefix match")
     }
+
+    // MARK: - Router model IDs with a vendor prefix
+
+    /// Hopscotch lists pinned `provider/model` IDs; Z.AI lists the bare name.
+    private let hopscotch = ProviderRoutingFacts(
+        identifier: "hopscotch", isEnabled: true,
+        models: ["z-ai/glm-5.3", "google-aistudio/gemini-4-neon"]
+    )
+    private let zai = ProviderRoutingFacts(
+        identifier: "zai", isEnabled: true, models: ["glm-5.3"]
+    )
+
+    func testSplitKeepsVendorPrefixAfterProviderHint() {
+        let parts = ModelRouting.split("hopscotch/z-ai/glm-5.3")
+        XCTAssertEqual(parts.hint, "hopscotch")
+        XCTAssertEqual(parts.modelName, "z-ai/glm-5.3")
+    }
+
+    func testProviderPrefixedRouterIdResolvesToThatProvider() {
+        for providers in [[hopscotch, zai], [zai, hopscotch]] {
+            XCTAssertEqual(
+                ModelRouting.resolveProvider(forModel: "hopscotch/z-ai/glm-5.3", providers: providers),
+                "hopscotch"
+            )
+        }
+    }
+
+    /// The vendor segment `z-ai` is not a provider identifier. The provider that
+    /// lists the whole ID must win over one that lists only the stripped name.
+    func testVendorPrefixedIdResolvesToProviderListingFullId() {
+        for providers in [[hopscotch, zai], [zai, hopscotch]] {
+            XCTAssertEqual(
+                ModelRouting.resolveProvider(forModel: "z-ai/glm-5.3", providers: providers),
+                "hopscotch"
+            )
+            XCTAssertEqual(
+                ModelRouting.resolveProvider(forModel: "google-aistudio/gemini-4-neon", providers: providers),
+                "hopscotch"
+            )
+        }
+    }
+
+    func testBareNameStillResolvesToProviderListingIt() {
+        XCTAssertEqual(
+            ModelRouting.resolveProvider(forModel: "glm-5.3", providers: [hopscotch, zai]),
+            "zai"
+        )
+    }
+
+    func testFullIdMatchSkipsDisabledProvider() {
+        let disabledHopscotch = ProviderRoutingFacts(
+            identifier: "hopscotch", isEnabled: false, models: ["z-ai/glm-5.3"]
+        )
+        XCTAssertNil(
+            ModelRouting.resolveProvider(forModel: "z-ai/glm-5.3", providers: [disabledHopscotch])
+        )
+    }
 }

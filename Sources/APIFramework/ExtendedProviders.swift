@@ -1815,6 +1815,74 @@ public class MartLLMProvider: AIProvider {
 @available(*, deprecated, renamed: "MartLLMProvider")
 public typealias UberLLMProvider = MartLLMProvider
 
+// MARK: - Hopscotch Provider
+
+/// Hopscotch provider: an OpenAI-compatible LLM router for models from many providers.
+/// Model IDs are pinned `provider/model` (z-ai/glm-5.3) and are sent as configured:
+/// a bare ID (glm-5.3) is rejected, so the vendor prefix must not be stripped. Only a
+/// `hopscotch/` prefix is removed.
+/// Uses protocol-extension defaults for: loadModel, getLoadedStatus, unload,
+/// getAvailableModels, validateConfiguration, processStreamingChatCompletion.
+@MainActor
+public class HopscotchProvider: AIProvider {
+    public let identifier: String
+    public let config: ProviderConfiguration
+    private let logger = Logger(label: "com.sam.api.hopscotch")
+
+    public init(config: ProviderConfiguration) {
+        self.identifier = config.providerId
+        self.config = config
+        logger.debug("Hopscotch Provider initialized")
+    }
+
+    /// The model ID Hopscotch expects: the configured `provider/model` ID, without a
+    /// `hopscotch/` prefix.
+    public nonisolated static func modelForAPI(_ model: String) -> String {
+        let prefix = "hopscotch/"
+        return model.hasPrefix(prefix) ? String(model.dropFirst(prefix.count)) : model
+    }
+
+    public func processChatCompletion(_ request: OpenAIChatRequest) async throws -> ServerOpenAIChatResponse {
+        let requestId = UUID().uuidString
+        logger.debug("Processing chat completion via Hopscotch API [req:\(requestId.prefix(8))]")
+
+        guard let apiKey = config.apiKey, !apiKey.isEmpty else {
+            throw ProviderError.authenticationFailed("Hopscotch API key not configured")
+        }
+
+        guard let baseURL = config.baseURL ?? ProviderType.hopscotch.defaultBaseURL else {
+            throw ProviderError.invalidConfiguration("Hopscotch base URL not configured")
+        }
+
+        let requestBody = request.buildOpenAICompatibleRequestBody(
+            modelOverride: Self.modelForAPI(request.model), cacheControl: true
+        )
+
+        let urlRequest = try RemoteProviderHTTP.buildChatCompletionRequest(
+            baseURL: baseURL, apiKey: apiKey, requestBody: requestBody,
+            timeoutSeconds: config.timeoutSeconds
+        )
+
+        return try await RemoteProviderHTTP.executeChatCompletion(
+            urlRequest: urlRequest, providerName: "Hopscotch",
+            requestId: requestId, logger: logger
+        )
+    }
+
+    public func supportsModel(_ model: String) -> Bool {
+        return config.models.contains(model) || config.models.contains(Self.modelForAPI(model))
+    }
+
+    /// Context sizes from the provider's /v1/models endpoint (needs the API key).
+    public func fetchModelCapabilities() async throws -> [String: Int] {
+        await OpenAICompatibleCapabilities.fetch(
+            baseURL: config.baseURL ?? ProviderType.hopscotch.defaultBaseURL,
+            apiKey: config.apiKey,
+            label: "Hopscotch",
+            log: logger
+        )
+    }
+}
 
 // MARK: - Z.AI Provider
 

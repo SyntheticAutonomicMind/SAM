@@ -29,6 +29,7 @@ SAM connects to AI providers to power its conversation and tool capabilities. Yo
 | **Cheaper Inference** | Pay-per-token | Varies | Cloud | Access models from several labs with one API key |
 | **API Route** | Pay-per-token | Varies | Cloud | OpenAI-compatible models available to your API key |
 | **MartLLM** | Pay-per-token | Varies | Cloud | Chat models from many labs with one API key |
+| **Hopscotch** | Pay-per-token | Varies | Cloud | OpenAI-compatible LLM router, one API key for models from many providers |
 | **MLX (Local)** | Free | Varies | Full privacy | Offline use, sensitive data, Apple Silicon |
 | **llama.cpp (Local)** | Free | Fast | Full privacy | High-performance local, Apple Silicon |
 | **Remote llama.cpp** | Free | Varies | Self-hosted | Self-hosted inference servers |
@@ -274,6 +275,22 @@ Formerly UberLLM. Setups made before the rename keep working: the provider keeps
 **Models:** Bare model IDs work, for example `gpt-5.4-mini`, `claude-sonnet-5`, `deepseek-v4.1-flash`. The live list (`vendor/model` IDs) is at `https://api.martllm.com/v1/models`.
 
 **Prefer bare IDs.** A fetched `vendor/model` ID (for example `deepseek/deepseek-v4.1-flash`) is shown in the model chooser without the `uberllm/` prefix, so it can look like it belongs to another provider. It still routes to MartLLM, but if you also have that vendor's own provider enabled, enter the bare ID (`deepseek-v4.1-flash`) to keep the two apart.
+
+---
+
+### Hopscotch
+
+**What you get:** An OpenAI-compatible LLM router. One API key gives access to chat models from many providers. Docs: [docs.hopscotchlabs.ai](https://docs.hopscotchlabs.ai/integrations/overview).
+
+**Setup:**
+1. Create an API key at [platform.hopscotchlabs.ai/keys](https://platform.hopscotchlabs.ai/keys)
+2. In SAM Settings > AI Providers, add Hopscotch
+3. Paste your API key
+4. Select a model from the list, or fetch the live list from the provider
+
+**Models:** Model IDs are pinned `provider/model` IDs, for example `z-ai/glm-5.3`, `z-ai/glm-5.3-flash`, `google-aistudio/gemini-4-neon`. A bare ID (`glm-5.3`) is rejected, so SAM sends the ID as configured. The live list is at `https://api.hopscotchlabs.ai/v1/models` (needs the key). It also lists embedding, image and speech models; pick a chat model.
+
+**Same model on two providers.** SAM routes a model to the provider whose model list contains it, so a model must be in the Hopscotch model list to be sent to Hopscotch. A request for `z-ai/glm-5.3` goes to Hopscotch when that ID is in its list, even if Z.AI is also enabled with `glm-5.3`, because only Hopscotch lists the full `provider/model` ID. To name Hopscotch explicitly, use `hopscotch/z-ai/glm-5.3`; SAM resolves the `hopscotch/` prefix to the Hopscotch provider and removes it before the request. The model after the prefix (`z-ai/glm-5.3`) must still be in the Hopscotch model list.
 
 ---
 
