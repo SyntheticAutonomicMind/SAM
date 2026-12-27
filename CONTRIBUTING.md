@@ -537,6 +537,15 @@ Update README.md for:
 
 ### Adding API Providers
 
+New providers must be established and have been in business for at least six
+months. Established means a verifiable legal entity behind the service, an
+operating track record for the service itself, and terms of service and privacy
+policy that resolve. Measure age from the newest verifiable date - domain
+registration, corporate registration, product launch or general availability. A
+founder's earlier company, or the same team running an unrelated product, does
+not establish this service. A provider that does not meet the requirement is
+declined; it can be resubmitted once the operating record exists.
+
 1. **Create provider** in `Sources/APIFramework/`:
    ```swift
    class MyProvider: AIProvider {
