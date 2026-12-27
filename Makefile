@@ -17,6 +17,7 @@ APP_BUNDLE_RELEASE = .build/Build/Products/Release/SAM.app
 
 # Build targets
 .PHONY: all build clean test test-unit test-e2e test-all test-quick run help metallib llamacpp build-debug build-release check-build-cleanliness
+.PHONY: check-metal-toolchain
 .PHONY: sign sign-debug sign-release verify-signature notarize staple distribute production
 .PHONY: dist
 .PHONY: build-dev release-dev appcast-dev release
@@ -99,9 +100,20 @@ check-build-cleanliness:
 		echo "Build directory is clean."; \
 	fi
 
+# check-metal-toolchain: macOS mounts the Metal compiler cryptex at a path with
+# a per-boot suffix (/var/run/.../MetalToolchain-<version>.<suffix>/...).
+# Xcode and SwiftPM write that resolved path into their cached build plans, so
+# the first build after a reboot fails with "unable to spawn process .../metal
+# (No such file or directory)". This drops the cached plans and MLX's Metal
+# intermediates when the path has moved, so the build re-plans against the
+# current mount. See scripts/check-metal-toolchain.sh.
+check-metal-toolchain:
+	@./scripts/check-metal-toolchain.sh
+
 # Build debug version
 build-debug: llamacpp
 	@$(MAKE) check-build-cleanliness
+	@$(MAKE) check-metal-toolchain
 	@echo "Setting build version from git commit..."
 	@./scripts/set-build-version.sh Debug
 	@echo "Building SAM [Debug]..."
@@ -160,6 +172,7 @@ build-debug: llamacpp
 # Build release version
 build-release: llamacpp
 	@$(MAKE) check-build-cleanliness
+	@$(MAKE) check-metal-toolchain
 	@echo "Setting build version from git commit..."
 	@./scripts/set-build-version.sh Release
 	@echo "Building SAM [Release]..."
@@ -288,6 +301,7 @@ test: test-all
 test-unit:
 	@echo "Running Swift unit tests..."
 	@echo ""
+	@$(MAKE) check-metal-toolchain
 	xcodebuild test -scheme SAM-Package -destination 'platform=OS X' -derivedDataPath .build 2>&1 | tee .build/test-output.log
 	@echo ""
 	@echo "SUCCESS: Swift unit tests complete"

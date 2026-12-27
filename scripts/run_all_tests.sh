@@ -64,7 +64,10 @@ run_swift_tests() {
     echo ""
     
     cd "$PROJECT_ROOT"
-    
+
+    # Re-plan the build if macOS remounted the Metal toolchain at a new path.
+    "$PROJECT_ROOT/scripts/check-metal-toolchain.sh"
+
     if [ "$VERBOSE" = true ]; then
         swift test 2>&1 | tee /tmp/swift_test_output.log
     else

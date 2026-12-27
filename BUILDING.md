@@ -230,6 +230,17 @@ swift package generate-xcodeproj # (if needed)
 open Package.swift
 ```
 
+5) Build fails with `unable to spawn process '.../MetalToolchain-<version>.<suffix>/.../metal' (No such file or directory)`
+
+The Metal compiler ships in a cryptex that macOS mounts at a path with a per-boot suffix. Xcode and SwiftPM write the resolved path into their cached build plans, so the first build after a reboot can try to exec the previous boot's mount.
+
+`make build-debug`, `make build-release`, `make test-unit` and `scripts/run_all_tests.sh` run `scripts/check-metal-toolchain.sh` first, which drops the cached plans when the path has moved. If you invoke `swift build` or `swift test` directly, run the script yourself first:
+
+```bash
+./scripts/check-metal-toolchain.sh
+swift test
+```
+
 ## Building Development Releases
 
 SAM supports a development channel for testing pre-release features. Development builds use `-dev.N` version suffixes.
