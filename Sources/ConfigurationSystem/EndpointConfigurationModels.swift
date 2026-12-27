@@ -353,7 +353,7 @@ public enum ProviderType: String, CaseIterable, Codable {
         case .apiRoute:
             return []
         case .martLLM:
-            return ["deepseek-v4.1-flash", "deepseek-v4-pro", "gemini-3.7-flash", "kimi-k2.6", "glm-5.3"]
+            return ["gpt-5.4-mini", "gpt-5.4", "kimi-k2.6", "deepseek-v4.1-flash", "glm-5.3"]
         case .custom:
             return []
         }
