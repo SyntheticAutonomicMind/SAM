@@ -271,7 +271,7 @@ Formerly UberLLM. Setups made before the rename keep working: the provider keeps
 4. Paste your API key
 5. Select a model from the list, or fetch the live list from the provider
 
-**Models:** Bare model IDs work, for example `gpt-5.4-mini`, `claude-sonnet-5`, `deepseek-v4.1-flash`. The live list (`vendor/model` IDs) is at `https://api.martllm.com/v1/models`.
+**Models:** Bare model IDs work, for example `deepseek-v4.1-flash`, `gemini-3.7-flash`, `kimi-k2.6`. The live list (`vendor/model` IDs) is at `https://api.martllm.com/v1/models`.
 
 **Prefer bare IDs.** A fetched `vendor/model` ID (for example `deepseek/deepseek-v4.1-flash`) is shown in the model chooser without the `uberllm/` prefix, so it can look like it belongs to another provider. It still routes to MartLLM, but if you also have that vendor's own provider enabled, enter the bare ID (`deepseek-v4.1-flash`) to keep the two apart.
 

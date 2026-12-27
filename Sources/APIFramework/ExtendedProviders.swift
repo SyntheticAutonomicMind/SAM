@@ -1749,7 +1749,7 @@ public class CheaperInferenceProvider: AIProvider {
 // MARK: - MartLLM Provider
 
 /// MartLLM provider (formerly UberLLM): an OpenAI-compatible API for models from many labs.
-/// Model IDs are sent bare (gpt-5.4-mini); MartLLM resolves them to vendor/model IDs.
+/// Model IDs are sent bare (deepseek-v4.1-flash); MartLLM resolves them to vendor/model IDs.
 /// Uses protocol-extension defaults for: loadModel, getLoadedStatus, unload,
 /// getAvailableModels, validateConfiguration, processStreamingChatCompletion.
 @MainActor
