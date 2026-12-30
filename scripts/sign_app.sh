@@ -236,7 +236,7 @@ if [ -d "${APP_PATH}/Contents/Resources/python_env/lib" ]; then
     done
 fi
 
-# Sign embedded bundles (if any) - CRITICAL for MLX Metal library bundle
+# Sign embedded bundles (if any)
 echo "  - Signing embedded bundles..."
 if find "${APP_PATH}/Contents/Resources" -name "*.bundle" -print0 2>/dev/null | grep -q .; then
     find "${APP_PATH}/Contents/Resources" -name "*.bundle" -print0 | while IFS= read -r -d '' bundle; do

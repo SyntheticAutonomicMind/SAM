@@ -93,21 +93,16 @@ public protocol AIProvider {
 /// documented why; the ChatWidget copy survived the fix.
 ///
 /// An enum makes the substring mistake impossible to express.
+///
+/// SAM used to host inference itself (llama.cpp in process, MLX on Apple
+/// Silicon). Both were removed: SAM is a client, and every model it serves is
+/// reached over HTTP - whether that server is on this machine, on the LAN, or
+/// at a hosted API.
 public enum ProviderDeployment: String, Sendable, CaseIterable {
-    /// GGUF model loaded in-process via llama.cpp.
-    case localLlama
-    /// MLX model loaded in-process.
-    case localMLX
-    /// OpenAI-compatible inference server on the network.
+    /// OpenAI-compatible inference server on the network (may be localhost).
     case remoteServer
     /// Hosted API.
     case cloudAPI
-
-    /// Inference runs on this machine, so capabilities come from model files
-    /// rather than a network endpoint.
-    public var isLocal: Bool {
-        self == .localLlama || self == .localMLX
-    }
 }
 
 /// Default implementation for the classification member.
@@ -122,10 +117,6 @@ public extension AIProvider {
     /// Override only when a class is subclassed with a different deployment.
     var deployment: ProviderDeployment {
         switch self {
-        case is LlamaProvider:
-            return .localLlama
-        case is MLXProvider:
-            return .localMLX
         case is RemoteLlamaProvider:
             return .remoteServer
         default:
@@ -211,7 +202,7 @@ public struct ResponseNormalizer {
     ) throws -> ServerOpenAIChatResponse {
 
         switch providerType {
-        case .openai, .localLlama, .localMLX, .remoteLlama, .gemini, .openrouter, .minimax, .ollamaCloud, .zai, .zaiCoding, .cheaperInference, .apiRoute, .martLLM:
+        case .openai, .remoteLlama, .gemini, .openrouter, .minimax, .ollamaCloud, .zai, .zaiCoding, .cheaperInference, .apiRoute, .martLLM:
             /// Already in OpenAI format or uses OpenAI format.
             if let openAIResponse = providerResponse as? ServerOpenAIChatResponse {
                 return openAIResponse

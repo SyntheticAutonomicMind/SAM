@@ -21,9 +21,6 @@ public struct ProviderConfiguration: Codable, Identifiable {
     public var timeoutSeconds: Int?
     public var retryCount: Int?
 
-    /// MLX-specific configuration.
-    public var mlxConfig: MLXConfiguration?
-
     private enum CodingKeys: String, CodingKey {
         case providerId
         case providerType
@@ -36,7 +33,6 @@ public struct ProviderConfiguration: Codable, Identifiable {
         case customHeaders
         case timeoutSeconds
         case retryCount
-        case mlxConfig
     }
 
     public init(
@@ -50,8 +46,7 @@ public struct ProviderConfiguration: Codable, Identifiable {
         temperature: Double? = nil,
         customHeaders: [String: String]? = nil,
         timeoutSeconds: Int? = 300,
-        retryCount: Int? = 2,
-        mlxConfig: MLXConfiguration? = nil
+        retryCount: Int? = 2
     ) {
         self.providerId = providerId
         self.providerType = providerType
@@ -64,119 +59,9 @@ public struct ProviderConfiguration: Codable, Identifiable {
         self.customHeaders = customHeaders
         self.timeoutSeconds = timeoutSeconds ?? 300
         self.retryCount = retryCount ?? 2
-        self.mlxConfig = mlxConfig
     }
 }
 
-/// MLX-specific configuration for local model optimization.
-public struct MLXConfiguration: Codable, Equatable {
-    /// Number of bits for KV cache quantization (nil = no quantization, 4 or 8 recommended for memory savings).
-    public var kvBits: Int?
-
-    /// Group size for KV cache quantization (default: 64).
-    public var kvGroupSize: Int
-
-    /// Step to begin using quantized KV cache (default: 0).
-    public var quantizedKVStart: Int
-
-    /// Maximum size of KV cache before rotation (nil = unlimited).
-    public var maxKVSize: Int?
-
-    /// Top-P sampling threshold (default: 0.95, matching LMStudio).
-    public var topP: Double
-
-    /// Temperature for sampling (default: 0.8, matching LMStudio).
-    public var temperature: Double
-
-    /// Repetition penalty factor (nil = disabled, 1.1 recommended).
-    public var repetitionPenalty: Double?
-
-    /// Number of tokens to consider for repetition penalty (default: 20).
-    public var repetitionContextSize: Int
-
-    /// Context window length.
-    public var contextLength: Int
-
-    /// Maximum tokens to generate per response.
-    public var maxTokens: Int
-
-    /// Prompt prefill step size (larger = faster prefill, more memory). Default: 512.
-    public var prefillStepSize: Int
-
-    public init(
-        kvBits: Int? = nil,
-        kvGroupSize: Int = 64,
-        quantizedKVStart: Int = 0,
-        maxKVSize: Int? = nil,
-        topP: Double = 0.95,
-        temperature: Double = 0.8,
-        repetitionPenalty: Double? = 1.1,
-        repetitionContextSize: Int = 20,
-        contextLength: Int = 8192,
-        maxTokens: Int = 2048,
-        prefillStepSize: Int = 512
-    ) {
-        self.kvBits = kvBits
-        self.kvGroupSize = kvGroupSize
-        self.quantizedKVStart = quantizedKVStart
-        self.maxKVSize = maxKVSize
-        self.topP = topP
-        self.temperature = temperature
-        self.repetitionPenalty = repetitionPenalty
-        self.repetitionContextSize = repetitionContextSize
-        self.contextLength = contextLength
-        self.maxTokens = maxTokens
-        self.prefillStepSize = prefillStepSize
-    }
-
-    /// Optimized configuration for memory-constrained systems (8GB RAM). Uses q8 KV cache quantization for quality with good memory savings.
-    public static var memoryOptimized: MLXConfiguration {
-        MLXConfiguration(
-            kvBits: 8,
-            kvGroupSize: 64,
-            quantizedKVStart: 0,
-            maxKVSize: 4096,
-            topP: 0.95,
-            temperature: 0.8,
-            repetitionPenalty: 1.1,
-            repetitionContextSize: 64,
-            contextLength: 4096,
-            maxTokens: 1024
-        )
-    }
-
-    /// Balanced configuration for systems with adequate RAM (16GB-24GB). Uses q8 KV cache quantization.
-    public static var balanced: MLXConfiguration {
-        MLXConfiguration(
-            kvBits: 8,
-            kvGroupSize: 64,
-            quantizedKVStart: 0,
-            maxKVSize: nil,
-            topP: 0.95,
-            temperature: 0.8,
-            repetitionPenalty: 1.1,
-            repetitionContextSize: 128,
-            contextLength: 16384,
-            maxTokens: 4096
-        )
-    }
-
-    /// High quality configuration for systems with ample RAM (32GB+). No KV cache quantization for maximum quality.
-    public static var highQuality: MLXConfiguration {
-        MLXConfiguration(
-            kvBits: nil,
-            kvGroupSize: 64,
-            quantizedKVStart: 0,
-            maxKVSize: nil,
-            topP: 0.95,
-            temperature: 0.8,
-            repetitionPenalty: 1.1,
-            repetitionContextSize: 256,
-            contextLength: 32768,
-            maxTokens: 8192
-        )
-    }
-}
 
 /// Supported AI provider types.
 public enum ProviderType: String, CaseIterable, Codable {
@@ -186,8 +71,6 @@ public enum ProviderType: String, CaseIterable, Codable {
     case gemini = "gemini"
     case minimax = "minimax"
     case openrouter = "openrouter"
-    case localLlama = "local-llama"
-    case localMLX = "local-mlx"
     case remoteLlama = "remote-llama"
     case ollamaCloud = "ollama-cloud"
     case zai = "zai"
@@ -212,8 +95,6 @@ public enum ProviderType: String, CaseIterable, Codable {
         case .gemini: return "Google Gemini"
         case .minimax: return "MiniMax"
         case .openrouter: return "OpenRouter"
-        case .localLlama: return "Local Models (llama.cpp)"
-        case .localMLX: return "Local Models (MLX)"
         case .remoteLlama: return "Remote llama.cpp"
         case .ollamaCloud: return "Ollama Cloud"
         case .zai: return "Z.AI (Chat)"
@@ -238,8 +119,6 @@ public enum ProviderType: String, CaseIterable, Codable {
         case .gemini: return "gemini"
         case .minimax: return "minimax"
         case .openrouter: return "openrouter"
-        case .localLlama: return "llama"
-        case .localMLX: return "mlx"
         case .remoteLlama: return "remote_llama"
         case .ollamaCloud: return "ollama_cloud"
         case .zai: return "zai"
@@ -253,7 +132,7 @@ public enum ProviderType: String, CaseIterable, Codable {
 
     public var requiresApiKey: Bool {
         switch self {
-        case .localLlama, .localMLX, .remoteLlama: return false
+        case .remoteLlama: return false
         case .openai, .githubCopilot, .deepseek, .gemini, .minimax, .openrouter, .ollamaCloud, .zai, .zaiCoding, .cheaperInference, .apiRoute, .martLLM, .custom: return true
         }
     }
@@ -290,7 +169,7 @@ public enum ProviderType: String, CaseIterable, Codable {
         case .cheaperInference: return "https://api.cheaperinference.com/v1"
         case .apiRoute: return "https://global.api-route.com/v1"
         case .martLLM: return "https://api.martllm.com/v1"
-        case .localLlama, .localMLX, .remoteLlama, .custom: return nil
+        case .remoteLlama, .custom: return nil
         }
     }
 
@@ -305,8 +184,6 @@ public enum ProviderType: String, CaseIterable, Codable {
         case .gemini: return "google"
         case .minimax: return "minimax"
         case .openrouter: return "openrouter"
-        case .localLlama: return "llama"
-        case .localMLX: return "mlx"
         case .remoteLlama: return "remote-llama"
         case .ollamaCloud: return "ollama"
         case .zai, .zaiCoding: return "zai"
@@ -336,10 +213,6 @@ public enum ProviderType: String, CaseIterable, Codable {
         case .openrouter:
             return []
 
-        case .localLlama:
-            return []
-        case .localMLX:
-            return []
         case .remoteLlama:
             return []
         case .ollamaCloud:
@@ -371,8 +244,6 @@ public enum ProviderType: String, CaseIterable, Codable {
         case .gemini: return 8192      // Gemini 1.5
         case .minimax: return 131072   // MiniMax M3 supports long output
         case .openrouter: return 8192  // Varies by model, reasonable default
-        case .localLlama: return 32768 // Local models can produce long output
-        case .localMLX: return 32768   // Local models can produce long output
         case .remoteLlama: return 32768 // Remote llama.cpp can produce long output
         case .ollamaCloud: return 8192
         case .zai: return 8192
@@ -393,8 +264,6 @@ public enum ProviderType: String, CaseIterable, Codable {
         case .gemini: return 0.7
         case .minimax: return 0.7
         case .openrouter: return 0.7
-        case .localLlama: return 0.7
-        case .localMLX: return 0.8       // MLX uses 0.8 per its balanced config
         case .remoteLlama: return 0.7
         case .ollamaCloud: return 0.7
         case .zai: return 1.0            // Z.AI recommended temp
@@ -409,7 +278,6 @@ public enum ProviderType: String, CaseIterable, Codable {
     /// Default timeout in seconds for this provider type.
     public var defaultTimeoutSeconds: Int {
         switch self {
-        case .localLlama, .localMLX: return 300  // Local models can be slow
         case .remoteLlama: return 300            // Remote servers may be slow
         case .openai, .githubCopilot, .deepseek, .gemini, .minimax, .openrouter: return 30
         case .ollamaCloud: return 60
@@ -424,7 +292,6 @@ public enum ProviderType: String, CaseIterable, Codable {
     /// Default retry count for this provider type.
     public var defaultRetryCount: Int {
         switch self {
-        case .localLlama, .localMLX: return 3  // Local models may need retries
         case .remoteLlama: return 3            // Remote servers may be flaky
         case .openai, .githubCopilot, .deepseek, .gemini, .minimax, .openrouter: return 2
         case .ollamaCloud: return 3
@@ -454,10 +321,6 @@ public enum ProviderType: String, CaseIterable, Codable {
         case .openrouter:
             return "arrow.triangle.merge"
 
-        case .localLlama:
-            return "laptopcomputer"
-        case .localMLX:
-            return "flame"
         case .remoteLlama:
             return "server.rack"
         case .ollamaCloud:
@@ -496,11 +359,6 @@ public enum ProviderType: String, CaseIterable, Codable {
         case .openrouter:
             return .teal
 
-        case .localLlama:
-            return .cyan
-
-        case .localMLX:
-            return .orange
         case .remoteLlama:
             return .indigo
         case .ollamaCloud:

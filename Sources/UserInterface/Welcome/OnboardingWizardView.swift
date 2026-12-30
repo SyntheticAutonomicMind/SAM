@@ -19,36 +19,15 @@ struct OnboardingWizardView: View {
     @State private var selectedPath: OnboardingPath? = nil
     @State private var showingPreferences: Bool = false
     @State private var preferencesSection: PreferencesSection = .apiEndpoints
-    @StateObject private var downloadManager: ModelDownloadManager
-    @State private var isDownloading: Bool = false
-    @State private var downloadingModelId: String = ""
-    
-    /// Computed property to get overall download progress
-    private var downloadProgressValue: Double {
-        guard !downloadingModelId.isEmpty else { return 0.0 }
-        
-        /// Get all downloads matching the model ID
-        let matchingDownloads = downloadManager.downloadProgress.filter { key, _ in
-            key.hasPrefix(downloadingModelId)
-        }
-        
-        guard !matchingDownloads.isEmpty else { return 0.0 }
-        
-        /// Calculate average progress across all files
-        let totalProgress = matchingDownloads.values.reduce(0.0, +)
-        return totalProgress / Double(matchingDownloads.count)
-    }
-    
     init(isPresented: Binding<Bool>) {
         self._isPresented = isPresented
-        self._downloadManager = StateObject(wrappedValue: ModelDownloadManager())
     }
     
     enum OnboardingPath {
         case cloudAI
-        case localModel
+        case localServer
     }
-    
+
     var body: some View {
         ScrollView {
             VStack(spacing: 32) {
@@ -62,8 +41,8 @@ struct OnboardingWizardView: View {
                     pathSelectionSection
                 } else if selectedPath == .cloudAI {
                     cloudAISection
-                } else if selectedPath == .localModel {
-                    localModelSection
+                } else if selectedPath == .localServer {
+                    localServerSection
                 }
                 
                 Spacer()
@@ -90,19 +69,15 @@ struct OnboardingWizardView: View {
     
     /// Check if configuration is complete and close wizard if so
     private func checkConfigurationAndClose() {
-        /// Check for local models
-        let modelManager = LocalModelManager.shared
-        let hasLocalModels = !modelManager.getModels().isEmpty
-        
         /// Check for configured providers
         let hasProviders = UserDefaults.standard.dictionaryRepresentation().keys.contains { key in
             key.starts(with: "provider_config_")
         }
         
-        logger.info("Configuration check: hasModels=\(hasLocalModels), hasProviders=\(hasProviders)")
+        logger.info("Configuration check: hasProviders=\(hasProviders)")
         
-        /// If either models or providers exist, configuration is complete
-        if hasLocalModels || hasProviders {
+        /// If a provider is configured, configuration is complete
+        if hasProviders {
             logger.info("Configuration complete, closing onboarding wizard")
             hasSeenWelcomeScreen = true
             isPresented = false
@@ -148,20 +123,20 @@ struct OnboardingWizardView: View {
                     }
                 }
                 
-                /// Local Model Option
+                /// Local Server Option
                 OnboardingPathCard(
-                    icon: "cpu.fill",
-                    title: "Download Local Model",
-                    description: "Run AI models privately on your Mac",
+                    icon: "server.rack",
+                    title: "Connect a Local Server",
+                    description: "Point SAM at a model server on this Mac or your network",
                     benefits: [
                         "100% private & offline",
                         "No API costs",
-                        "Apple Silicon optimized"
+                        "Your server, your model"
                     ],
                     isSelected: false
                 ) {
                     withAnimation {
-                        selectedPath = .localModel
+                        selectedPath = .localServer
                     }
                 }
             }
@@ -241,9 +216,9 @@ struct OnboardingWizardView: View {
         .frame(maxWidth: 600)
     }
     
-    // MARK: - Local Model Section
+    // MARK: - Local Server Section
     
-    private var localModelSection: some View {
+    private var localServerSection: some View {
         VStack(spacing: 24) {
             HStack {
                 Button(action: { withAnimation { selectedPath = nil } }) {
@@ -256,233 +231,52 @@ struct OnboardingWizardView: View {
             }
             
             VStack(spacing: 16) {
-                Image(systemName: "cpu.fill")
+                Image(systemName: "server.rack")
                     .font(.system(size: 48))
                     .foregroundColor(.accentColor)
                 
-                Text("Recommended Model for Your Mac")
+                Text("Connect to a Local Server")
                     .font(.title2)
                     .fontWeight(.semibold)
                 
-                Text("Based on your \(SystemCapabilities.current.physicalMemoryGB)GB RAM")
+                Text("Run the model in a server on this Mac or elsewhere on your network, and point SAM at it.")
+                    .foregroundColor(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+            
+            VStack(alignment: .leading, spacing: 16) {
+                Text("SAM is the client - the server hosts the model.")
+                    .font(.subheadline)
+                    .fontWeight(.semibold)
+                
+                VStack(alignment: .leading, spacing: 10) {
+                    FeatureBadge(icon: "checkmark.circle.fill", text: "llama-server (llama.cpp): add as Remote llama.cpp")
+                    FeatureBadge(icon: "checkmark.circle.fill", text: "Ollama, LM Studio, vLLM: add as Custom")
+                }
+                
+                Text("Give SAM the server's URL, for example http://localhost:8080/v1, and the model name the server lists.")
+                    .font(.caption)
                     .foregroundColor(.secondary)
             }
+            .padding()
+            .background(Color(nsColor: .controlBackgroundColor).opacity(0.5))
+            .cornerRadius(12)
             
-            recommendedModelCard
-            if isDownloading {
-                VStack(spacing: 12) {
-                    ProgressView(value: downloadProgressValue, total: 1.0)
-                        .frame(maxWidth: 300)
-                    
-                    if downloadProgressValue > 0 && downloadProgressValue < 1.0 {
-                        Text("Downloading: \(Int(downloadProgressValue * 100))%")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                    } else {
-                        Text("Preparing download...")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                    }
-                }
-                .padding()
-            } else {
-                VStack(spacing: 12) {
-                    Button(action: {
-                        downloadRecommendedModel()
-                    }) {
-                        Text("Download Model")
-                            .font(.headline)
-                            .foregroundColor(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding()
-                            .background(Color.accentColor)
-                            .cornerRadius(10)
-                    }
-                    .buttonStyle(.plain)
-                    
-                    Button(action: {
-                        preferencesSection = .localModels
-                        showingPreferences = true
-                    }) {
-                        Text("Choose a different model")
-                            .font(.subheadline)
-                            .foregroundColor(.secondary)
-                    }
-                    .buttonStyle(.plain)
-                }
+            Button(action: {
+                preferencesSection = .apiEndpoints
+                showingPreferences = true
+            }) {
+                Text("Add a Server")
+                    .font(.headline)
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding()
+                    .background(Color.accentColor)
+                    .cornerRadius(10)
             }
+            .buttonStyle(.plain)
         }
         .frame(maxWidth: 600)
-    }
-    
-    private func downloadRecommendedModel() {
-        isDownloading = true
-        
-        /// Get recommended model based on RAM
-        let ramGB = SystemCapabilities.current.physicalMemoryGB
-        let (modelRepo, modelFile) = getRecommendedModelDownload(for: ramGB)
-        
-        /// Set the downloading model ID for progress tracking
-        downloadingModelId = modelRepo
-        
-        /// Search for model on HuggingFace using direct API call with mlx filter
-        Task {
-            do {
-                logger.info("Searching for model: \(modelRepo) with mlx filter")
-                
-                /// Use HuggingFaceGGUFClient directly with mlx filter
-                let client = HuggingFaceGGUFClient()
-                
-                /// Manually construct URL with mlx filter
-                var components = URLComponents(string: "https://huggingface.co/api/models")!
-                components.queryItems = [
-                    URLQueryItem(name: "search", value: modelRepo),
-                    URLQueryItem(name: "filter", value: "mlx"),
-                    URLQueryItem(name: "limit", value: "30"),
-                    URLQueryItem(name: "sort", value: "downloads"),
-                    URLQueryItem(name: "direction", value: "-1")
-                ]
-                
-                guard let url = components.url else {
-                    throw NSError(domain: "OnboardingWizard", code: -1, userInfo: [NSLocalizedDescriptionKey: "Invalid URL"])
-                }
-                
-                logger.info("Search URL: \(url.absoluteString)")
-                
-                let (data, _) = try await URLSession.shared.data(from: url)
-                let models = try JSONDecoder().decode([HFModel].self, from: data)
-                
-                logger.info("Found \(models.count) models")
-                
-                /// Find the exact model
-                if let searchResult = models.first(where: { $0.modelId == modelRepo }) {
-                    /// Get full model details with siblings array populated
-                    logger.info("Fetching full model details for: \(modelRepo)")
-                    let model = try await client.getModelInfo(repoId: modelRepo)
-                    
-                    /// For MLX models, find any safetensors file to trigger download
-                    if let siblings = model.siblings,
-                       let safetensorsFile = siblings.first(where: { $0.rfilename.hasSuffix(".safetensors") }) {
-                        logger.info("Starting download: \(safetensorsFile.rfilename) (+ related files)")
-                        await downloadManager.downloadModelWithRelatedFiles(model: model, file: safetensorsFile)
-                        
-                        /// Mark setup complete
-                        await MainActor.run {
-                            hasSeenWelcomeScreen = true
-                            isPresented = false
-                        }
-                    } else {
-                        logger.error("No safetensors file found in model")
-                        await MainActor.run {
-                            isDownloading = false
-                        }
-                    }
-                } else {
-                    logger.error("Model not found: \(modelRepo)")
-                    await MainActor.run {
-                        isDownloading = false
-                    }
-                }
-            } catch {
-                logger.error("Download failed: \(error.localizedDescription)")
-                await MainActor.run {
-                    isDownloading = false
-                }
-            }
-        }
-    }
-    
-    private func getRecommendedModelDownload(for ramGB: Int) -> (repo: String, file: String) {
-        switch ramGB {
-        case 0..<12:
-            /// Qwen3-4B MLX 8-bit (for 8GB RAM)
-            return ("Qwen/Qwen3-4B-MLX-8bit", "model.safetensors")
-        case 12..<28:
-            /// Qwen3-8B MLX 8-bit (for 16GB RAM)
-            return ("Qwen/Qwen3-8B-MLX-8bit", "model.safetensors")
-        case 28..<64:
-            /// Qwen3-14B MLX 8-bit (for 32GB RAM)
-            return ("Qwen/Qwen3-14B-MLX-8bit", "model.safetensors")
-        default:
-            /// Qwen3-32B MLX 8-bit (for 64GB+ RAM)
-            return ("Qwen/Qwen3-32B-MLX-8bit", "model.safetensors")
-        }
-    }
-    
-    private var recommendedModelCard: some View {
-        let ramGB = SystemCapabilities.current.physicalMemoryGB
-        let (modelName, modelSize, contextWindow, description) = getRecommendedModel(for: ramGB)
-        
-        return VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(modelName)
-                        .font(.title3)
-                        .fontWeight(.semibold)
-                    
-                    Text(description)
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
-                }
-                
-                Spacer()
-                
-                VStack(alignment: .trailing, spacing: 4) {
-                    Text(modelSize)
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                    
-                    Text("\(contextWindow) context")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
-            }
-            
-            Divider()
-            
-            VStack(alignment: .leading, spacing: 8) {
-                FeatureBadge(icon: "checkmark.circle.fill", text: "Tool support enabled")
-                FeatureBadge(icon: "checkmark.circle.fill", text: "FP8/FP16 precision")
-                FeatureBadge(icon: "checkmark.circle.fill", text: "Apple Silicon optimized")
-                FeatureBadge(icon: "checkmark.circle.fill", text: "100% private & offline")
-            }
-        }
-        .padding(20)
-        .background(Color(nsColor: .controlBackgroundColor).opacity(0.5))
-        .cornerRadius(12)
-    }
-    
-    private func getRecommendedModel(for ramGB: Int) -> (name: String, size: String, context: String, description: String) {
-        switch ramGB {
-        case 0..<12:
-            return (
-                "Qwen3-4B MLX 8-bit",
-                "~3GB download",
-                "16k",
-                "Fast, capable model optimized for 8GB systems"
-            )
-        case 12..<28:
-            return (
-                "Qwen3-8B MLX 8-bit",
-                "~6GB download",
-                "32k",
-                "Balanced model with excellent capabilities"
-            )
-        case 28..<64:
-            return (
-                "Qwen3-14B MLX 8-bit",
-                "~10GB download",
-                "32k",
-                "Powerful model for 32GB systems with enhanced reasoning"
-            )
-        default:
-            return (
-                "Qwen3-32B MLX 8-bit",
-                "~24GB download",
-                "32k",
-                "Most capable model for systems with 64GB+ RAM"
-            )
-        }
     }
     
     // MARK: - Supporting Views

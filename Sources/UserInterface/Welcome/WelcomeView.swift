@@ -191,26 +191,20 @@ struct WelcomeView: View {
     }
     
     private func checkIfOnboardingNeeded() {
-        /// Check if user has any local models installed
-        /// Use LocalModelManager to check models directory
-        let modelManager = LocalModelManager.shared
-        let models = modelManager.getModels()
-        let hasLocalModels = !models.isEmpty
-        
         /// Check if user has any configured providers
         /// Check if there are any saved provider IDs in UserDefaults
         let savedProviderIds = UserDefaults.standard.stringArray(forKey: "saved_provider_ids") ?? []
         let hasProviders = !savedProviderIds.isEmpty
         
-        /// Show onboarding wizard if no models AND no providers
-        showOnboarding = !hasLocalModels && !hasProviders
+        /// Show onboarding wizard if no provider is configured
+        showOnboarding = !hasProviders
         
-        logger.info("ONBOARDING_CHECK: hasLocalModels=\(hasLocalModels) (count=\(models.count)), hasProviders=\(hasProviders) (ids=\(savedProviderIds)), showOnboarding=\(showOnboarding)")
+        logger.info("ONBOARDING_CHECK: hasProviders=\(hasProviders) (ids=\(savedProviderIds)), showOnboarding=\(showOnboarding)")
         
         if showOnboarding {
-            logger.info("No models or providers configured - showing onboarding wizard")
+            logger.info("No providers configured - showing onboarding wizard")
         } else {
-            logger.info("Models or providers found - showing standard welcome screen")
+            logger.info("Providers found - showing standard welcome screen")
         }
     }
 }

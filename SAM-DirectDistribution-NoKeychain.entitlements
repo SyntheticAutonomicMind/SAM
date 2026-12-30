@@ -4,15 +4,15 @@
 <dict>
 	<!-- Hardened Runtime Entitlements for Direct Distribution -->
 	
-	<!-- Allow JIT compilation (required for MLX and llama.cpp) -->
+	<!-- Hardened runtime toggles: added for the in-process llama.cpp/MLX engines, which SAM no longer hosts. -->
 	<key>com.apple.security.cs.allow-jit</key>
 	<true/>
 	
-	<!-- Allow unsigned executable memory (required for MLX Metal kernels) -->
+	<!-- Hardened runtime toggle kept for signed builds (was for MLX Metal) -->
 	<key>com.apple.security.cs.allow-unsigned-executable-memory</key>
 	<true/>
 	
-	<!-- Disable library validation (required for loading llama.cpp framework) -->
+	<!-- Hardened runtime toggle kept for signed builds (was for llama framework) -->
 	<key>com.apple.security.cs.disable-library-validation</key>
 	<true/>
 	

@@ -18,10 +18,6 @@ let package = Package(
             targets: ["ConversationEngine"]
         ),
         .library(
-            name: "MLXIntegration",
-            targets: ["MLXIntegration"]
-        ),
-        .library(
             name: "UserInterface",
             targets: ["UserInterface"]
         ),
@@ -51,15 +47,6 @@ let package = Package(
         )
     ],
     dependencies: [
-        // MLX Swift for Apple Silicon AI acceleration
-        .package(url: "https://github.com/ml-explore/mlx-swift", from: "0.32.3"),
-
-        // MLX Swift LM - LLMs and VLMs with MLX Swift (split from mlx-swift-examples)
-        .package(url: "https://github.com/ml-explore/mlx-swift-lm", from: "3.32.3"),
-
-        // Transformers and tokenization support
-        .package(url: "https://github.com/huggingface/swift-transformers", from: "1.3.5"),
-
         // Swift Crypto for security operations
         .package(url: "https://github.com/apple/swift-crypto", from: "4.5.2"),
 
@@ -79,18 +66,11 @@ let package = Package(
         .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.9.0")
     ],
     targets: [
-        // Binary target for llama.cpp XCFramework (built by Makefile)
-        .binaryTarget(
-            name: "llama",
-            path: "external/llama.cpp/build-apple/llama.xcframework"
-        ),
-
         // Main executable target
         .executableTarget(
             name: "SAM",
             dependencies: [
                 "ConversationEngine",
-                "MLXIntegration",
                 "UserInterface",
                 "ConfigurationSystem",
                 "APIFramework",
@@ -111,25 +91,6 @@ let package = Package(
                 .product(name: "Logging", package: "swift-log")
             ],
             path: "Sources/ConversationEngine"
-        ),
-
-        // MLX and model management
-        .target(
-            name: "MLXIntegration",
-            dependencies: [
-                .product(name: "MLX", package: "mlx-swift"),
-                .product(name: "MLXNN", package: "mlx-swift"),
-                .product(name: "MLXRandom", package: "mlx-swift"),
-                .product(name: "MLXFFT", package: "mlx-swift"),
-                .product(name: "MLXOptimizers", package: "mlx-swift"),
-                .product(name: "MLXLLM", package: "mlx-swift-lm"),
-                .product(name: "MLXLMCommon", package: "mlx-swift-lm"),
-                .product(name: "Transformers", package: "swift-transformers"),
-                .product(name: "Logging", package: "swift-log"),
-                .product(name: "Crypto", package: "swift-crypto"),
-                "ConfigurationSystem"
-            ],
-            path: "Sources/MLXIntegration"
         ),
 
         // SwiftUI user interface (NO multi-pane navigation)
@@ -174,10 +135,8 @@ let package = Package(
         .target(
             name: "APIFramework",
             dependencies: [
-                "llama",
                 "ConversationEngine",
                 "ConfigurationSystem",
-                "MLXIntegration",
                 "SharedData",
                 "SecurityFramework",
                 .product(name: "Logging", package: "swift-log"),

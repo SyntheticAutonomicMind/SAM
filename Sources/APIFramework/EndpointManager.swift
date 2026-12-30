@@ -30,18 +30,9 @@ public class EndpointManager: ObservableObject {
     private var providers: [String: AIProvider] = [:]
     private var providerConfigs: [String: ProviderConfiguration] = [:]
 
-    /// Local model manager.
-    private var localModelManager: LocalModelManager?
-
-    /// Track currently active local model provider for lifecycle management.
-    private var activeLocalProvider: (identifier: String, provider: Any)?
-
     /// Load balancing and fallback.
     private var loadBalancer: LoadBalancer = RoundRobinLoadBalancer()
     private var fallbackChains: [String: [String]] = [:]
-
-    /// Model loading state tracking (for local models).
-    @Published public var modelLoadingStatus: [String: ModelLoadingState] = [:]
 
     /// A capability table plus when it was learned.
     private struct CachedCapabilities {
@@ -56,16 +47,6 @@ public class EndpointManager: ObservableObject {
     /// queried first answer for all of them.
     private var remoteLlamaCapabilityCache: [String: CachedCapabilities] = [:]
     private let remoteLlamaCacheValidityDuration: TimeInterval = 3600  // 1 hour
-
-    /// Simple boolean properties for UI reactivity (SwiftUI observes these better than dictionaries).
-    @Published public var isAnyModelLoading: Bool = false
-    @Published public var currentLoadingModelName: String?
-
-    public enum ModelLoadingState: Equatable {
-        case notLoaded
-        case loading(modelName: String)
-        case loaded
-    }
 
     /// GitHub Copilot model metadata lookup cache (category + vendor)
     /// Cache expires after 10 minutes
@@ -84,18 +65,6 @@ public class EndpointManager: ObservableObject {
         /// Prefetch GitHub Copilot model metadata so it's available when user opens model picker
         prefetchGitHubCopilotMetadata()
 
-        /// Listen for local model changes to enable hot reload
-        NotificationCenter.default.addObserver(
-            forName: .localModelsDidChange,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor in
-                guard let self = self else { return }
-                self.logger.info("Hot reload: Local models changed, reloading provider configurations")
-                await self.reloadProviderConfigurations()
-            }
-        }
     }
 
     /// Asynchronously initialize the endpoint manager — sets up provider instances
@@ -187,11 +156,6 @@ public class EndpointManager: ObservableObject {
             }
         }
 
-        // 3. Check local models (MLX/GGUF)
-        if isLocalModel(modelId) {
-            contextWindow = await getLocalModelContextSize(modelName: modelId)
-        }
-
         // CRITICAL FIX: Handle remote_llama/ models — fetch context sizes from the server.
         // Previously these models fell through to getDefaultContextWindow which
         // didn't recognize the prefix, resulting in nil context (displayed as 2048).
@@ -200,8 +164,6 @@ public class EndpointManager: ObservableObject {
         if contextWindow == nil, modelId.hasPrefix("remote_llama/") {
             contextWindow = await getRemoteLlamaContextSize(for: modelId)
         }
-
-        // 4. Apply known defaults for popular models
 
         // 4. Apply known defaults for popular models
         if contextWindow == nil {
@@ -290,201 +252,6 @@ public class EndpointManager: ObservableObject {
         }
     }
 
-    /// Get max context size for a local model by reading its config files Returns context size in tokens, or nil if unable to determine.
-    public func getLocalModelContextSize(modelName: String) async -> Int? {
-        let modelsDir = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Caches/sam/models")
-
-        /// Model name might be just "Qwen3-8B-MLX-8bit" or full path "lmstudio-community/Qwen3-8B-MLX-8bit"
-        /// We need to search all provider directories for the model config.
-        let fileManager = FileManager.default
-
-        /// First, try the modelName as a full path (if it contains a provider prefix)
-        if modelName.contains("/") {
-            let modelDir = modelsDir.appendingPathComponent(modelName)
-            let fullConfigPath = modelDir.appendingPathComponent("config.json")
-
-            /// Try MLX config.json first
-            if fileManager.fileExists(atPath: fullConfigPath.path) {
-                if let contextSize = readMLXConfigContextSize(from: fullConfigPath, modelName: modelName) {
-                    return contextSize
-                }
-            }
-
-            /// Check if this is a GGUF model directory (contains .gguf files)
-            if fileManager.fileExists(atPath: modelDir.path) {
-                if let ggufContextSize = checkForGGUFModel(in: modelDir, modelName: modelName) {
-                    return ggufContextSize
-                }
-            }
-        }
-
-        /// Search all provider directories for the model
-        do {
-            let providers = try fileManager.contentsOfDirectory(at: modelsDir, includingPropertiesForKeys: [.isDirectoryKey])
-            for providerDir in providers {
-                guard providerDir.hasDirectoryPath else { continue }
-                /// Skip hidden directories
-                guard !providerDir.lastPathComponent.hasPrefix(".") else { continue }
-
-                /// Check if this provider has a model matching our modelName
-                let strippedModelName = modelName.components(separatedBy: "/").last ?? modelName
-                let modelDir = providerDir.appendingPathComponent(strippedModelName)
-                let configPath = modelDir.appendingPathComponent("config.json")
-
-                if fileManager.fileExists(atPath: configPath.path) {
-                    if let contextSize = readMLXConfigContextSize(from: configPath, modelName: modelName) {
-                        return contextSize
-                    }
-                }
-
-                /// Check if it's a GGUF model
-                if fileManager.fileExists(atPath: modelDir.path) {
-                    if let ggufContextSize = checkForGGUFModel(in: modelDir, modelName: modelName) {
-                        return ggufContextSize
-                    }
-                }
-
-                /// Also check for subdirectories matching model name (case-insensitive)
-                if let subDirs = try? fileManager.contentsOfDirectory(at: providerDir, includingPropertiesForKeys: [.isDirectoryKey]) {
-                    for subDir in subDirs {
-                        if subDir.lastPathComponent.lowercased() == strippedModelName.lowercased() {
-                            let configPath = subDir.appendingPathComponent("config.json")
-                            if fileManager.fileExists(atPath: configPath.path) {
-                                if let contextSize = readMLXConfigContextSize(from: configPath, modelName: modelName) {
-                                    return contextSize
-                                }
-                            }
-                            /// Check for GGUF files in this subdirectory
-                            if let ggufContextSize = checkForGGUFModel(in: subDir, modelName: modelName) {
-                                return ggufContextSize
-                            }
-                        }
-                    }
-                }
-            }
-        } catch {
-            logger.warning("LOCAL_MODEL_CONTEXT: Failed to enumerate model directories: \(error)")
-        }
-
-        /// Try GGUF model - check if file name ends in .gguf
-        if modelName.lowercased().hasSuffix(".gguf") {
-            let path = modelsDir.appendingPathComponent(modelName).path
-            if let declared = ModelProfiler.readContextLength(at: path) {
-                logger.info("LOCAL_MODEL_CONTEXT: GGUF \(modelName) declares \(declared) tokens")
-                return declared
-            }
-            logger.warning("LOCAL_MODEL_CONTEXT: GGUF \(modelName) declares no context length")
-            return nil
-        }
-
-        logger.warning("LOCAL_MODEL_CONTEXT: Unable to determine context size for \(modelName)")
-        return nil
-    }
-
-    /// Context length declared by a GGUF file in a directory.
-    ///
-    /// Used to return 32768 for any directory containing a .gguf file, on the
-    /// theory that "most modern models support 32k+". The file itself states the
-    /// number, so read it: a 4k model no longer gets budgeted 8x what it has, and
-    /// a 262k model no longer gets clipped to 32k. Sharded models store the
-    /// window in the first shard (or the only one), so sorting by name and
-    /// reading until one answers is correct and cheap - headers only, no load.
-    private func checkForGGUFModel(in directory: URL, modelName: String) -> Int? {
-        let fileManager = FileManager.default
-        guard let contents = try? fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else {
-            return nil
-        }
-
-        let ggufFiles = contents
-            .filter { $0.pathExtension.lowercased() == "gguf" }
-            .sorted { $0.lastPathComponent < $1.lastPathComponent }
-
-        for file in ggufFiles {
-            if let declared = ModelProfiler.readContextLength(at: file.path) {
-                logger.info("LOCAL_MODEL_CONTEXT: \(file.lastPathComponent) declares \(declared) tokens")
-                return declared
-            }
-        }
-
-        if !ggufFiles.isEmpty {
-            logger.warning("LOCAL_MODEL_CONTEXT: \(ggufFiles.count) GGUF file(s) in \(directory.lastPathComponent), none declare a context length")
-        }
-        return nil
-    }
-
-    /// Resolve a local model name (provider-style identifier like
-    /// `llama/lmstudio-community_Qwen3-8B-Instruct-GGUQ`) to its on-disk
-    /// GGUF path or MLX directory, so callers can feed it to
-    /// `ModelProfiler.profileModel` / `profileMLX`. Returns nil when the
-    /// model isn't a local llama.cpp/MLX model or can't be located.
-    ///
-    /// Reuses the same directory scan as `getLocalModelContextSize`; kept
-    /// separate so the context-size path doesn't need to change shape.
-    public func getLocalModelPath(modelName: String) -> String? {
-        let modelsDir = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Caches/sam/models")
-        let fileManager = FileManager.default
-        let stripped = modelName.components(separatedBy: "/").last ?? modelName
-
-        // GGUF file path form: "llama/Qwen3-8B-Instruct-Q4_K_M.gguf".
-        if modelName.lowercased().hasSuffix(".gguf") {
-            let direct = modelsDir.appendingPathComponent(modelName).path
-            if fileManager.fileExists(atPath: direct) { return direct }
-        }
-
-        // Directory form: search provider dirs, then subdirectories.
-        let providerPrefixes: [String] = modelName.contains("/")
-            ? [String(modelName.split(separator: "/", maxSplits: 1)[0])]
-            : []
-
-        let providers: [URL]
-        if !providerPrefixes.isEmpty {
-            providers = providerPrefixes.compactMap {
-                modelsDir.appendingPathComponent($0, isDirectory: true)
-            }.filter { fileManager.fileExists(atPath: $0.path) }
-        } else {
-            // Search all provider dirs.
-            guard let entries = try? fileManager.contentsOfDirectory(
-                at: modelsDir, includingPropertiesForKeys: [.isDirectoryKey]
-            ) else { return nil }
-            providers = entries.filter { $0.hasDirectoryPath }
-                .filter { !fileManager.fileExists(atPath: $0.appendingPathComponent(stripped, isDirectory: true).path) == false }
-        }
-
-        for providerDir in providers {
-            let modelDir = providerDir.appendingPathComponent(stripped)
-            // Direct GGUF file.
-            if fileManager.fileExists(atPath: modelDir.path),
-               fileManager.fileExists(atPath: modelDir.path) && modelDir.pathExtension.lowercased() == "gguf" {
-                return modelDir.lastPathComponent == stripped ? modelDir.path : nil
-            }
-            // Directory containing a GGUF or MLX config.
-            if fileManager.fileExists(atPath: modelDir.path) {
-                if let contents = try? fileManager.contentsOfDirectory(at: modelDir, includingPropertiesForKeys: nil),
-                   contents.contains(where: { $0.pathExtension.lowercased() == "gguf" }) {
-                    return contents.first { $0.pathExtension.lowercased() == "gguf" }!.path
-                }
-                if fileManager.fileExists(atPath: modelDir.appendingPathComponent("config.json").path) {
-                    return modelDir.path  // MLX directory
-                }
-            }
-            // Subdirectories (case-insensitive match).
-            if let subDirs = try? fileManager.contentsOfDirectory(at: providerDir, includingPropertiesForKeys: nil) {
-                for sub in subDirs where sub.lastPathComponent.lowercased() == stripped.lowercased() {
-                    if fileManager.fileExists(atPath: sub.appendingPathComponent("config.json").path) {
-                        return sub.path
-                    }
-                    if let ggufs = try? fileManager.contentsOfDirectory(at: sub, includingPropertiesForKeys: nil),
-                       let gguf = ggufs.first(where: { $0.pathExtension.lowercased() == "gguf" }) {
-                        return gguf.path
-                    }
-                }
-            }
-        }
-        return nil
-    }
-
     // MARK: - Remote Llama Context Size
 
     /// Fetch and cache context sizes from the remote llama.cpp server.
@@ -534,21 +301,6 @@ public class EndpointManager: ObservableObject {
         }
     }
 
-    /// Helper to read max_position_embeddings from MLX config.json
-    private func readMLXConfigContextSize(from configPath: URL, modelName: String) -> Int? {
-        do {
-            let data = try Data(contentsOf: configPath)
-            if let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let maxPos = json["max_position_embeddings"] as? Int {
-                logger.debug("LOCAL_MODEL_CONTEXT: Read \(modelName) context size: \(maxPos) tokens from MLX config at \(configPath.path)")
-                return maxPos
-            }
-        } catch {
-            logger.warning("LOCAL_MODEL_CONTEXT: Failed to read MLX config for \(modelName): \(error)")
-        }
-        return nil
-    }
-
     /// The provider that owns `modelId`, for classification.
     ///
     /// Mirrors the resolution of `getProviderTypeForModel` exactly: local models
@@ -577,88 +329,6 @@ public class EndpointManager: ObservableObject {
     /// string and invites substring matching.
     public func deployment(forModel modelId: String) -> ProviderDeployment? {
         ownerProvider(forModel: modelId)?.deployment
-    }
-
-    /// Check if a model is a local model (MLX or GGUF) Returns true for local models, false for API-based models.
-    /// CRITICAL FIX: Previously used `.contains("LlamaProvider")` which incorrectly matched
-    /// `RemoteLlamaProvider` (a remote provider). Changed to exact type matching to
-    /// distinguish local LlamaProvider from RemoteLlamaProvider.
-    public func isLocalModel(_ modelId: String) -> Bool {
-        deployment(forModel: modelId)?.isLocal ?? false
-    }
-
-    /// Load a local model into memory and return its capabilities.
-    public func loadLocalModel(_ modelId: String) async throws -> ModelCapabilities {
-        logger.info("ENDPOINT_MANAGER: Loading local model: \(modelId)")
-
-        guard let provider = providers[modelId] else {
-            logger.error("ENDPOINT_MANAGER: No provider found for modelId: \(modelId)")
-            logger.debug("ENDPOINT_MANAGER: Available providers: \(providers.keys.joined(separator: ", "))")
-            throw EndpointManagerError.noProviderAvailable(model: modelId)
-        }
-
-        logger.debug("ENDPOINT_MANAGER: Found provider: \(type(of: provider)) for model: \(modelId)")
-
-        /// Update loading state.
-        await MainActor.run {
-            modelLoadingStatus[modelId] = .loading(modelName: modelId)
-            isAnyModelLoading = true
-            currentLoadingModelName = modelId
-            objectWillChange.send()
-        }
-
-        do {
-            let capabilities = try await provider.loadModel()
-
-            /// Update state to loaded.
-            await MainActor.run {
-                modelLoadingStatus[modelId] = .loaded
-                isAnyModelLoading = false
-                currentLoadingModelName = nil
-                objectWillChange.send()
-            }
-
-            logger.debug("ENDPOINT_MANAGER: Model loaded successfully: \(modelId)")
-            return capabilities
-        } catch {
-            /// Reset state on error.
-            await MainActor.run {
-                modelLoadingStatus[modelId] = .notLoaded
-                isAnyModelLoading = false
-                currentLoadingModelName = nil
-                objectWillChange.send()
-            }
-
-            logger.error("ENDPOINT_MANAGER: Failed to load model \(modelId): \(error)")
-            throw error
-        }
-    }
-
-    /// Eject (unload) a local model from memory.
-    public func ejectLocalModel(_ modelId: String) async {
-        logger.info("ENDPOINT_MANAGER: Ejecting local model: \(modelId)")
-
-        guard let provider = providers[modelId] else {
-            logger.warning("ENDPOINT_MANAGER: No provider found for model: \(modelId)")
-            return
-        }
-
-        await provider.unload()
-        await MainActor.run {
-            modelLoadingStatus[modelId] = .notLoaded
-            objectWillChange.send()
-        }
-
-        logger.info("ENDPOINT_MANAGER: Model ejected: \(modelId)")
-    }
-
-    /// Get the loading status of a model.
-    public func getModelLoadingStatus(_ modelId: String) async -> Bool {
-        guard let provider = providers[modelId] else {
-            return false
-        }
-
-        return await provider.getLoadedStatus()
     }
 
     /// Process NON-STREAMING chat completion (INTERNAL USE ONLY) ERROR: WARNING: This is for internal tool processing only, NOT user-facing responses SAM uses streaming-first architecture - user responses should use processStreamingChatCompletion.
@@ -743,33 +413,30 @@ public class EndpointManager: ObservableObject {
             do {
                 let providerModels = try await provider.getAvailableModels()
 
-                /// For remote providers (OpenAI, etc.), prefix models with normalized provider name For local providers, they already return provider/model format.
+                /// Prefix a bare catalogue id with the provider's normalized name.
+                /// An id that already carries a segment (`vendor/model` from an
+                /// aggregator, or a file path from a local server) is left alone -
+                /// the provider listed it that way.
                 let providerType = provider.config.providerType
-                let shouldPrefixModels = ![.localLlama, .localMLX].contains(providerType)
-
-                if shouldPrefixModels {
-                    let normalizedProviderName = providerType.normalizedProviderName
-                    let prefixedModels = providerModels.data.map { model -> ServerOpenAIModel in
-                        /// Only prefix if not already prefixed.
-                        let newId = model.id.contains("/") ? model.id : "\(normalizedProviderName)/\(model.id)"
-                        // CRITICAL FIX: Pass through contextWindow and other capability fields
-                        // that were previously dropped when creating the prefixed model.
-                        return ServerOpenAIModel(
-                            id: newId,
-                            object: model.object,
-                            created: model.created,
-                            ownedBy: model.ownedBy,
-                            contextWindow: model.contextWindow,
-                            maxCompletionTokens: model.maxCompletionTokens,
-                            maxRequestTokens: model.maxRequestTokens,
-                            category: model.category,
-                            vendor: model.vendor
-                        )
-                    }
-                    allModels.append(contentsOf: prefixedModels)
-                } else {
-                    allModels.append(contentsOf: providerModels.data)
+                let normalizedProviderName = providerType.normalizedProviderName
+                let prefixedModels = providerModels.data.map { model -> ServerOpenAIModel in
+                    /// Only prefix if not already prefixed.
+                    let newId = model.id.contains("/") ? model.id : "\(normalizedProviderName)/\(model.id)"
+                    // CRITICAL FIX: Pass through contextWindow and other capability fields
+                    // that were previously dropped when creating the prefixed model.
+                    return ServerOpenAIModel(
+                        id: newId,
+                        object: model.object,
+                        created: model.created,
+                        ownedBy: model.ownedBy,
+                        contextWindow: model.contextWindow,
+                        maxCompletionTokens: model.maxCompletionTokens,
+                        maxRequestTokens: model.maxRequestTokens,
+                        category: model.category,
+                        vendor: model.vendor
+                    )
                 }
+                allModels.append(contentsOf: prefixedModels)
             } catch {
                 logger.warning("Failed to get models from \(provider.identifier): \(error)")
                 /// Continue with other providers.
@@ -806,14 +473,6 @@ public class EndpointManager: ObservableObject {
         /// Ensure CredentialStore is ready before fetching API keys.
         await CredentialStore.shared.waitUntilReady()
 
-        /// Use shared local model manager instance.
-        localModelManager = LocalModelManager.shared
-
-        /// Migrate existing models to type/provider/model structure.
-        if localModelManager != nil {
-            /// Models have already been migrated to provider/model structure by migrate_models.sh No need for runtime migration anymore.
-        }
-
         /// Load providers from configuration or create defaults.
         logger.debug("Loading providers with default configurations")
         for providerType in ProviderType.allCases {
@@ -829,120 +488,14 @@ public class EndpointManager: ObservableObject {
                 config.apiKey = await CredentialStore.shared.providerAPIKey(for: providerId)
             }
 
-            /// For local llama, populate models from LocalModelManager.
-            if providerType == .localLlama, let modelManager = localModelManager {
-                config.models = modelManager.getAvailableModels()
-                logger.debug("Found \(config.models.count) local GGUF models")
-            }
-
             /// Only create provider if it has API key or doesn't require one.
             /// GitHub Copilot also accepts device flow tokens from CopilotTokenStore.
             let requiresKey = providerType.requiresApiKey
             let hasAuth = config.apiKey != nil ||
                 (providerType == .githubCopilot && CopilotTokenStore.shared.isSignedIn)
             if !requiresKey || hasAuth {
-                /// For local llama, create one provider per model using registry identifiers.
-                if providerType == .localLlama {
-                    if let modelManager = localModelManager {
-                        let registryModels = modelManager.getAllRegistryModels()
-                        /// Filter for GGUF files only (llama.cpp provider).
-                        let ggufModels = registryModels.filter { $0.path.lowercased().hasSuffix(".gguf") }
-                        if ggufModels.isEmpty {
-                            logger.warning("Local llama provider enabled but no GGUF models found in registry at \(LocalModelManager.modelsDirectory.path)")
-                        } else {
-                            logger.debug("Found \(ggufModels.count) GGUF models for llama.cpp provider (filtered from \(registryModels.count) total)")
-                            for model in ggufModels {
-                                let providerIdentifier = model.identifier
-                                /// Create provider-specific config with single model.
-                                let providerSpecificConfig = ProviderConfiguration(
-                                    providerId: providerIdentifier,
-                                    providerType: .localLlama,
-                                    isEnabled: config.isEnabled,
-                                    baseURL: nil,
-                                    models: [providerIdentifier],
-                                    maxTokens: config.maxTokens,
-                                    temperature: config.temperature,
-                                    customHeaders: config.customHeaders,
-                                    timeoutSeconds: config.timeoutSeconds,
-                                    retryCount: config.retryCount
-                                )
-                                let provider = LlamaProvider(
-                                    config: providerSpecificConfig,
-                                    modelPath: model.path,
-                                    onModelLoadingStarted: { @MainActor [weak self] providerId, modelName in
-                                        self?.notifyModelLoadingStarted(providerId: providerId, modelName: modelName)
-                                    },
-                                    onModelLoadingCompleted: { @MainActor [weak self] providerId in
-                                        self?.notifyModelLoadingCompleted(providerId: providerId)
-                                    }
-                                )
-                                providers[providerIdentifier] = provider
-                                logger.debug("Local GGUF model provider loaded: \(providerIdentifier) at \(model.path)")
-                            }
-                        }
-                    } else {
-                        logger.error("Local llama provider requested but LocalModelManager not initialized")
-                    }
-                /// For local MLX, create one provider per model using registry identifiers.
-                } else if providerType == .localMLX {
-                    if let modelManager = localModelManager {
-                        let registryModels = modelManager.getAllRegistryModels()
-                        /// Filter for SafeTensors files and diffusers directories (MLX provider).
-                        let mlxModels = registryModels.filter {
-                            $0.path.lowercased().hasSuffix(".safetensors") ||
-                            $0.quantization == "diffusers"
-                        }
-                        if mlxModels.isEmpty {
-                            logger.warning("Local MLX provider enabled but no SafeTensors or diffusers models found in registry at \(LocalModelManager.modelsDirectory.path)")
-                        } else {
-                            logger.debug("Found \(mlxModels.count) models for MLX provider (filtered from \(registryModels.count) total)")
-                            for model in mlxModels {
-                                let providerIdentifier = model.identifier
-                                /// Create provider-specific config with single model.
-                                let providerSpecificConfig = ProviderConfiguration(
-                                    providerId: providerIdentifier,
-                                    providerType: .localMLX,
-                                    isEnabled: config.isEnabled,
-                                    baseURL: nil,
-                                    models: [providerIdentifier],
-                                    maxTokens: config.maxTokens,
-                                    temperature: config.temperature,
-                                    customHeaders: config.customHeaders,
-                                    timeoutSeconds: config.timeoutSeconds,
-                                    retryCount: config.retryCount
-                                )
-                                /// For MLX models: Use parent directory (not individual file path)
-                                /// For diffusers models: Path is already the directory
-                                /// For safetensors files: Use parent directory containing all model files
-                                let modelDirectory: String
-                                if model.quantization == "diffusers" {
-                                    /// Path is already the model directory
-                                    modelDirectory = model.path
-                                } else {
-                                    /// For .safetensors files, get parent directory
-                                    modelDirectory = URL(fileURLWithPath: model.path).deletingLastPathComponent().path
-                                }
-                                let provider = MLXProvider(
-                                    config: providerSpecificConfig,
-                                    modelPath: modelDirectory,
-                                    onModelLoadingStarted: { @MainActor [weak self] providerId, modelName in
-                                        self?.notifyModelLoadingStarted(providerId: providerId, modelName: modelName)
-                                    },
-                                    onModelLoadingCompleted: { @MainActor [weak self] providerId in
-                                        self?.notifyModelLoadingCompleted(providerId: providerId)
-                                    }
-                                )
-                                providers[providerIdentifier] = provider
-                                logger.debug("Local model provider loaded: \(providerIdentifier) (\(model.quantization)) at \(modelDirectory)")
-                            }
-                        }
-                    } else {
-                        logger.error("Local MLX provider requested but LocalModelManager not initialized")
-                    }
-                } else {
-                    providers[providerId] = createProvider(type: providerType, config: config)
-                    logger.debug("Provider \(providerId) loaded with \(config.models.count) models (enabled: \(config.isEnabled))")
-                }
+                providers[providerId] = createProvider(type: providerType, config: config)
+                logger.debug("Provider \(providerId) loaded with \(config.models.count) models (enabled: \(config.isEnabled))")
             } else {
                 logger.debug("Provider \(providerId) not loaded - requires API key")
             }
@@ -1074,24 +627,6 @@ public class EndpointManager: ObservableObject {
                 models: []
             )
 
-        case .localLlama:
-            return ProviderConfiguration(
-                providerId: "local-llama",
-                providerType: .localLlama,
-                isEnabled: true,
-                baseURL: nil,
-                models: []
-            )
-
-        case .localMLX:
-            return ProviderConfiguration(
-                providerId: "local-mlx",
-                providerType: .localMLX,
-                isEnabled: true,
-                baseURL: nil,
-                models: []
-            )
-
         case .remoteLlama:
             return ProviderConfiguration(
                 providerId: "remote-llama",
@@ -1201,22 +736,6 @@ public class EndpointManager: ObservableObject {
         case .openrouter:
             return OpenRouterProvider(config: config)
 
-        case .localLlama:
-            /// Local llama providers must specify model path - use addLocalModelProvider() instead.
-            /// Don't crash - log error and skip this provider.
-            logger.error("ENDPOINT_ERROR: local-llama provider '\(config.providerId)' in ConfiguredEndpoints is invalid")
-            logger.error("ENDPOINT_ERROR: Local llama providers must be added via LocalModelManager.addLocalModelProvider()")
-            logger.error("ENDPOINT_ERROR: Skipping this provider - please reconfigure through Preferences UI")
-            return nil
-
-        case .localMLX:
-            /// Local MLX providers must specify model path - use addLocalModelProvider() instead.
-            /// Don't crash - log error and skip this provider.
-            logger.error("ENDPOINT_ERROR: local-mlx provider '\(config.providerId)' in ConfiguredEndpoints is invalid")
-            logger.error("ENDPOINT_ERROR: Local MLX providers must be added via LocalModelManager.addLocalModelProvider()")
-            logger.error("ENDPOINT_ERROR: Skipping this provider - please reconfigure through Preferences UI")
-            return nil
-
         case .remoteLlama:
             return RemoteLlamaProvider(config: config)
 
@@ -1265,7 +784,6 @@ public class EndpointManager: ObservableObject {
         if let identifier = ModelRouting.resolveProvider(forModel: model, providers: facts),
            let provider = providers[identifier] {
             logger.debug("SELECT_PROVIDER: resolved '\(model)' to '\(identifier)' [req:\(requestId)]")
-            await activateLocalProviderIfNeeded(provider)
             return provider
         }
 
@@ -1284,96 +802,7 @@ public class EndpointManager: ObservableObject {
         /// Use load balancer for multiple matches.
         let selectedProvider = await loadBalancer.selectProvider(from: matchedProviders)
         logger.debug("Load balancer selected \(selectedProvider.identifier) for model \(model) [req:\(requestId)]")
-
-        await activateLocalProviderIfNeeded(selectedProvider)
         return selectedProvider
-    }
-
-    /// Load or unload local models so only the one serving this request is resident.
-    private func activateLocalProviderIfNeeded(_ provider: AIProvider) async {
-        if let llamaProvider = provider as? LlamaProvider {
-            logger.debug("PROVIDER_TYPE: LlamaProvider detected, calling handleLocalModelSwitch")
-            await handleLocalModelSwitch(to: provider.identifier, provider: llamaProvider)
-        } else if let mlxProvider = provider as? MLXProvider {
-            logger.debug("PROVIDER_TYPE: MLXProvider detected, calling handleLocalModelSwitch")
-            await handleLocalModelSwitch(to: provider.identifier, provider: mlxProvider)
-        } else {
-            logger.debug("PROVIDER_TYPE: Remote provider (\(type(of: provider)))")
-        }
-    }
-
-    /// Handle switching between local models with proper resource cleanup CRITICAL: Prevents multiple models from being loaded simultaneously (causes swap usage).
-    private func handleLocalModelSwitch(to newIdentifier: String, provider: LlamaProvider) async {
-        /// Check if we're switching to a different local model.
-        if let (activeId, activeProvider) = activeLocalProvider {
-            if activeId != newIdentifier {
-                logger.debug("MODEL_SWITCH: Unloading \(activeId) before loading \(newIdentifier)")
-                if let llamaProv = activeProvider as? LlamaProvider {
-                    await llamaProv.unload()
-                } else if let mlxProv = activeProvider as? MLXProvider {
-                    await mlxProv.unload()
-                }
-                activeLocalProvider = (newIdentifier, provider)
-            } else {
-                logger.debug("MODEL_SWITCH: Same model \(newIdentifier), no unload needed")
-            }
-        } else {
-            logger.debug("MODEL_SWITCH: First local model load: \(newIdentifier)")
-            activeLocalProvider = (newIdentifier, provider)
-        }
-    }
-
-    /// Handle switching between MLX models with proper resource cleanup.
-    private func handleLocalModelSwitch(to newIdentifier: String, provider: MLXProvider) async {
-        /// Check if we're switching to a different local model.
-        if let (activeId, activeProvider) = activeLocalProvider {
-            if activeId != newIdentifier {
-                logger.debug("MODEL_SWITCH: Unloading \(activeId) before loading \(newIdentifier)")
-                if let llamaProv = activeProvider as? LlamaProvider {
-                    await llamaProv.unload()
-                } else if let mlxProv = activeProvider as? MLXProvider {
-                    await mlxProv.unload()
-                }
-                activeLocalProvider = (newIdentifier, provider)
-            } else {
-                logger.debug("MODEL_SWITCH: Same model \(newIdentifier), no unload needed")
-            }
-        } else {
-            logger.debug("MODEL_SWITCH: First local model load: \(newIdentifier)")
-            activeLocalProvider = (newIdentifier, provider)
-        }
-    }
-
-    /// Cancel ongoing generation for local models (called when user presses stop).
-    public func cancelLocalModelGeneration() async {
-        if let (identifier, provider) = activeLocalProvider {
-            logger.debug("CANCEL_LOCAL_GENERATION: Cancelling generation for \(identifier)")
-            if let llamaProv = provider as? LlamaProvider {
-                await llamaProv.cancelGeneration()
-            } else if let mlxProv = provider as? MLXProvider {
-                await mlxProv.cancelGeneration()
-            }
-        }
-    }
-
-    /// Get the identifier of the currently active local model provider (if any).
-    public func getActiveLocalModelIdentifier() -> String? {
-        return activeLocalProvider?.identifier
-    }
-
-    /// Unload all local models (called on app cleanup or manual memory management).
-    public func unloadAllLocalModels() async {
-        logger.debug("UNLOAD_ALL_LOCAL: Unloading all local model providers")
-        for (identifier, provider) in providers {
-            if let llamaProvider = provider as? LlamaProvider {
-                logger.debug("Unloading llama model: \(identifier)")
-                await llamaProvider.unload()
-            } else if let mlxProvider = provider as? MLXProvider {
-                logger.debug("Unloading MLX model: \(identifier)")
-                await mlxProvider.unload()
-            }
-        }
-        activeLocalProvider = nil
     }
 
     private func selectFallbackProvider(for model: String, excluding excludedProviderId: String, requestId: String) async throws -> AIProvider? {
@@ -1544,15 +973,12 @@ public class EndpointManager: ObservableObject {
     public func reloadProviderConfigurations() async {
         logger.debug("Reloading provider configurations...")
 
-        /// No longer manually scanning for models here - the file system watcher in LocalModelManager handles this automatically.
-
         /// Clear metadata cache when providers are reloaded
         metadataCache.removeAll()
         remoteLlamaCapabilityCache.removeAll()
         logger.debug("Cleared GitHub Copilot metadata cache + remoteLlama capability cache (provider reload)")
 
-        /// Clear ALL providers including local models - we'll recreate them from current registry
-        /// This enables hot reload when new local models are downloaded
+        /// Clear ALL providers - we'll recreate them from the saved configurations.
         providers.removeAll()
         logger.debug("Cleared all providers for rebuild")
 
@@ -1560,21 +986,8 @@ public class EndpointManager: ObservableObject {
         for providerType in ProviderType.allCases {
             let providerId = providerType.defaultIdentifier
 
-            /// For local models, always create providers if models exist on disk.
-            /// Local models don't require saved configurations since they're auto-discovered.
-            let isLocalModel = providerType == .localLlama || providerType == .localMLX
-            
-            /// Remote providers only: require saved configuration to be created.
-            /// If a user deleted a remote provider, we should NOT recreate it with a default config.
-            var config: ProviderConfiguration?
-            if isLocalModel {
-                config = loadProviderConfiguration(for: providerId) ?? createDefaultConfiguration(for: providerType)
-            } else {
-                config = loadProviderConfiguration(for: providerId)
-            }
-            
-            /// If no config found, skip this provider entirely.
-            guard var finalConfig = config else {
+            /// A provider deleted in Preferences must not be recreated from a default.
+            guard var finalConfig = loadProviderConfiguration(for: providerId) else {
                 logger.debug("Skipping provider \(providerId) - no saved configuration found")
                 continue
             }
@@ -1584,109 +997,15 @@ public class EndpointManager: ObservableObject {
                 finalConfig.apiKey = await CredentialStore.shared.providerAPIKey(for: providerId)
             }
 
-            /// For local llama, populate models from LocalModelManager.
-            if providerType == .localLlama, let modelManager = localModelManager {
-                finalConfig.models = modelManager.getAvailableModels()
-                logger.debug("Found \(finalConfig.models.count) local GGUF models")
-            }
-
             /// Only create provider if it has API key or doesn't require one.
             /// GitHub Copilot also accepts device flow tokens from CopilotTokenStore.
             let requiresKey = providerType.requiresApiKey
             let hasAuth = finalConfig.apiKey != nil ||
                 (providerType == .githubCopilot && CopilotTokenStore.shared.isSignedIn)
             if !requiresKey || hasAuth {
-                /// For local llama, create one provider per model using registry identifiers.
-                if providerType == .localLlama {
-                    if let modelManager = localModelManager {
-                        let registryModels = modelManager.getAllRegistryModels()
-                        /// Filter for GGUF files only (llama.cpp provider).
-                        let ggufModels = registryModels.filter { $0.path.lowercased().hasSuffix(".gguf") }
-                        logger.debug("Hot reload: Found \(ggufModels.count) GGUF models for llama.cpp provider")
-                        for model in ggufModels {
-                            let providerIdentifier = model.identifier
-                            /// Create provider-specific config with single model.
-                            let providerSpecificConfig = ProviderConfiguration(
-                                providerId: providerIdentifier,
-                                providerType: .localLlama,
-                                isEnabled: finalConfig.isEnabled,
-                                baseURL: nil,
-                                models: [providerIdentifier],
-                                maxTokens: finalConfig.maxTokens,
-                                temperature: finalConfig.temperature,
-                                customHeaders: finalConfig.customHeaders,
-                                timeoutSeconds: finalConfig.timeoutSeconds,
-                                retryCount: finalConfig.retryCount
-                            )
-                            let provider = LlamaProvider(
-                                config: providerSpecificConfig,
-                                modelPath: model.path,
-                                onModelLoadingStarted: { @MainActor [weak self] providerId, modelName in
-                                    self?.notifyModelLoadingStarted(providerId: providerId, modelName: modelName)
-                                },
-                                onModelLoadingCompleted: { @MainActor [weak self] providerId in
-                                    self?.notifyModelLoadingCompleted(providerId: providerId)
-                                }
-                            )
-                            providers[providerIdentifier] = provider
-                            logger.debug("Hot reload: Created GGUF model provider: \(providerIdentifier)")
-                        }
-                    }
-                /// For local MLX, create one provider per model using registry identifiers.
-                } else if providerType == .localMLX {
-                    if let modelManager = localModelManager {
-                        let registryModels = modelManager.getAllRegistryModels()
-                        /// Filter for SafeTensors files and diffusers directories (MLX provider).
-                        let mlxModels = registryModels.filter {
-                            $0.path.lowercased().hasSuffix(".safetensors") ||
-                            $0.quantization == "diffusers"
-                        }
-                        logger.debug("Hot reload: Found \(mlxModels.count) SafeTensors/diffusers models for MLX provider")
-                        for model in mlxModels {
-                            let providerIdentifier = model.identifier
-                            /// Create provider-specific config with single model.
-                            let providerSpecificConfig = ProviderConfiguration(
-                                providerId: providerIdentifier,
-                                providerType: .localMLX,
-                                isEnabled: finalConfig.isEnabled,
-                                baseURL: nil,
-                                models: [providerIdentifier],
-                                maxTokens: finalConfig.maxTokens,
-                                temperature: finalConfig.temperature,
-                                customHeaders: finalConfig.customHeaders,
-                                timeoutSeconds: finalConfig.timeoutSeconds,
-                                retryCount: finalConfig.retryCount
-                            )
-                            /// For MLX models: Use parent directory (not individual file path)
-                            /// For diffusers models: Path is already the directory
-                            /// For safetensors files: Use parent directory containing all model files
-                            let modelDirectory: String
-                            if model.quantization == "diffusers" {
-                                /// Path is already the model directory
-                                modelDirectory = model.path
-                            } else {
-                                /// For .safetensors files, get parent directory
-                                modelDirectory = URL(fileURLWithPath: model.path).deletingLastPathComponent().path
-                            }
-                            let provider = MLXProvider(
-                                config: providerSpecificConfig,
-                                modelPath: modelDirectory,
-                                onModelLoadingStarted: { @MainActor [weak self] providerId, modelName in
-                                    self?.notifyModelLoadingStarted(providerId: providerId, modelName: modelName)
-                                },
-                                onModelLoadingCompleted: { @MainActor [weak self] providerId in
-                                    self?.notifyModelLoadingCompleted(providerId: providerId)
-                                }
-                            )
-                            providers[providerIdentifier] = provider
-                            logger.debug("Hot reload: Created MLX model provider: \(providerIdentifier)")
-                        }
-                    }
-                } else {
-                    providers[providerId] = createProvider(type: providerType, config: finalConfig)
-                    providerConfigs[providerId] = finalConfig
-                    logger.debug("Recreated provider \(providerId) with updated configuration")
-                }
+                providers[providerId] = createProvider(type: providerType, config: finalConfig)
+                providerConfigs[providerId] = finalConfig
+                logger.debug("Recreated provider \(providerId) with updated configuration")
             }
         }
 
@@ -1714,9 +1033,7 @@ public class EndpointManager: ObservableObject {
 
         logger.debug("Provider reload complete. Active providers: \(self.providers.keys.sorted().joined(separator: ", "))")
 
-        /// CRITICAL FIX: Post notification so ModelListManager refreshes its model list.
-        /// Previously this notification was only posted by LocalModelManager (for local models),
-        /// causing remote providers' models to never appear in the model chooser after being added.
+        /// Post notification so ModelListManager refreshes its model list.
         NotificationCenter.default.post(name: .endpointManagerDidUpdateModels, object: self)
 
         /// Prefetch GitHub Copilot billing data for the newly loaded providers
@@ -1793,41 +1110,6 @@ extension EndpointManager: ConversationEngine.AIProviderProtocol {
         }
     }
 
-    // MARK: - Model Loading State Management
-
-    /// Notify that a model is starting to load (call from provider before loading).
-    @MainActor
-    public func notifyModelLoadingStarted(providerId: String, modelName: String) {
-        logger.debug("MODEL_LOADING_STARTED: \(modelName) (provider: \(providerId))")
-        modelLoadingStatus[providerId] = .loading(modelName: modelName)
-        /// Update simple boolean properties for UI reactivity.
-        isAnyModelLoading = true
-        currentLoadingModelName = modelName
-        logger.debug("MODEL_LOADING: Set isAnyModelLoading=true, currentLoadingModelName=\(modelName)")
-
-        /// Force SwiftUI update for dictionary change
-        objectWillChange.send()
-    }
-
-    /// Notify that a model has finished loading (call from provider after loading).
-    @MainActor
-    public func notifyModelLoadingCompleted(providerId: String) {
-        logger.debug("MODEL_LOADING_COMPLETED: provider \(providerId)")
-        modelLoadingStatus[providerId] = .loaded
-        /// Update simple boolean properties for UI reactivity.
-        isAnyModelLoading = false
-        currentLoadingModelName = nil
-        logger.debug("MODEL_LOADING: Set isAnyModelLoading=false, currentLoadingModelName=nil")
-
-        /// Force SwiftUI update for dictionary change
-        objectWillChange.send()
-    }
-
-    /// Get current loading state for a provider.
-    public func getModelLoadingState(providerId: String) -> ModelLoadingState {
-        return modelLoadingStatus[providerId] ?? .notLoaded
-    }
-
     /// Get the provider type (MLX, llama, etc.) for a given model identifier For local models, the model identifier IS the provider identifier Returns nil if model/provider not found.
     public func getProviderTypeForModel(_ modelId: String) -> String? {
         /// Strip provider prefix (e.g., "github_copilot/gpt-4.1" -> "gpt-4.1") This prevents "No provider found" warnings for prefixed model IDs.
@@ -1859,28 +1141,11 @@ extension EndpointManager: ConversationEngine.AIProviderProtocol {
 
     // MARK: - App Termination Cleanup
 
-    /// Unload all local models before app termination to prevent crashes.
-    /// This ensures llama.cpp and MLX models release their Metal resources gracefully.
+    /// Provider cleanup at app termination. Kept as a no-op seam: the in-process
+    /// llama.cpp and MLX engines this used to unload are gone, and no remote
+    /// provider needs teardown.
     public func cleanup() async {
-        logger.info("CLEANUP: Starting provider cleanup for app termination")
-
-        /// Unload all local providers that have model loading/unloading capability.
-        for (identifier, provider) in providers {
-            if let llamaProvider = provider as? LlamaProvider {
-                logger.info("CLEANUP: Unloading llama model from provider: \(identifier)")
-                await llamaProvider.unload()
-            } else if let mlxProvider = provider as? MLXProvider {
-                logger.info("CLEANUP: Unloading MLX model from provider: \(identifier)")
-                await mlxProvider.unload()
-            }
-        }
-
-        logger.info("CLEANUP: Provider cleanup complete")
-
-        /// Free llama.cpp backend after all contexts are destroyed.
-        /// Prevents ggml_metal_device_free crash on exit.
-        LlamaContext.freeBackend()
-        logger.info("CLEANUP: llama.cpp backend freed")
+        logger.debug("CLEANUP: no local engines to unload")
     }
 }
 

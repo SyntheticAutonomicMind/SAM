@@ -1,11 +1,9 @@
 # SAM Makefile
-# Build System with MLX Integration
 
 # Project configuration
 PROJECT_NAME = SAM
 EXECUTABLE_NAME = SAM
 BUILD_DIR = .build
-BUNDLE_NAME = mlx-swift_Cmlx.bundle
 
 # Code signing configuration
 # Set APPLE_DEVELOPER_ID in your environment (.profile, .zshrc, etc.):
@@ -16,7 +14,7 @@ APP_BUNDLE_DEBUG = .build/Build/Products/Debug/SAM.app
 APP_BUNDLE_RELEASE = .build/Build/Products/Release/SAM.app
 
 # Build targets
-.PHONY: all build clean test test-unit test-e2e test-all test-quick run help metallib llamacpp build-debug build-release check-build-cleanliness
+.PHONY: all build clean test test-unit test-e2e test-all test-quick run help build-debug build-release check-build-cleanliness
 .PHONY: check-metal-toolchain
 .PHONY: sign sign-debug sign-release verify-signature notarize staple distribute production
 .PHONY: dist
@@ -27,20 +25,6 @@ all: build
 
 # Build the project (release by default)
 build: build-release
-
-# Build llama.cpp framework for local model support (macOS-only, no iOS/tvOS/visionOS)
-llamacpp:
-	@echo "Building llama.cpp framework (macOS-only)..."
-	@if [ ! -d "external/llama.cpp" ]; then \
-		echo "ERROR: llama.cpp submodule not found"; \
-		echo "Run: git submodule update --init --recursive"; \
-		exit 1; \
-	fi
-	@export CMAKE_C_COMPILER_LAUNCHER=ccache && \
-	export CMAKE_CXX_COMPILER_LAUNCHER=ccache && \
-	cd external/llama.cpp && ../../scripts/build-llama-macos.sh
-	@echo "SUCCESS: llama.cpp framework built successfully"
-	@echo "Framework: external/llama.cpp/build-apple/llama.xcframework"
 
 # check-build-cleanliness: Detects and removes stale build artifacts that
 # conflict with xcodebuild on macOS.
@@ -111,31 +95,22 @@ check-metal-toolchain:
 	@./scripts/check-metal-toolchain.sh
 
 # Build debug version
-build-debug: llamacpp
+build-debug:
 	@$(MAKE) check-build-cleanliness
 	@$(MAKE) check-metal-toolchain
 	@echo "Setting build version from git commit..."
 	@./scripts/set-build-version.sh Debug
 	@echo "Building SAM [Debug]..."
-	@echo "Using xcodebuild for MLX Metal library compatibility..."
 	@echo "Resolving SPM package dependencies..."
 	@xcodebuild -scheme SAM-Package -configuration Debug -derivedDataPath .build -destination 'platform=OS X' -resolvePackageDependencies 2>/dev/null
-	@echo "Initializing MLX git submodules..."
-	@if [ -d .build/SourcePackages/checkouts/mlx-swift ]; then \
-		cd .build/SourcePackages/checkouts/mlx-swift && \
-		git submodule update --init --recursive 2>&1; \
-		cd - > /dev/null; \
-	fi
 	xcodebuild -scheme SAM-Package -configuration Debug -derivedDataPath .build -destination 'platform=OS X'
 	@echo "SUCCESS: Debug build complete"
 	@echo "Copying frameworks to PackageFrameworks..."
 	@mkdir -p .build/Build/Products/Debug/PackageFrameworks
-	@cp -R external/llama.cpp/build-apple/llama.xcframework/macos-arm64/llama.framework .build/Build/Products/Debug/PackageFrameworks/
 	@if [ -d ".build/Build/Products/Debug/Sparkle.framework" ]; then \
 		cp -R .build/Build/Products/Debug/Sparkle.framework .build/Build/Products/Debug/PackageFrameworks/; \
 		echo "SUCCESS: Sparkle.framework installed to PackageFrameworks"; \
 	fi
-	@echo "SUCCESS: llama.framework installed to PackageFrameworks"
 	@echo "Creating .app bundle with Info.plist and app icon..."
 	@mkdir -p .build/Build/Products/Debug/SAM.app/Contents/MacOS
 	@mkdir -p .build/Build/Products/Debug/SAM.app/Contents/Resources
@@ -154,13 +129,10 @@ build-debug: llamacpp
 	@cp Resources/whats-new.json .build/Build/Products/Debug/SAM.app/Contents/Resources/
 	@cp Resources/help.json .build/Build/Products/Debug/SAM.app/Contents/Resources/
 	@cp Resources/vendor/mermaid/mermaid.min.js .build/Build/Products/Debug/SAM.app/Contents/Resources/
-	@cp -R .build/Build/Products/Debug/PackageFrameworks/llama.framework .build/Build/Products/Debug/SAM.app/Contents/Frameworks/
 	@if [ -d ".build/Build/Products/Debug/Sparkle.framework" ]; then \
 		echo "Copying Sparkle.framework to app bundle..."; \
 		cp -R .build/Build/Products/Debug/Sparkle.framework .build/Build/Products/Debug/SAM.app/Contents/Frameworks/; \
 	fi
-	@echo "Copying MLX Metal library bundle to app Resources..."
-	@cp -R .build/Build/Products/Debug/mlx-swift_Cmlx.bundle .build/Build/Products/Debug/SAM.app/Contents/Resources/
 	@echo "�Fixing framework rpath in executable..."
 	@install_name_tool -add_rpath @executable_path/../Frameworks .build/Build/Products/Debug/SAM.app/Contents/MacOS/SAM 2>/dev/null || true
 	@echo "SUCCESS: App bundle created with embedded Info.plist, app icon, and frameworks"
@@ -170,28 +142,16 @@ build-debug: llamacpp
 	@./scripts/sign-local.sh $(APP_BUNDLE_DEBUG)
 
 # Build release version
-build-release: llamacpp
+build-release:
 	@$(MAKE) check-build-cleanliness
 	@$(MAKE) check-metal-toolchain
 	@echo "Setting build version from git commit..."
 	@./scripts/set-build-version.sh Release
 	@echo "Building SAM [Release]..."
-	@echo "Using xcodebuild for MLX Metal library compatibility..."
 	@echo "Resolving SPM package dependencies..."
 	@xcodebuild -scheme SAM-Package -configuration Release -derivedDataPath .build -destination 'platform=OS X' -resolvePackageDependencies 2>/dev/null
-	@echo "Initializing MLX git submodules..."
-	@if [ -d .build/SourcePackages/checkouts/mlx-swift ]; then \
-		cd .build/SourcePackages/checkouts/mlx-swift && \
-		git submodule update --init --recursive 2>&1; \
-		cd - > /dev/null; \
-	fi
 	xcodebuild -scheme SAM-Package -configuration Release -derivedDataPath .build -destination 'platform=OS X'
-	@echo "Copying llama.framework to PackageFrameworks..."
 	@mkdir -p .build/Build/Products/Release/PackageFrameworks
-	@cp -R external/llama.cpp/build-apple/llama.xcframework/macos-arm64/llama.framework .build/Build/Products/Release/PackageFrameworks/
-	@echo "Fixing llama framework install name (before signing)..."
-	@install_name_tool -id "@rpath/llama.framework/Versions/A/llama" .build/Build/Products/Release/PackageFrameworks/llama.framework/Versions/A/llama 2>/dev/null || true
-	@echo "SUCCESS: llama.framework installed to PackageFrameworks"
 	@echo "Creating .app bundle with Info.plist and app icon..."
 	@mkdir -p .build/Build/Products/Release/SAM.app/Contents/MacOS
 	@mkdir -p .build/Build/Products/Release/SAM.app/Contents/Resources
@@ -210,15 +170,11 @@ build-release: llamacpp
 	@cp Resources/whats-new.json .build/Build/Products/Release/SAM.app/Contents/Resources/
 	@cp Resources/help.json .build/Build/Products/Release/SAM.app/Contents/Resources/
 	@cp Resources/vendor/mermaid/mermaid.min.js .build/Build/Products/Release/SAM.app/Contents/Resources/
-	@cp -R .build/Build/Products/Release/PackageFrameworks/llama.framework .build/Build/Products/Release/SAM.app/Contents/Frameworks/
-	@echo "Fixing llama framework install name..."
-	@install_name_tool -id "@rpath/llama.framework/Versions/A/llama" .build/Build/Products/Release/SAM.app/Contents/Frameworks/llama.framework/Versions/A/llama 2>/dev/null || true
 	@if [ -d ".build/Build/Products/Release/Sparkle.framework" ]; then \
 		echo "Copying Sparkle.framework to app bundle..."; \
 		cp -R .build/Build/Products/Release/Sparkle.framework .build/Build/Products/Release/SAM.app/Contents/Frameworks/; \
 	fi
 	@echo "�Copying MLX Metal library bundle to app Resources..."
-	@cp -R .build/Build/Products/Release/mlx-swift_Cmlx.bundle .build/Build/Products/Release/SAM.app/Contents/Resources/
 	@echo "Fixing framework rpath in executable..."
 	@install_name_tool -add_rpath @executable_path/../Frameworks .build/Build/Products/Release/SAM.app/Contents/MacOS/SAM 2>/dev/null || true
 	@echo "SUCCESS: App bundle created with embedded Info.plist, app icon, and frameworks"
@@ -259,29 +215,6 @@ appcast-dev:
 	@./scripts/generate-dev-appcast.sh
 	@echo "SUCCESS: appcast-dev.xml generated"
 	@echo "Remember to commit: git add appcast-dev.xml && git commit"
-
-# Ensure Metal library bundle is available
-# NOTE: The metallib is automatically built by mlx-swift package during xcodebuild.
-# This target is kept for backwards compatibility but is no longer required as a build prerequisite.
-# The built metallib appears at: .build/Build/Products/{Debug,Release}/mlx-swift_Cmlx.bundle/
-metallib:
-	@echo "MLX Metal library check (informational only)..."
-	@echo "The metallib is built automatically by mlx-swift during xcodebuild."
-	@if [ -f ".build/Build/Products/Debug/mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib" ]; then \
-		echo "SUCCESS: MLX Metal library found in build output"; \
-		echo "Library: .build/Build/Products/Debug/mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib"; \
-	elif [ -f ".build/Build/Products/Release/mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib" ]; then \
-		echo "SUCCESS: MLX Metal library found in build output"; \
-		echo "Library: .build/Build/Products/Release/mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib"; \
-	else \
-		echo "INFO: MLX Metal library will be built during xcodebuild"; \
-	fi
-
-# Install the MLX bundle to Resources for runtime access (deprecated - bundle is built during xcodebuild)
-install-metallib:
-	@echo "NOTE: install-metallib is deprecated."
-	@echo "The MLX Metal library is now automatically built by xcodebuild and copied to the app bundle."
-	@echo "No manual installation required."
 
 # Clean build artifacts
 clean:
@@ -367,7 +300,7 @@ run: build-debug
 	$(BUILD_DIR)/Build/Products/Debug/$(EXECUTABLE_NAME)
 
 # Run the application (release)
-run-release: build-release install-metallib
+run-release: build-release
 	@echo "Running $(EXECUTABLE_NAME) [Release]..."
 	$(BUILD_DIR)/Build/Products/Release/$(EXECUTABLE_NAME)
 
@@ -389,10 +322,6 @@ help:
 	@echo "  test-ci             - CI mode: build, start SAM, run all tests"
 	@echo "  run-background      - Start SAM in background for E2E testing"
 	@echo "  stop-background     - Stop background SAM instance"
-	@echo ""
-	@echo "MLX Commands:"
-	@echo "  metallib       - Verify MLX Metal library bundle"
-	@echo "  install-metallib - Install Metal library to Resources"
 	@echo ""
 	@echo "Run Commands:"
 	@echo "  run            - Build and run (debug)"
@@ -423,7 +352,6 @@ help:
 	@echo "  make dist        # Create distribution repository"
 	@echo ""
 	@echo "Required Structure:"
-	@echo "  $(BUNDLE_NAME)/default.metallib - MLX Metal library"
 
 # MARK: - Code Signing Targets
 

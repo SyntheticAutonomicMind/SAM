@@ -108,10 +108,6 @@ public struct PreferencesView: View {
             EndpointManagementView()
                 .environmentObject(endpointManager)
 
-        case .localModels:
-            LocalModelsPreferencePane(endpointManager: endpointManager)
-                .environmentObject(endpointManager)
-
         case .webSearch:
             WebSearchPreferencesPane()
 
@@ -318,7 +314,6 @@ public enum PreferencesSection: String, CaseIterable {
     case sharedTopics = "Shared Topics"
     case systemPrompts = "System Prompts"
     case apiEndpoints = "Remote Providers"
-    case localModels = "Local Models"
     case webSearch = "Web Search"
     case alice = "ALICE"
     case advanced = "Advanced"
@@ -333,7 +328,6 @@ public enum PreferencesSection: String, CaseIterable {
         case .sharedTopics: return "tray.full"
         case .systemPrompts: return "doc.text"
         case .apiEndpoints: return "network"
-        case .localModels: return "externaldrive.fill"
         case .webSearch: return "magnifyingglass"
         case .alice: return "paintbrush"
         case .advanced: return "slider.horizontal.3"
@@ -350,7 +344,6 @@ public enum PreferencesSection: String, CaseIterable {
         case .sharedTopics: return .mint
         case .systemPrompts: return .cyan
         case .apiEndpoints: return .green
-        case .localModels: return .indigo
         case .webSearch: return .teal
         case .alice: return .purple
         case .advanced: return .pink

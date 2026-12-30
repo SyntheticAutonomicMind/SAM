@@ -16,15 +16,15 @@
     <!-- HARDENED RUNTIME (Required for notarization) -->
     <!-- ========================================== -->
     
-    <!-- Allow JIT compilation for MLX/Llama.cpp -->
+    <!-- Hardened runtime toggles: added for the in-process llama.cpp/MLX engines, which SAM no longer hosts. Kept until a signed build confirms they are unused. -->
     <key>com.apple.security.cs.allow-jit</key>
     <true/>
     
-    <!-- Allow unsigned memory for MLX operations -->
+    <!-- Hardened runtime toggle kept for signed builds (was for MLX) -->
     <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
     <true/>
     
-    <!-- Disable library validation for MLX frameworks -->
+    <!-- Hardened runtime toggle kept for signed builds (was for the llama framework) -->
     <key>com.apple.security.cs.disable-library-validation</key>
     <true/>
     

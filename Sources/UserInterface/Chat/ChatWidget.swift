@@ -130,10 +130,6 @@ public struct ChatWidget: View {
     @AppStorage("defaultModel") var appDefaultModel: String = ""
     @State var selectedModel: String = ""
 
-    /// On-disk path for the selected local model, resolved through the
-    /// endpoint manager so the model-aware optimizer (ModelProfiler) can
-    /// read the GGUF header / MLX config.json. nil when not a local model.
-    @State private var resolvedModelPath: String? = nil
     @State var temperature: Double = 0.7
     @State var topP: Double = 1.0
     @State var repetitionPenalty: Double?
@@ -152,19 +148,6 @@ public struct ChatWidget: View {
     @State var enableReasoning: Bool = false
     @State var enableWorkflowMode: Bool = false
     @State var thinkingEffort: String = "high"
-
-    /// Local model loading state.
-    @State var isLocalModelLoaded: Bool = false
-    @State var isLoadingLocalModel: Bool = false
-
-    /// Track if user manually overrode auto-disable tools for local models.
-    @State var userManuallyEnabledTools: Bool = false
-
-    /// Memory validation state.
-    let localModelManager = LocalModelManager.shared
-    @State var showMemoryWarning: Bool = false
-    @State var memoryWarningMessage: String = ""
-    @State var pendingModelLoad: (provider: String, model: String)?
 
     /// Advanced parameters toolbar - collapsible.
     @State var showAdvancedParameters = false
@@ -257,29 +240,10 @@ public struct ChatWidget: View {
         self._showingCustomInstructions = showingCustomInstructions
     }
 
-    /// Check if input should be disabled (when model needs loading)
-    var shouldDisableInput: Bool {
-        return endpointManager.isLocalModel(selectedModel) && !isLocalModelLoaded
-    }
-
     public var body: some View {
         Group {
             mainChatView
         }
-            .alert("Memory Warning", isPresented: $showMemoryWarning) {
-                Button("Cancel", role: .cancel) {
-                    pendingModelLoad = nil
-                }
-                Button("Load Anyway", role: .destructive) {
-                    if let pending = pendingModelLoad {
-                        logger.warning("CHATWIDGET: User overrode memory warning for \(pending.provider)/\(pending.model)")
-                        performModelLoad()
-                    }
-                    pendingModelLoad = nil
-                }
-            } message: {
-                Text(memoryWarningMessage)
-            }
             .sheet(item: $messageToExport) { message in
                 if let activeConv = activeConversation {
                     ExportDialog(conversation: activeConv, message: message, isPresented: Binding(
@@ -367,13 +331,7 @@ public struct ChatWidget: View {
             voiceBridge.shouldClearMessage = false
         }
         .onChange(of: selectedModel) { _, newValue in
-            // Resolve the on-disk path so the model-aware optimizer can read
-            // architecture flags from the GGUF header / MLX config.json.
-            resolvedModelPath = endpointManager.getLocalModelPath(modelName: newValue)
             handleModelChange(newValue)
-        }
-        .onChange(of: endpointManager.modelLoadingStatus) { _, newStatus in
-            handleModelLoadingStatusChange(newStatus)
         }
         .onChange(of: temperature) { _, _ in
             guard !isLoadingConversationSettings else { return }
@@ -1091,11 +1049,6 @@ public struct ChatWidget: View {
         streamingTask?.cancel()
         streamingTask = nil
 
-        /// Cancel local model generation if running.
-        Task {
-            await endpointManager.cancelLocalModelGeneration()
-        }
-
         /// Restore UI state from StateManager (Task 18)
         /// This ensures UI correctly reflects state when switching back to a conversation where agent is working
         if let conversation = activeConversation {
@@ -1203,35 +1156,8 @@ public struct ChatWidget: View {
     }
 
     /// Extracted from mainChatView to reduce type-checker load.
-    func handleModelLoadingStatusChange(_ newStatus: [String: EndpointManager.ModelLoadingState]) {
-        guard endpointManager.isLocalModel(selectedModel) else { return }
-
-        if let status = newStatus[selectedModel] {
-            switch status {
-            case .loading(_):
-                isLoadingLocalModel = true
-                isLocalModelLoaded = false
-            case .loaded:
-                isLoadingLocalModel = false
-                isLocalModelLoaded = true
-            case .notLoaded:
-                isLoadingLocalModel = false
-                isLocalModelLoaded = false
-            }
-            logger.debug("BUTTON_STATE_UPDATE: Model \(selectedModel) status changed to \(status), isLoadingLocalModel=\(isLoadingLocalModel), isLocalModelLoaded=\(isLocalModelLoaded)")
-        }
-    }
-
-    /// Extracted from mainChatView to reduce type-checker load.
     func handleToolsChange(oldValue: Bool, newValue: Bool) {
         guard !isLoadingConversationSettings else { return }
-
-        if endpointManager.isLocalModel(selectedModel) && newValue && !oldValue {
-            userManuallyEnabledTools = true
-            logger.info("CHATWIDGET: User manually enabled tools for local model: \(selectedModel)")
-        } else if !newValue {
-            userManuallyEnabledTools = false
-        }
 
         syncSettingsToConversation()
     }
@@ -1257,18 +1183,8 @@ public struct ChatWidget: View {
             await refreshCopilotUserInfo()
         }
 
-        /// Check if local model is already loaded on startup (Issue #1: input box disabled)
         Task {
             await loadSharedTopics()
-
-            /// Check model loading status for current model
-            if endpointManager.isLocalModel(selectedModel) {
-                let loaded = await endpointManager.getModelLoadingStatus(selectedModel)
-                await MainActor.run {
-                    isLocalModelLoaded = loaded
-                    logger.info("STARTUP: Local model \\(selectedModel) loaded status: \\(loaded)")
-                }
-            }
 
             /// Update max tokens/context from configuration (Issue #2: parameters not set)
             updateMaxContextForModel()
@@ -1437,9 +1353,6 @@ public struct ChatWidget: View {
         /// Update max context window based on model (after loading selectedModel).
         updateMaxContextForModel()
 
-        /// Pre-load the model to reduce first-message latency.
-        preloadModel()
-
         /// CRITICAL: Restore processing state from StateManager (Task 18)
         /// Must happen AFTER syncing settings to avoid being overwritten
         if let state = conversationManager.stateManager.getState(conversationId: conversation.id) {
@@ -1497,47 +1410,7 @@ public struct ChatWidget: View {
     /// SwiftUI type-checker timeout in the massive ChatWidget.
     func handleModelChange(_ newValue: String) {
         guard !isLoadingConversationSettings else { return }
-
-        if let activeConv = conversationManager.activeConversation {
-            let samDefaultId = Self.samDefaultPromptId
-            let samMinimalId = Self.samMinimalPromptId
-            let currentPromptId = activeConv.settings.selectedSystemPromptId ?? samDefaultId
-
-            if currentPromptId == samDefaultId || currentPromptId == samMinimalId {
-                /// Ask the provider registry which deployment serves this model.
-                /// Matching "gguf"/"mlx"/"local-llama" as substrings of the id
-                /// flipped a remote `mlx-community/...` model to SAM Minimal.
-                let isLocalModel = endpointManager.deployment(forModel: newValue)?.isLocal ?? false
-
-                var updatedConv = activeConv
-                let targetPromptId = isLocalModel ? samMinimalId : samDefaultId
-
-                if currentPromptId != targetPromptId {
-                    updatedConv.settings.selectedSystemPromptId = targetPromptId
-                    logger.info("Auto-selected prompt for \(newValue)")
-                    conversationManager.activeConversation = updatedConv
-                    conversationManager.saveConversations()
-                    systemPromptManager.selectedConfigurationId = targetPromptId
-                }
-            }
-        }
-
         updateMaxContextForModel()
-        preloadModel()
-
-        Task {
-            if endpointManager.isLocalModel(newValue) {
-                let loaded = await endpointManager.getModelLoadingStatus(newValue)
-                await MainActor.run {
-                    isLocalModelLoaded = loaded
-                }
-            } else {
-                await MainActor.run {
-                    isLocalModelLoaded = false
-                    userManuallyEnabledTools = false
-                }
-            }
-        }
     }
     func updateMaxContextForModel() {
         /// Query model capabilities from EndpointManager.
@@ -1546,30 +1419,6 @@ public struct ChatWidget: View {
         Task {
             do {
                 var maxTokens: Int?
-                var isMLXModel = false
-                var isLlamaModel = false
-
-                /// Determine model type from the provider that owns it.
-                ///
-                /// Was `providerType.contains("LlamaProvider")` against a type name
-                /// string, and "RemoteLlamaProvider" contains "LlamaProvider" - so a
-                /// remote server was classified as a local GGUF model. The server was
-                /// then never asked its context size and the header fell back to the
-                /// 4k "unknown" default.
-                if let deployment = endpointManager.deployment(forModel: selectedModel) {
-                    logger.debug("Deployment for \(selectedModel): \(deployment.rawValue)")
-                    isMLXModel = deployment == .localMLX
-                    isLlamaModel = deployment == .localLlama
-                }
-
-                /// For local models, try reading config files first.
-                if isMLXModel || isLlamaModel {
-                    /// Pass full model ID - the function will search all provider directories
-                    maxTokens = await endpointManager.getLocalModelContextSize(modelName: selectedModel)
-                    if let tokens = maxTokens {
-                        logger.debug("Read local model context size from config: \(tokens/1000)k tokens")
-                    }
-                }
 
                 /// Ask a llama.cpp server what it is actually running.
                 ///
@@ -1586,7 +1435,7 @@ public struct ChatWidget: View {
                     }
                 }
 
-                /// If local read failed, try provider-specific APIs for remote models.
+                /// Try provider-specific APIs for hosted models.
                 if maxTokens == nil {
                     /// Check if this is a Gemini model (gemini/ prefix)
                     if selectedModel.hasPrefix("gemini/") {
@@ -1636,100 +1485,49 @@ public struct ChatWidget: View {
                     }
                 }
 
+                /// If still not found via provider APIs, try model_config.json as fallback.
+                if maxTokens == nil {
+                    let modelWithoutProvider = selectedModel.components(separatedBy: "/").last ?? selectedModel
+                    if let contextWindow = ModelConfigurationManager.shared.getContextWindow(for: modelWithoutProvider) {
+                        maxTokens = contextWindow
+                        logger.debug("Read context size from model_config.json (fallback): \(contextWindow/1000)k tokens for \(modelWithoutProvider)")
+                    }
+                }
+
                 /// Apply the discovered max context size.
                 if let tokens = maxTokens {
                     await MainActor.run {
                         let oldMax = maxContextWindowSize
 
-                        /// Apply optimization preset for local models, but use DISCOVERED context size as the max.
-                        if isMLXModel || isLlamaModel {
-                            /// Determine which optimization to apply based on actual provider type.
-                            if isMLXModel {
-                                let mlxConfig = getGlobalMLXConfiguration(modelPath: resolvedModelPath ?? "")
+                        maxContextWindowSize = tokens
+                        logger.debug("Set maxContextWindowSize to \(tokens/1000)k from model metadata for \(selectedModel)")
 
-                                /// Use DISCOVERED context size as the max, not the RAM-based preset
-                                /// Max tokens = 50% of context, capped at 16k, minimum 2048
-                                let effectiveMaxContext = tokens
-                                let effectiveMaxTokens = max(2048, min(tokens / 2, 16384))
+                        /// Also set maxMaxTokens based on model context Max output should be reasonable fraction of context (50% is typical).
+                        maxMaxTokens = min(tokens / 2, 16384)
+                        logger.debug("Set maxMaxTokens to \(maxMaxTokens/1000)k (50% of context, capped at 16k)")
 
-                                maxContextWindowSize = effectiveMaxContext
-                                maxMaxTokens = effectiveMaxTokens
-
-                                /// When model context is KNOWN, set current values to MAX
-                                /// User can reduce via sliders if needed
-                                contextWindowSize = effectiveMaxContext
-                                self.maxTokens = effectiveMaxTokens
-                                self.topP = mlxConfig.topP
-                                self.temperature = mlxConfig.temperature
-
-                                /// Auto-disable tools for models with <16k context (SAM prompts are large)
-                                if effectiveMaxContext < 16384 && enableTools {
-                                    enableTools = false
-                                    logger.info("AUTO_DISABLE_TOOLS: Disabled tools for MLX model with \(effectiveMaxContext) context (requires 16k+ for tool support)")
-                                }
-
-                                logger.debug("Applied MLX optimization (model context known): modelContext=\(effectiveMaxContext), maxMaxTokens=\(effectiveMaxTokens), currentContext=\(contextWindowSize), currentMaxTokens=\(self.maxTokens ?? 0), topP=\(mlxConfig.topP), temp=\(mlxConfig.temperature)")
-                            } else if isLlamaModel {
-                                let llamaConfig = getGlobalLlamaConfiguration(modelPath: resolvedModelPath ?? "")
-
-                                /// Use DISCOVERED context size as the max, not the RAM-based preset
-                                /// Max tokens = 50% of context, capped at 16k, minimum 2048
-                                let effectiveMaxContext = tokens
-                                let effectiveMaxTokens = max(2048, min(tokens / 2, 16384))
-
-                                maxContextWindowSize = effectiveMaxContext
-                                maxMaxTokens = effectiveMaxTokens
-
-                                /// When model context is KNOWN, set current values to MAX
-                                /// User can reduce via sliders if needed
-                                contextWindowSize = effectiveMaxContext
-                                self.maxTokens = effectiveMaxTokens
-                                self.topP = llamaConfig.topP
-                                self.temperature = llamaConfig.temperature
-
-                                /// Auto-disable tools for models with <16k context (SAM prompts are large)
-                                if effectiveMaxContext < 16384 && enableTools {
-                                    enableTools = false
-                                    logger.info("AUTO_DISABLE_TOOLS: Disabled tools for llama.cpp model with \(effectiveMaxContext) context (requires 16k+ for tool support)")
-                                }
-
-                                logger.debug("Applied llama.cpp optimization (model context known): modelContext=\(effectiveMaxContext), maxMaxTokens=\(effectiveMaxTokens), currentContext=\(contextWindowSize), currentMaxTokens=\(self.maxTokens ?? 0), topP=\(llamaConfig.topP), temp=\(llamaConfig.temperature)")
-                            }
-
-                            /// Sync updated settings to conversation AFTER applying preset.
-                            syncSettingsToConversation()
+                        /// When switching models, if slider was at old model's max, move to new max This ensures users get full capacity when upgrading to larger context models If user manually reduced slider below max, preserve their choice.
+                        if contextWindowSize == oldMax || contextWindowSize == ConversationSettings().contextWindowSize {
+                            /// Slider was at previous max OR still at default -> update to new max.
+                            contextWindowSize = tokens
+                            logger.debug("Setting context to model's maximum: \(tokens/1000)k tokens (user can reduce via slider)")
+                        } else if contextWindowSize > maxContextWindowSize {
+                            /// Clamp if user's value exceeds new model's max.
+                            contextWindowSize = maxContextWindowSize
+                            logger.debug("Clamping context to new model's max: \(maxContextWindowSize/1000)k tokens")
                         } else {
-                            /// Remote model - use discovered capabilities.
-                            maxContextWindowSize = tokens
-                            logger.debug("Set maxContextWindowSize to \(tokens/1000)k from model metadata for \(selectedModel)")
-
-                            /// Also set maxMaxTokens based on model context Max output should be reasonable fraction of context (50% is typical).
-                            maxMaxTokens = min(tokens / 2, 16384)
-                            logger.debug("Set maxMaxTokens to \(maxMaxTokens/1000)k (50% of context, capped at 16k)")
-
-                            /// When switching models, if slider was at old model's max, move to new max This ensures users get full capacity when upgrading to larger context models If user manually reduced slider below max, preserve their choice.
-                            if contextWindowSize == oldMax || contextWindowSize == ConversationSettings().contextWindowSize {
-                                /// Slider was at previous max OR still at default → update to new max.
-                                contextWindowSize = tokens
-                                logger.debug("Setting context to model's maximum: \(tokens/1000)k tokens (user can reduce via slider)")
-                            } else if contextWindowSize > maxContextWindowSize {
-                                /// Clamp if user's value exceeds new model's max.
-                                contextWindowSize = maxContextWindowSize
-                                logger.debug("Clamping context to new model's max: \(maxContextWindowSize/1000)k tokens")
-                            } else {
-                                /// User manually set slider below old max → preserve their choice.
-                                logger.debug("Preserving user-configured context: \(contextWindowSize/1000)k tokens (max: \(maxContextWindowSize/1000)k)")
-                            }
-
-                            /// Similarly clamp maxTokens if needed.
-                            if let currentMaxTokens = self.maxTokens, currentMaxTokens > maxMaxTokens {
-                                self.maxTokens = maxMaxTokens
-                                logger.debug("Clamping maxTokens to new model's max: \(maxMaxTokens/1000)k tokens")
-                            }
-
-                            /// Sync updated settings to conversation.
-                            syncSettingsToConversation()
+                            /// User manually set slider below old max -> preserve their choice.
+                            logger.debug("Preserving user-configured context: \(contextWindowSize/1000)k tokens (max: \(maxContextWindowSize/1000)k)")
                         }
+
+                        /// Similarly clamp maxTokens if needed.
+                        if let currentMaxTokens = self.maxTokens, currentMaxTokens > maxMaxTokens {
+                            self.maxTokens = maxMaxTokens
+                            logger.debug("Clamping maxTokens to new model's max: \(maxMaxTokens/1000)k tokens")
+                        }
+
+                        /// Sync updated settings to conversation.
+                        syncSettingsToConversation()
                     }
                 } else {
                     /// Fallback: no context size found - use safe defaults.
@@ -1751,16 +1549,6 @@ public struct ChatWidget: View {
                         let assumedContext = ModelDefaults.globalContextWindow
                         let assumedMaxTokens = ContextBudget.defaultMaxOutputTokens
                         let previousMax = maxContextWindowSize
-
-                        if isMLXModel {
-                            let mlxConfig = getGlobalMLXConfiguration(modelPath: resolvedModelPath ?? "")
-                            self.topP = mlxConfig.topP
-                            self.temperature = mlxConfig.temperature
-                        } else if isLlamaModel {
-                            let llamaConfig = getGlobalLlamaConfiguration(modelPath: resolvedModelPath ?? "")
-                            self.topP = llamaConfig.topP
-                            self.temperature = llamaConfig.temperature
-                        }
 
                         maxContextWindowSize = assumedContext
                         maxMaxTokens = assumedMaxTokens
@@ -1799,50 +1587,6 @@ public struct ChatWidget: View {
                     syncSettingsToConversation()
                 }
             }
-        }
-    }
-
-    func preloadModel() {
-        logger.debug("Pre-loading model: \(selectedModel)")
-
-        /// Check if a different local model is currently loaded and unload it first This prevents memory leaks from keeping multiple large models loaded simultaneously.
-        let isLocalModel = selectedModel.lowercased().contains("mlx/") ||
-                          selectedModel.lowercased().contains("gguf") ||
-                          selectedModel.lowercased().contains("llama")
-
-        logger.debug("PRELOAD_CHECK: isLocalModel=\(isLocalModel) for model: \(selectedModel)")
-
-        /// Pre-load/pre-warm the selected model to reduce first-message latency Uses Task.detached with background priority to avoid blocking UI.
-
-        /// Capture necessary values to avoid MainActor isolation issues.
-        let model = selectedModel
-        let manager = endpointManager
-
-        Task.detached(priority: .background) {
-            /// For local models, check if a different model is loaded and unload it first.
-            if isLocalModel {
-                /// Check what model is currently loaded.
-                let currentlyLoadedModel = await manager.getActiveLocalModelIdentifier()
-                logger.debug("PRELOAD_CHECK: Currently loaded: \(currentlyLoadedModel ?? "none"), Want to load: \(model)")
-
-                /// Extract base model name for comparison (strip .gguf extension and path).
-                let baseModelName = model.replacingOccurrences(of: ".gguf", with: "")
-                                        .replacingOccurrences(of: "mlx/", with: "")
-                                        .replacingOccurrences(of: "llama/", with: "")
-
-                /// Check if same model is already loaded.
-                if let currentModel = currentlyLoadedModel, currentModel.contains(baseModelName) {
-                    logger.debug("PRELOAD_OPTIMIZATION: Model \(baseModelName) already loaded, skipping unload/reload")
-                    return
-                } else {
-                    logger.debug("PRELOAD_UNLOAD: Unloading previous model (\(currentlyLoadedModel ?? "none")) before loading \(model)")
-                    await manager.unloadAllLocalModels()
-                    logger.debug("PRELOAD_UNLOAD: Unload complete, model will load on first user message")
-                }
-            }
-
-            /// DECISION: Disable preload inference for now - GPU OOM issues during preload with system prompts - Unload (the critical fix) works without preload inference - Model loads on first user message (slight delay but safe) - Can re-enable later after investigating GPU memory limits.
-            logger.debug("PRELOAD: Model unloaded successfully, will load on first user message")
         }
     }
 
@@ -1904,93 +1648,6 @@ public struct ChatWidget: View {
 
         conversationManager.saveConversations()
         logger.debug("PANEL_SAVE: \(panel) panel = \(value)")
-    }
-
-    // MARK: - Local Model Loading
-
-    /// Load a local model into memory and update UI parameters.
-    func loadLocalModel() {
-        guard endpointManager.isLocalModel(selectedModel) else { return }
-
-        /// Extract provider and model name from selectedModel (format: "provider/modelName").
-        let components = selectedModel.components(separatedBy: "/")
-        guard components.count >= 2 else {
-            logger.error("CHATWIDGET: Invalid model format: \(selectedModel)")
-            return
-        }
-
-        let provider = components[0]
-        let modelName = components[1..<components.count].joined(separator: "/")
-
-        /// Check memory requirements before loading.
-        if let requirement = localModelManager.checkModelMemory(
-            provider: provider,
-            modelName: modelName
-        ) {
-            if !requirement.isSafe {
-                /// Show warning dialog.
-                showMemoryWarning = true
-                memoryWarningMessage = requirement.warningMessage ?? "This model may require more memory than available."
-                pendingModelLoad = (provider: provider, model: modelName)
-                return
-            }
-        }
-
-        /// Safe to load (or couldn't determine requirements).
-        performModelLoad()
-    }
-
-    /// Actually load the model (called after memory check passes or user overrides).
-    func performModelLoad() {
-        guard endpointManager.isLocalModel(selectedModel) else { return }
-
-        isLoadingLocalModel = true
-
-        Task {
-            do {
-                logger.info("CHATWIDGET: Loading local model: \(selectedModel)")
-                let capabilities = try await endpointManager.loadLocalModel(selectedModel)
-
-                await MainActor.run {
-                    /// Update parameters from model capabilities.
-                    maxContextWindowSize = capabilities.contextSize
-                    contextWindowSize = min(contextWindowSize, capabilities.contextSize)
-                    maxMaxTokens = capabilities.maxTokens
-                    if let currentMaxTokens = maxTokens {
-                        maxTokens = min(currentMaxTokens, capabilities.maxTokens)
-                    } else {
-                        maxTokens = capabilities.maxTokens
-                    }
-
-                    isLocalModelLoaded = true
-                    isLoadingLocalModel = false
-
-                    logger.debug("CHATWIDGET: Model loaded - context: \(capabilities.contextSize), max_tokens: \(capabilities.maxTokens)")
-                }
-            } catch {
-                await MainActor.run {
-                    isLoadingLocalModel = false
-                    isLocalModelLoaded = false
-                    logger.error("CHATWIDGET: Failed to load model: \(error)")
-                    /// Error is logged - UI shows loading state changes.
-                }
-            }
-        }
-    }
-
-    /// Eject (unload) a local model from memory.
-    func ejectLocalModel() {
-        guard endpointManager.isLocalModel(selectedModel) else { return }
-
-        Task {
-            logger.info("CHATWIDGET: Ejecting local model: \(selectedModel)")
-            await endpointManager.ejectLocalModel(selectedModel)
-
-            await MainActor.run {
-                isLocalModelLoaded = false
-                logger.info("CHATWIDGET: Model ejected")
-            }
-        }
     }
 
     func sendMessage() {
@@ -3271,61 +2928,6 @@ public struct ChatWidget: View {
             "mlx": "MLX"
         ]
         return providerMap[provider.lowercased()] ?? provider.capitalized
-    }
-
-    /// Format multiplier to avoid unnecessary decimals
-    /// Load global MLX settings from preferences.
-    func loadGlobalMLXSettings() {
-        /// Load settings from UserDefaults (same keys as LocalModelOptimizationSection).
-        let preset = UserDefaults.standard.string(forKey: "localModels.mlxPreset") ?? "balanced"
-
-        /// Load the appropriate configuration.
-        let config: (topP: Double, repetitionPenalty: Double?)
-        switch preset {
-        case "memoryOptimized":
-            config = (topP: 0.95, repetitionPenalty: 1.1)
-
-        case "balanced":
-            config = (topP: 0.95, repetitionPenalty: 1.1)
-
-        case "highQuality":
-            config = (topP: 0.95, repetitionPenalty: nil)
-
-        case "custom":
-            let customTopP = UserDefaults.standard.double(forKey: "localModels.mlx.customTopP")
-            let customRepPenalty = UserDefaults.standard.double(forKey: "localModels.mlx.customRepetitionPenalty")
-            config = (
-                topP: customTopP > 0 ? customTopP : 0.95,
-                repetitionPenalty: customRepPenalty > 0 ? customRepPenalty : nil
-            )
-
-        default:
-            config = (topP: 0.95, repetitionPenalty: 1.1)
-        }
-
-        /// Apply to toolbar controls (only if not already set from conversation).
-        if topP == 1.0 {
-            topP = config.topP
-        }
-        if repetitionPenalty == nil && config.repetitionPenalty != nil {
-            repetitionPenalty = config.repetitionPenalty
-        }
-
-        logger.debug("Loaded global MLX settings: preset=\(preset), topP=\(config.topP), repPenalty=\(config.repetitionPenalty?.description ?? "nil")")
-    }
-
-    /// Load global llama.cpp settings from preferences. Names the active
-    /// preset + topK/minP in the startup log. When the selected model's
-    /// file path is resolvable, uses the model-aware profile; otherwise
-    /// falls back to the RAM profile for the log line only.
-    func loadGlobalLlamaSettings() {
-        let cfg: LlamaConfiguration
-        if let path = endpointManager.getLocalModelPath(modelName: selectedModel) {
-            cfg = getGlobalLlamaConfiguration(modelPath: path)
-        } else {
-            cfg = getGlobalLlamaConfiguration()
-        }
-        logger.debug("Loaded global llama settings: nCtx=\(cfg.nCtx) topP=\(cfg.topP) temp=\(cfg.temperature) repPenalty=\(cfg.repetitionPenalty) topK=\(cfg.topK) minP=\(cfg.minP)")
     }
 
     /// Load system prompts - Ensure SystemPromptManager is initialized with default.

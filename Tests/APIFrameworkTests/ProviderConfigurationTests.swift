@@ -68,11 +68,12 @@ final class ProviderConfigurationTests: XCTestCase {
                        "remoteLlama must remain the only key-optional provider type")
     }
 
-    func testLocalProvidersNeverRequireApiKey() {
-        XCTAssertFalse(ProviderType.localLlama.requiresApiKey)
-        XCTAssertFalse(ProviderType.localMLX.requiresApiKey)
-        XCTAssertFalse(ProviderType.localLlama.showsApiKeyField)
-        XCTAssertFalse(ProviderType.localMLX.showsApiKeyField)
+    /// In-process inference was removed: SAM is an HTTP client for every model
+    /// it can serve. No provider type may carry a "local" identity again.
+    func testNoInProcessProviderTypes() {
+        let raws = ProviderType.allCases.map { $0.rawValue }
+        XCTAssertFalse(raws.contains("local-llama"), "local-llama was removed with in-process llama.cpp")
+        XCTAssertFalse(raws.contains("local-mlx"), "local-mlx was removed with MLX hosting")
     }
 
     @MainActor
@@ -454,8 +455,6 @@ final class ProviderConfigurationTests: XCTestCase {
         XCTAssertEqual(ProviderType.martLLM.defaultBaseURL, "https://api.martllm.com/v1")
 
         // These providers have no default URL — user must configure
-        XCTAssertNil(ProviderType.localLlama.defaultBaseURL)
-        XCTAssertNil(ProviderType.localMLX.defaultBaseURL)
         XCTAssertNil(ProviderType.remoteLlama.defaultBaseURL)
         XCTAssertNil(ProviderType.custom.defaultBaseURL)
     }
@@ -483,11 +482,6 @@ final class ProviderConfigurationTests: XCTestCase {
         // NOT the hard-coded 0.7 that was used for all provider types.
         XCTAssertEqual(ProviderType.githubCopilot.defaultTemperature, 0.2,
                       "GitHub Copilot should use 0.2 default temperature for coding tasks")
-    }
-
-    func testLocalLlamaDefaultMaxOutputTokens() {
-        // Local models can produce long output
-        XCTAssertEqual(ProviderType.localLlama.defaultMaxOutputTokens, 32768)
     }
 
     func testCustomDefaultMaxOutputTokens() {

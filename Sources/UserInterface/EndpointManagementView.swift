@@ -298,12 +298,6 @@ struct EndpointManagementView: View {
         case .openrouter:
             return "Get your API key from openrouter.ai/keys"
 
-        case .localLlama:
-            return "No API key required - local models loaded from ~/Library/Caches/sam/models"
-
-        case .localMLX:
-            return "No API key required - MLX models loaded from ~/Library/Caches/SAM/models"
-
         case .remoteLlama:
             return "Optional - only needed if your llama.cpp server was started with --api-key"
 
@@ -464,8 +458,6 @@ struct ProviderRowView: View {
         case .gemini: return "globe"
         case .minimax: return "m.circle"
         case .openrouter: return "arrow.triangle.merge"
-        case .localLlama: return "laptopcomputer"
-        case .localMLX: return "flame"
         case .remoteLlama: return "server.rack"
         case .ollamaCloud: return "cloud"
         case .zai: return "z.circle"
@@ -532,8 +524,7 @@ struct ProviderConfigurationSheet: View {
                                 Text("Provider Type")
                                     .font(.headline)
                                 Picker("Type", selection: $providerType) {
-                                    /// Exclude local-llama and local-mlx since they must be managed via LocalModelManager.
-                                    ForEach(ProviderType.allCases.filter { $0 != .localLlama && $0 != .localMLX }, id: \.self) { type in
+                                    ForEach(ProviderType.allCases, id: \.self) { type in
                                         HStack {
                                             Image(systemName: type.icon)
                                                 .foregroundColor(type.iconColor)
@@ -882,12 +873,6 @@ struct ProviderConfigurationSheet: View {
         case .openrouter:
             return "Get your API key from openrouter.ai/keys - provides access to 400+ AI models"
 
-        case .localLlama:
-            return "No API key required for local models - models are loaded from ~/Library/Caches/sam/models"
-
-        case .localMLX:
-            return "No API key required for MLX models - models are loaded from ~/Library/Caches/SAM/models"
-
         case .remoteLlama:
             return "Optional - only needed if your llama.cpp server was started with --api-key"
 
@@ -989,8 +974,8 @@ struct ProviderConfigurationSheet: View {
                 /// Gemini uses API key as query parameter (already added to URL above)
                 break
 
-            case .localLlama, .localMLX, .ollamaCloud, .zai, .zaiCoding, .remoteLlama:
-                /// No authentication required for local providers and Ollama Cloud, Z.AI use Bearer tokens.
+            case .ollamaCloud, .zai, .zaiCoding, .remoteLlama:
+                /// No authentication required; Ollama Cloud, Z.AI use Bearer tokens.
                 break
             }
         }

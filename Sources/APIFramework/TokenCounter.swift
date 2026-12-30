@@ -3,12 +3,15 @@
 
 import Foundation
 import Logging
-import llama
 import ConfigurationSystem
 
 /// OpenAIChatMessage is defined in OpenAIModels.swift (same module).
 
-/// Token counting utilities for context management Provides accurate token counting for local models (using llama.cpp tokenizer) and estimation for remote models.
+/// Token counting utilities for context management.
+///
+/// Every model SAM serves is reached over HTTP now that in-process llama.cpp and
+/// MLX hosting are gone, so counting is the char/token estimate everywhere; the
+/// learned ratio and drift tracker correct it from real `usage.prompt_tokens`.
 public actor TokenCounter {
     private let logger = Logging.Logger(label: "com.sam.tokencounter")
 
@@ -31,25 +34,13 @@ public actor TokenCounter {
 
     // MARK: - Token Counting
 
-    /// Count tokens in text using llama.cpp tokenizer (for local models) This provides exact token counts for GGUF models.
-    public func countTokensLocal(text: String, model: OpaquePointer, addBos: Bool = false) -> Int {
-        let vocab = llama_model_get_vocab(model)
-        let utf8Count = text.utf8.count
-        let n_tokens = utf8Count + (addBos ? 1 : 0) + 1
-        let tokens = UnsafeMutablePointer<llama_token>.allocate(capacity: n_tokens)
-        defer { tokens.deallocate() }
-
-        let tokenCount = llama_tokenize(vocab, text, Int32(utf8Count), tokens, Int32(n_tokens), addBos, false)
-        return Int(tokenCount)
-    }
-
     /// Estimate tokens for remote models (1 token ≈ 4 characters) This is a rough approximation but works well for most models.
     public func estimateTokensRemote(text: String) -> Int {
         return text.count / 4
     }
 
     /// Count tokens in an OpenAIChatMessage.
-    public func countTokens(message: OpenAIChatMessage, model: OpaquePointer?, isLocal: Bool) -> Int {
+    public func countTokens(message: OpenAIChatMessage) -> Int {
         var total = 0
 
         /// Role overhead (typically 1-2 tokens per message).
@@ -57,11 +48,7 @@ public actor TokenCounter {
 
         /// Content tokens.
         if let content = message.content {
-            if isLocal, let model = model {
-                total += countTokensLocal(text: content, model: model)
-            } else {
-                total += estimateTokensRemote(text: content)
-            }
+            total += estimateTokensRemote(text: content)
         }
 
         /// Tool call tokens (if present).
@@ -69,11 +56,7 @@ public actor TokenCounter {
             for toolCall in toolCalls {
                 /// Tool call structure overhead + function name + arguments.
                 let toolText = toolCall.function.name + toolCall.function.arguments
-                if isLocal, let model = model {
-                    total += countTokensLocal(text: toolText, model: model)
-                } else {
-                    total += estimateTokensRemote(text: toolText)
-                }
+                total += estimateTokensRemote(text: toolText)
                 total += 10
             }
         }
@@ -82,10 +65,10 @@ public actor TokenCounter {
     }
 
     /// Count total tokens in message array.
-    public func countTokens(messages: [OpenAIChatMessage], model: OpaquePointer?, isLocal: Bool) -> Int {
+    public func countTokens(messages: [OpenAIChatMessage]) -> Int {
         var total = 0
         for message in messages {
-            total += countTokens(message: message, model: model, isLocal: isLocal)
+            total += countTokens(message: message)
         }
         return total
     }
@@ -141,8 +124,6 @@ public actor TokenCounter {
         modelName: String,
         systemPrompt: String,
         tools: [OpenAITool]?,
-        model: OpaquePointer?,
-        isLocal: Bool,
         apiMaxInputTokens: Int? = nil
     ) -> Int {
         /// Get model's max prompt tokens (context window size) Prefer API-provided value, fall back to hardcoded detection.
@@ -156,15 +137,10 @@ public actor TokenCounter {
         }
 
         /// Calculate base count (system prompt tokens).
-        let baseCount: Int
-        if isLocal, let model = model {
-            baseCount = countTokensLocal(text: systemPrompt, model: model)
-        } else {
-            baseCount = estimateTokensRemote(text: systemPrompt)
-        }
+        let baseCount = estimateTokensRemote(text: systemPrompt)
 
         /// Calculate tool token count.
-        let toolTokenCount = calculateToolTokens(tools: tools, model: model, isLocal: isLocal)
+        let toolTokenCount = calculateToolTokens(tools: tools)
 
         /// Apply formula: tokenLimit = modelMaxPromptTokens - baseCount - BaseTokensPerCompletion - toolTokenCount.
         let tokenLimit = modelMaxPromptTokens - baseCount - Self.BASE_TOKENS_PER_COMPLETION - toolTokenCount
@@ -181,11 +157,9 @@ public actor TokenCounter {
         return max(tokenLimit, 0)
     }
 
-    /// Calculate tokens used by tool definitions Counts schema tokens with structural overhead per tool - Parameters: - tools: Array of OpenAI tool definitions - model: Optional llama.cpp model pointer for local models - isLocal: Whether this is a local model - Returns: Total tokens consumed by tool schemas.
+    /// Calculate tokens used by tool definitions Counts schema tokens with structural overhead per tool - Parameters: - tools: Array of OpenAI tool definitions - Returns: Total tokens consumed by tool schemas.
     public func calculateToolTokens(
-        tools: [OpenAITool]?,
-        model: OpaquePointer?,
-        isLocal: Bool
+        tools: [OpenAITool]?
     ) -> Int {
         guard let tools = tools, !tools.isEmpty else { return 0 }
 
@@ -196,46 +170,30 @@ public actor TokenCounter {
             totalTokens += Self.TOOL_OVERHEAD_PER_TOOL
 
             /// Function name.
-            if isLocal, let model = model {
-                totalTokens += countTokensLocal(text: tool.function.name, model: model)
-            } else {
-                totalTokens += estimateTokensRemote(text: tool.function.name)
-            }
+            totalTokens += estimateTokensRemote(text: tool.function.name)
 
             /// Function description.
-            if isLocal, let model = model {
-                totalTokens += countTokensLocal(text: tool.function.description, model: model)
-            } else {
-                totalTokens += estimateTokensRemote(text: tool.function.description)
-            }
+            totalTokens += estimateTokensRemote(text: tool.function.description)
 
             /// Function parameters (JSON schema).
-            if isLocal, let model = model {
-                totalTokens += countTokensLocal(text: tool.function.parametersJson, model: model)
-            } else {
-                totalTokens += estimateTokensRemote(text: tool.function.parametersJson)
-            }
+            totalTokens += estimateTokensRemote(text: tool.function.parametersJson)
         }
 
         logger.debug("TOOL_TOKENS: \(totalTokens) tokens for \(tools.count) tool definitions")
         return totalTokens
     }
 
-    /// Calculate safety margin percentage remaining after accounting for tools and base prompt Returns percentage (0-100) of context window still available - Parameters: - modelName: Model identifier - systemPrompt: Base system prompt - tools: Tool definitions - currentTokens: Current conversation token count - model: Optional llama.cpp model pointer - isLocal: Whether local model - Returns: Percentage of budget remaining (0-100).
+    /// Calculate safety margin percentage remaining after accounting for tools and base prompt Returns percentage (0-100) of context window still available - Parameters: - modelName: Model identifier - systemPrompt: Base system prompt - tools: Tool definitions - currentTokens: Current conversation token count - Returns: Percentage of budget remaining (0-100).
     public func calculateBudgetUtilization(
         modelName: String,
         systemPrompt: String,
         tools: [OpenAITool]?,
-        currentTokens: Int,
-        model: OpaquePointer?,
-        isLocal: Bool
+        currentTokens: Int
     ) -> Int {
         let budget = calculateTokenBudget(
             modelName: modelName,
             systemPrompt: systemPrompt,
-            tools: tools,
-            model: model,
-            isLocal: isLocal
+            tools: tools
         )
 
         guard budget > 0 else { return 100 }

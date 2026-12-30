@@ -134,8 +134,9 @@ struct ModelPickerView: View {
         }
 
         let displayName = beautifyModelName(baseModelId)
-        let isLocal = endpointManager.isLocalModel(model)
-        let location = isLocal ? "Local" : "Remote"
+        /// Where the model is served: SAM's own llama.cpp server provider, or a
+        /// hosted API. There is no in-process engine any more.
+        let location = endpointManager.deployment(forModel: model) == .remoteServer ? "Server" : "Cloud"
 
         /// Use fixed-width spacing for uniform column alignment
         /// Format: "ModelName (padded to 30) | Provider (padded to 18) | Location (padded to 8)"

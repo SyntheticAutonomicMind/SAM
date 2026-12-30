@@ -562,18 +562,15 @@ public struct MainWindowView: View {
             logger.debug("Main window view initialized")
             logger.debug("Main window structure loaded successfully")
 
-            /// Check if onboarding is needed (no models AND no providers configured)
-            let modelManager = LocalModelManager.shared
-            let hasLocalModels = !modelManager.getModels().isEmpty
-            
+            /// Check if onboarding is needed (no provider configured)
             /// Check for ANY provider configuration in UserDefaults (not just saved_provider_ids)
             let hasProviders = UserDefaults.standard.dictionaryRepresentation().keys.contains { key in
                 key.starts(with: "provider_config_")
             }
             
-            let needsOnboarding = !hasLocalModels && !hasProviders
+            let needsOnboarding = !hasProviders
             
-            logger.info("ONBOARDING_CHECK: hasModels=\(hasLocalModels), hasProviders=\(hasProviders), needsOnboarding=\(needsOnboarding)")
+            logger.info("ONBOARDING_CHECK: hasProviders=\(hasProviders), needsOnboarding=\(needsOnboarding)")
             
             if needsOnboarding {
                 /// Show onboarding wizard for first-time setup

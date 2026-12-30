@@ -1043,8 +1043,6 @@ public class GitHubCopilotProvider: AIProvider, ObservableObject {
             modelName: modelName,
             systemPrompt: systemPrompt,
             tools: tools,
-            model: nil,
-            isLocal: false,
             apiMaxInputTokens: apiMaxInputTokens
         )
 
@@ -1067,11 +1065,7 @@ public class GitHubCopilotProvider: AIProvider, ObservableObject {
         /// Add non-system messages from newest to oldest (reverse order) This ensures we keep the most recent context.
         for msg in nonSystemMessages.reversed() {
             /// Use actual token counter for precise measurement.
-            let messageTokens = await tokenCounter.countTokens(
-                message: msg,
-                model: nil,
-                isLocal: false
-            )
+            let messageTokens = await tokenCounter.countTokens(message: msg)
 
             if totalTokens + messageTokens <= tokenBudget {
                 includedMessages.insert(msg, at: systemMessages.count)
@@ -1954,8 +1948,6 @@ public class GitHubCopilotProvider: AIProvider, ObservableObject {
             modelName: modelName,
             systemPrompt: systemPrompt,
             tools: tools,
-            model: nil,
-            isLocal: false,
             apiMaxInputTokens: apiMaxInputTokens
         )
 
@@ -1975,11 +1967,7 @@ public class GitHubCopilotProvider: AIProvider, ObservableObject {
 
         /// Iterate BACKWARDS from newest to oldest to preserve recent context.
         for message in messagesToProcess.reversed() {
-            let messageTokens = await tokenCounter.countTokens(
-                message: message,
-                model: nil,
-                isLocal: false
-            )
+            let messageTokens = await tokenCounter.countTokens(message: message)
 
             if totalTokens + messageTokens <= tokenBudget {
                 messagesToInclude.insert(message, at: 0)

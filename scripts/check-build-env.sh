@@ -53,16 +53,6 @@ else
   fail=1
 fi
 
-# Check llama.xcframework
-LLAMA_XCF="external/llama.cpp/build-apple/llama.xcframework"
-if [ -d "$LLAMA_XCF" ]; then
-  echo " SUCCESS: llama.xcframework -> $LLAMA_XCF"
-else
-  echo " ERROR: llama.xcframework missing -> $LLAMA_XCF"
-  echo "    Build it by running: cd external/llama.cpp && ./build-xcframework.sh"
-  fail=1
-fi
-
 # Check Swift packages resolved
 if [ -f ".build/packageresolved" ] || [ -d ".build/SourcePackages" ] || swift package show-dependencies &>/dev/null; then
   echo " SUCCESS: Swift packages: swift package resolver state available"

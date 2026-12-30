@@ -20,10 +20,6 @@ extension ChatWidget {
             statusBar
         }
         .background(Color.clear)
-        .onAppear {
-            loadGlobalMLXSettings()
-            loadGlobalLlamaSettings()
-        }
     }
 
     var statusBar: some View {
@@ -73,16 +69,11 @@ extension ChatWidget {
                 TextEditor(text: Binding(
                     get: { messageText },
                     set: { newValue in
-                        // Prevent typing if model not loaded
-                        if endpointManager.isLocalModel(selectedModel) && !isLocalModelLoaded {
-                            logger.warning("BLOCKED: Cannot type when model not loaded")
-                            return
-                        }
                         messageText = newValue
                     }
                 ))
                     .font(.body)
-                    .disabled(shouldDisableInput || (isSending && !isAwaitingUserInput))
+                    .disabled(isSending && !isAwaitingUserInput)
                     .scrollContentBackground(.hidden)
                     .background(Color.clear)
                     .overlay(
@@ -98,12 +89,6 @@ extension ChatWidget {
                     .frame(height: max(45, min(inputTextHeight, 200)))
                     .focused($isInputFocused)
                     .onChange(of: messageText) { oldValue, newValue in
-                        /// Prevent typing if model not loaded
-                        if shouldDisableInput && newValue != oldValue {
-                            logger.warning("BLOCKED TYPING: shouldDisableInput=true, reverting '\(newValue)' to '\(oldValue)'")
-                            messageText = oldValue
-                            return
-                        }
                         /// Keep bridge in sync for voice manager readback
                         voiceBridge.currentMessageText = newValue
 
@@ -160,17 +145,6 @@ extension ChatWidget {
                         }
                         .padding(8)
                         .allowsHitTesting(false)
-                    } else if endpointManager.isLocalModel(selectedModel) && !isLocalModelLoaded {
-                        /// Show instruction to load local model.
-                        HStack {
-                            Image(systemName: "play.fill")
-                                .foregroundColor(.orange)
-                            Text("Click the Load Model button below to start chatting")
-                                .font(.body)
-                                .foregroundColor(.secondary)
-                        }
-                        .padding(8)
-                        .allowsHitTesting(false)
                     } else {
                         /// Show placeholder with voice or keyboard instructions
                         if voiceManager.listeningMode {
@@ -201,46 +175,6 @@ extension ChatWidget {
                     modelListManager: modelListManager,
                     endpointManager: endpointManager
                 )
-
-                /// Local model load/eject controls.
-                if endpointManager.isLocalModel(selectedModel) {
-                    let currentStatus = endpointManager.modelLoadingStatus[selectedModel] ?? .notLoaded
-                    let isLoading: Bool = { if case .loading = currentStatus { return true }; return false }()
-                    if currentStatus == .loaded {
-                        Button(action: { ejectLocalModel() }) {
-                            HStack(spacing: 3) {
-                                Image(systemName: "eject.fill")
-                                    .font(.system(size: 10))
-                                Text("Eject")
-                                    .font(.caption2)
-                            }
-                            .foregroundColor(.green)
-                        }
-                        .buttonStyle(.borderless)
-                        .help("Eject model")
-                    } else if isLoading {
-                        HStack(spacing: 3) {
-                            ProgressView()
-                                .scaleEffect(0.5)
-                                .frame(width: 12, height: 12)
-                            Text("Loading...")
-                                .font(.caption2)
-                                .foregroundColor(.orange)
-                        }
-                    } else {
-                        Button(action: { loadLocalModel() }) {
-                            HStack(spacing: 3) {
-                                Image(systemName: "play.fill")
-                                    .font(.system(size: 10))
-                                Text("Load")
-                                    .font(.caption2)
-                            }
-                            .foregroundColor(.orange)
-                        }
-                        .buttonStyle(.borderless)
-                        .help("Load model into memory")
-                    }
-                }
 
                 /// System prompt picker - opens directly as a menu.
                 if let activeConv = conversationManager.activeConversation {
@@ -347,7 +281,6 @@ extension ChatWidget {
                 }
                 .buttonStyle(.borderless)
                 .help("Listening mode")
-                .disabled(shouldDisableInput)
 
                 Divider()
                     .frame(height: 14)
@@ -364,9 +297,6 @@ extension ChatWidget {
                         currentOrchestrator = nil
                         if let conversation = activeConversation {
                             conversation.isProcessing = false
-                        }
-                        Task {
-                            await endpointManager.cancelLocalModelGeneration()
                         }
                     } else {
                         sendMessage()
@@ -406,8 +336,7 @@ extension ChatWidget {
                 }
                 .buttonStyle(.borderless)
                 .disabled(
-                    (!isAwaitingUserInput && !isSending && messageText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) ||
-                    (!isAwaitingUserInput && shouldDisableInput)
+                    !isAwaitingUserInput && !isSending && messageText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 )
                 .help(
                     isAwaitingUserInput ? "Submit response" :
