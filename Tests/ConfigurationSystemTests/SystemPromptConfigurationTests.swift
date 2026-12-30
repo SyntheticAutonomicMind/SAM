@@ -4,14 +4,25 @@
 import XCTest
 @testable import ConfigurationSystem
 
-/// Regression tests for the v21 User Autonomy prompt revision.
+/// Regression guards for the SAM prompt revisions.
 ///
-/// These tests pin the absence of behavioral patterns that drove the model to
-/// manufacture conversation endings, recaps, and session boundaries on the
-/// user's behalf. They also pin the presence of the new User Autonomy rule
-/// so future prompt edits cannot silently regress.
+/// v29 rewrote the prompt as a consolidation (see SAMPromptComponents). These
+/// tests pin the rules that survived the rewrite so a future simplification
+/// cannot silently drop a load-bearing instruction:
+///
+/// - User Autonomy (v21): the user owns their time, attention and session boundaries.
+/// - Scope Honesty (v22): the user-stated scope is the instruction.
+/// - Tool-Backed Claims and Narration Without Action (v23/v25): no fabricated
+///   tool results, no narrated tool calls. Now inside Tool Usage.
+/// - Completion Criteria, Generation Loop Detection, Todo Integrity (v24/v25)
+///   and the agent framing. Now inside Workflow Loop.
+/// - Stop Means Stop (v25).
+/// - Data Integrity + User Data Boundaries (v20) merged into Data Integrity.
+///
+/// Behavioral phrases are asserted by the owning component's content; presence
+/// by title is asserted against the configuration literals.
 final class SystemPromptConfigurationTests: XCTestCase {
-    /// Hardcoded UUIDs match buildDefaultConfigurations() in SystemPromptConfiguration.swift.
+    /// Hardcoded UUIDs match defaultConfigurations() in SystemPromptConfiguration.swift.
     private let samDefaultId = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
     private let samMinimalId = UUID(uuidString: "00000000-0000-0000-0000-000000000004")!
 
@@ -27,48 +38,107 @@ final class SystemPromptConfigurationTests: XCTestCase {
         return config?.generateSystemPrompt(toolsEnabled: toolsEnabled, workflowModeEnabled: workflowModeEnabled) ?? ""
     }
 
+    private func componentTitles(for config: SystemPromptConfiguration?) -> Set<String> {
+        Set(config?.components.map { $0.title } ?? [])
+    }
+
+    private func componentContent(title: String, in config: SystemPromptConfiguration?) -> String {
+        config?.components.first(where: { $0.title == title })?.content ?? ""
+    }
+
     // MARK: - Version
 
-    func testCurrentVersionIs28() {
+    func testCurrentVersionIs29() {
         XCTAssertEqual(
             SystemPromptConfiguration.currentVersion,
-            28,
-            "Prompt system must be on version 28 after the effort rebalance: Effort Proportionality component added, unconditional research-first mandate rewritten, duplicate workflowLoopPrinciples wiring removed, dead autoEnable* properties dropped, currentDateContext() wired into its slot."
+            29,
+            "Prompt system must be on version 29 after the consolidation: Tool Usage + Tool-Backed Claims + Narration Without Action merged; Workflow Loop + Completion Criteria + Generation Loop Detection + Todo Integrity + Execution Standards merged; User Data Boundaries folded into Data Integrity."
         )
     }
 
     // MARK: - Component presence
 
-    func testSAMDefaultIncludesUserAutonomyComponent() {
-        guard let config = samDefault() else {
-            XCTFail("SAM Default configuration missing.")
+    func testSAMDefaultIncludesConsolidatedComponents() {
+        let titles = componentTitles(for: samDefault())
+        for title in [
+            "Tool Usage",
+            "Workflow Loop",
+            "Data Integrity",
+            "User Autonomy",
+            "Scope Honesty",
+            "Stop Means Stop",
+            "Safety",
+            "Pre-Response Checklist",
+            "Communication",
+            "Context & Memory",
+        ] {
+            XCTAssertTrue(titles.contains(title), "SAM Default must include a \(title) component.")
+        }
+    }
+
+    func testSAMDefaultEnablesAllConsolidatedComponents() {
+        guard let config = samDefault() else { XCTFail("SAM Default configuration missing."); return }
+        for title in ["Tool Usage", "Workflow Loop", "Data Integrity", "User Autonomy", "Scope Honesty", "Stop Means Stop"] {
+            guard let component = config.components.first(where: { $0.title == title }) else {
+                XCTFail("\(title) component missing from SAM Default.")
+                continue
+            }
+            XCTAssertTrue(component.isEnabled, "\(title) must be default-enabled to actually take effect.")
+        }
+    }
+
+    func testSAMMinimalIncludesConsolidatedComponents() {
+        let titles = componentTitles(for: samMinimal())
+        for title in ["Effort Proportionality", "Data Integrity", "User Autonomy", "Scope Honesty", "Workflow Loop", "Stop Means Stop"] {
+            XCTAssertTrue(titles.contains(title), "SAM Minimal must include a \(title) component.")
+        }
+    }
+
+    // MARK: - Core Identity / agent framing
+
+    func testCoreIdentityHasAgentFraming() {
+        let prompt = generatedPrompt(for: samDefault())
+        XCTAssertTrue(prompt.contains("YOU ARE AN AGENT"), "Core Identity must include the 'YOU ARE AN AGENT' framing.")
+        XCTAssertTrue(prompt.contains("work autonomously"), "Core Identity must include 'work autonomously' from the agent framing.")
+    }
+
+    /// The warm tone framing must come FIRST, before the agent protocol.
+    func testCoreIdentityHasWarmToneFraming() {
+        let prompt = generatedPrompt(for: samDefault())
+        XCTAssertTrue(prompt.contains("helpful") && prompt.contains("approachable"), "Core Identity must include 'helpful' and 'approachable' tone framing.")
+        XCTAssertTrue(prompt.contains("genuinely interested"), "Core Identity must express genuine interest in the user's goals.")
+        guard let helpfulRange = prompt.range(of: "helpful"),
+              let agentRange = prompt.range(of: "YOU ARE AN AGENT") else {
+            XCTFail("Could not find required phrases in Core Identity.")
             return
         }
         XCTAssertTrue(
-            config.components.contains(where: { $0.title == "User Autonomy" }),
-            "SAM Default must include a User Autonomy component."
+            helpfulRange.lowerBound < agentRange.lowerBound,
+            "The warm tone framing ('helpful...') must appear BEFORE 'YOU ARE AN AGENT' in Core Identity."
         )
     }
 
-    func testSAMMinimalIncludesUserAutonomyComponent() {
-        guard let config = samMinimal() else {
-            XCTFail("SAM Minimal configuration missing.")
-            return
-        }
+    func testCoreIdentityHasExplicitNumberedListRule() {
+        let prompt = generatedPrompt(for: samDefault())
         XCTAssertTrue(
-            config.components.contains(where: { $0.title == "User Autonomy" }),
-            "SAM Minimal must include a User Autonomy component."
+            prompt.contains("explicit sequential numbers"),
+            "The prompt must require explicit sequential numbers for numbered lists (not auto-numbering)."
+        )
+        XCTAssertTrue(
+            prompt.contains("never use \"1.\" for every item"),
+            "The prompt must forbid '1.' for every item (auto-numbering anti-pattern)."
         )
     }
 
-    // MARK: - User Autonomy content in generated prompt
+    // MARK: - User Autonomy
 
     func testSAMDefaultPromptContainsUserAutonomyRules() {
         let prompt = generatedPrompt(for: samDefault())
         XCTAssertTrue(prompt.contains("## User Autonomy"), "Generated prompt must contain the User Autonomy header.")
         XCTAssertTrue(prompt.contains("user is the authority"), "Generated prompt must assert user authority over session boundaries.")
-        XCTAssertTrue(prompt.contains("Manufacture conversation endings"), "Generated prompt must forbid manufactured conversation endings.")
-        XCTAssertTrue(prompt.contains("Workflow Mode retains its phase-boundary recaps"), "Generated prompt must carve out Workflow Mode recap behavior.")
+        XCTAssertTrue(prompt.contains("manufacture conversation endings"), "Generated prompt must forbid manufactured conversation endings.")
+        XCTAssertTrue(prompt.contains("no implicit urgency, completion timeline, or length limit"), "User Autonomy must state that there is no implicit urgency, completion timeline, or length limit.")
+        XCTAssertTrue(prompt.contains("See also Scope Honesty"), "User Autonomy must cross-link to Scope Honesty.")
     }
 
     func testSAMMinimalPromptContainsUserAutonomyRule() {
@@ -77,32 +147,21 @@ final class SystemPromptConfigurationTests: XCTestCase {
         XCTAssertTrue(prompt.contains("Do not act as their time or attention manager"), "SAM Minimal must state the user-autonomy rule.")
     }
 
-    // MARK: - User Autonomy is unconditional
-
     func testUserAutonomyIncludedWhenToolsDisabled() {
-        let prompt = generatedPrompt(for: samDefault(), toolsEnabled: false, workflowModeEnabled: false)
-        XCTAssertTrue(
-            prompt.contains("## User Autonomy"),
-            "User Autonomy must remain in the prompt when tools are disabled."
-        )
+        let prompt = generatedPrompt(for: samDefault(), toolsEnabled: false)
+        XCTAssertTrue(prompt.contains("## User Autonomy"), "User Autonomy must be included when tools are disabled.")
     }
 
     func testUserAutonomyIncludedInWorkflowMode() {
-        let prompt = generatedPrompt(for: samDefault(), toolsEnabled: true, workflowModeEnabled: true)
-        XCTAssertTrue(
-            prompt.contains("## User Autonomy"),
-            "User Autonomy must remain in the prompt when workflow mode is enabled."
-        )
+        let prompt = generatedPrompt(for: samDefault(), workflowModeEnabled: true)
+        XCTAssertTrue(prompt.contains("## User Autonomy"), "User Autonomy must be included in workflow mode.")
+        XCTAssertTrue(prompt.contains("WORKFLOW MODE"), "Workflow Mode section must be included when workflow mode is enabled.")
     }
-
-    // MARK: - Absence of problematic patterns
 
     /// Phrases that drove the v21 revision. If any of these reappear in the
     /// generated SAM Default prompt OUTSIDE the explicit "Never say" list, the
     /// model has regressed into manufacturing conversation endings or managing
-    /// the user's time/attention. Phrases that the diagnostic added to the
-    /// "Never say" anti-example list are excluded from this check because they
-    /// are intentionally present as prohibitions the model must obey.
+    /// the user's time/attention.
     private let bannedPhrasesSAMDefault: [(phrase: String, reason: String)] = [
         ("Conversational Partner Protocol", "Removed section that mandated unsolicited recaps."),
         ("Invite follow-up", "Manufactured invitation to continue the conversation."),
@@ -124,10 +183,6 @@ final class SystemPromptConfigurationTests: XCTestCase {
         }
     }
 
-    // MARK: - Explicit "Never say" additions
-
-    /// The diagnostic's Never-say additions should be present in the
-    /// Communication component so the model is told not to emit them.
     func testSAMDefaultPromptForbidsSessionBoundaryPhrases() {
         let prompt = generatedPrompt(for: samDefault())
         let additions = [
@@ -143,92 +198,24 @@ final class SystemPromptConfigurationTests: XCTestCase {
         }
     }
 
-    // MARK: - Pre-Response Checklist Mode Check extension
-
-    func testSAMDefaultPromptIncludesNoImplicitUrgencyRule() {
-        let prompt = generatedPrompt(for: samDefault())
-        XCTAssertTrue(
-            prompt.contains("no implicit urgency, completion timeline, or length limit"),
-            "Mode Check must include the no-implicit-urgency / length-limit rule."
-        )
-    }
-
-    // MARK: - User Autonomy must be unconditional, not gated on subject
-
     func testUserAutonomyIsNotGatedOnSubject() {
         let prompt = generatedPrompt(for: samDefault())
-        XCTAssertFalse(
-            prompt.contains("competent adult"),
-            "User Autonomy must not gate on a user-class conditional."
-        )
+        XCTAssertFalse(prompt.contains("competent adult"), "User Autonomy must not gate on a user-class conditional.")
         XCTAssertFalse(
             prompt.contains("their own health") || prompt.contains("their own body") || prompt.contains("their own diagnoses"),
             "User Autonomy must not gate on a subject conditional (health/medical)."
         )
     }
-}
 
-// MARK: - v22 Scope Honesty regression guards
-
-/// v22 added a Scope Honesty component addressing the pattern of agents
-/// unilaterally narrowing user-stated scope ("you don't need to research the
-/// rest", treating backup lists as filler, rationalizing shortcuts as
-/// efficiency). These tests pin the component's presence and its core rules
-/// so future prompt edits cannot silently regress.
-extension SystemPromptConfigurationTests {
-
-    func testSAMDefaultIncludesScopeHonestyComponent() {
-        guard let config = samDefault() else {
-            XCTFail("SAM Default configuration missing.")
-            return
-        }
-        XCTAssertTrue(
-            config.components.contains(where: { $0.title == "Scope Honesty" }),
-            "SAM Default must include a Scope Honesty component."
-        )
-    }
-
-    func testSAMMinimalIncludesScopeHonestyComponent() {
-        guard let config = samMinimal() else {
-            XCTFail("SAM Minimal configuration missing.")
-            return
-        }
-        XCTAssertTrue(
-            config.components.contains(where: { $0.title == "Scope Honesty" }),
-            "SAM Minimal must include a Scope Honesty component."
-        )
-    }
-
-    func testScopeHonestyIsDefaultEnabled() {
-        guard let config = samDefault() else {
-            XCTFail("SAM Default configuration missing.")
-            return
-        }
-        guard let component = config.components.first(where: { $0.title == "Scope Honesty" }) else {
-            XCTFail("Scope Honesty component missing from SAM Default.")
-            return
-        }
-        XCTAssertTrue(
-            component.isEnabled,
-            "Scope Honesty must be default-enabled to actually take effect."
-        )
-    }
+    // MARK: - Scope Honesty (v22)
 
     func testScopeHonestyAppearsInGeneratedPrompt() {
         let prompt = generatedPrompt(for: samDefault())
-        XCTAssertTrue(
-            prompt.contains("Scope Honesty"),
-            "Generated SAM Default prompt must include the Scope Honesty section header."
-        )
-        XCTAssertTrue(
-            prompt.contains("The user sets the scope"),
-            "Scope Honesty must state the core principle that the user sets the scope."
-        )
+        XCTAssertTrue(prompt.contains("Scope Honesty"), "Generated SAM Default prompt must include the Scope Honesty section header.")
+        XCTAssertTrue(prompt.contains("The user sets the scope"), "Scope Honesty must state the core principle that the user sets the scope.")
     }
 
-    /// Pin the five core anti-patterns the rule guards against. If any of
-    /// these phrases are removed from the prompt, the rule has lost one of
-    /// its load-bearing statements and the regression risk returns.
+    /// Pin the five core anti-patterns the rule guards against.
     func testScopeHonestyContainsCoreAntiPatterns() {
         let prompt = generatedPrompt(for: samDefault())
         let requiredPhrases = [
@@ -239,170 +226,28 @@ extension SystemPromptConfigurationTests {
             "Self-check before scope-shrinking",
         ]
         for phrase in requiredPhrases {
-            XCTAssertTrue(
-                prompt.contains(phrase),
-                "Scope Honesty must include the rule: \"\(phrase)\"."
-            )
+            XCTAssertTrue(prompt.contains(phrase), "Scope Honesty must include the rule: \"\(phrase)\".")
         }
     }
 
-    /// Scope Honesty is part of the user-authority axis alongside User
-    /// Autonomy and User Data Boundaries. Verify the cross-link from User
-    /// Autonomy exists so the editor view surfaces both rules together.
-    func testScopeHonestyCrossLinkedFromUserAutonomy() {
-        let prompt = generatedPrompt(for: samDefault())
-        XCTAssertTrue(
-            prompt.contains("See also Scope Honesty"),
-            "User Autonomy must cross-link to Scope Honesty so the related rule is discoverable."
-        )
-    }
-
-    /// User Data Boundaries Section C ("lists are user-controlled") is
-    /// adjacent to Scope Honesty. The Section C closing line should mention
-    /// the new component so backup-list rigor is discoverable from there too.
-    func testScopeHonestyCrossLinkedFromUserDataBoundaries() {
-        let prompt = generatedPrompt(for: samDefault())
-        XCTAssertTrue(
-            prompt.contains("See also Scope Honesty for backup/secondary list rigor"),
-            "User Data Boundaries must cross-link to Scope Honesty for backup/secondary list rigor."
-        )
-    }
-
-    /// The rule must be domain-neutral - no user-class or subject
-    /// conditional. (Mirror of the User Autonomy test that established this
-    /// pattern.)
     func testScopeHonestyIsNotGatedOnSubject() {
-        let prompt = generatedPrompt(for: samDefault())
-        XCTAssertFalse(
-            prompt.contains("competent adult"),
-            "Scope Honesty must not gate on a user-class conditional."
-        )
-        XCTAssertFalse(
-            /// v26 introduced medical/technical/legal/news as topic labels in Tool
-            /// Usage (engine routing rule). The Scope Honesty rule itself is still
-            /// domain-neutral - it just shares the prompt with the new Tool Usage
-            /// rule, so the substring "medical" appears in the generated prompt as
-            /// a whole. Pin Scope Honesty specifically by inspecting the component.
-            containsMedicalInScopeHonesty(),
-            "Scope Honesty must not gate on a subject conditional."
-        )
+        let text = componentContent(title: "Scope Honesty", in: samDefault())
+        XCTAssertFalse(text.contains("real estate") || text.contains("medical") || text.contains("legal advice"), "Scope Honesty must stay domain-neutral.")
     }
 
-    /// Helper for testScopeHonestyIsNotGatedOnSubject: inspect only the Scope
-    /// Honesty component, not the full generated prompt. This lets the Tool
-    /// Usage section legitimately reference "medical" while keeping Scope
-    /// Honesty itself domain-neutral.
-    private func containsMedicalInScopeHonesty() -> Bool {
-        guard let config = samDefault(),
-              let component = config.components.first(where: { $0.title == "Scope Honesty" })
-        else { return false }
-        let text = component.content
-        return text.contains("real estate") ||
-               text.contains("medical") ||
-               text.contains("legal advice") ||
-               text.contains("medical only") ||
-               text.contains("legal only")
-    }
-    /// SAM Minimal is for local small models - the rule there is a tight
-    /// one-liner. Pin the essential message so future rewrites keep the
-    /// scope-discipline signal.
     func testSAMMinimalScopeHonestyIsConcise() {
-        guard let config = samMinimal() else {
-            XCTFail("SAM Minimal configuration missing.")
-            return
-        }
-        guard let component = config.components.first(where: { $0.title == "Scope Honesty" }) else {
-            XCTFail("Scope Honesty component missing from SAM Minimal.")
-            return
-        }
-        XCTAssertTrue(
-            component.content.contains("scope is the instruction"),
-            "SAM Minimal Scope Honesty must keep the 'scope is the instruction' message."
-        )
-        XCTAssertTrue(
-            component.content.contains("backed by tool calls"),
-            "SAM Minimal Scope Honesty must mention tool backing."
-        )
-        // SAM Minimal is for small models; the rule there should be
-        // substantially shorter than the full SAM Default version.
-        let defaultContent = samDefault()?.components
-            .first(where: { $0.title == "Scope Honesty" })?.content ?? ""
-        XCTAssertLessThan(
-            component.content.count,
-            defaultContent.count,
-            "SAM Minimal Scope Honesty should be more concise than SAM Default."
-        )
-    }
-}
-
-// MARK: - v23 Tool-Backed Claims regression guards
-
-/// v23 added a Tool-Backed Claims component addressing the pattern of
-/// agents fabricating specifics (prices, ratings, URLs) by extending a
-/// prior tool-verified response template without re-running the tools.
-/// The failure mode: a recent prior turn already used a tool pattern,
-/// the new turn "feels similar", and the model narrates a search while
-/// producing fabricated results.
-///
-/// These tests pin the component's presence, its core rules, and the
-/// cross-links to related components so future prompt edits cannot
-/// silently regress the protection.
-extension SystemPromptConfigurationTests {
-
-    func testSAMDefaultIncludesToolBackedClaimsComponent() {
-        guard let config = samDefault() else {
-            XCTFail("SAM Default configuration missing.")
-            return
-        }
-        XCTAssertTrue(
-            config.components.contains(where: { $0.title == "Tool-Backed Claims" }),
-            "SAM Default must include a Tool-Backed Claims component."
-        )
+        let minimal = componentContent(title: "Scope Honesty", in: samMinimal())
+        XCTAssertTrue(minimal.contains("scope is the instruction"), "SAM Minimal Scope Honesty must keep the 'scope is the instruction' message.")
+        XCTAssertTrue(minimal.contains("backed by tool calls"), "SAM Minimal Scope Honesty must mention tool backing.")
+        let full = componentContent(title: "Scope Honesty", in: samDefault())
+        XCTAssertLessThan(minimal.count, full.count, "SAM Minimal Scope Honesty should be more concise than SAM Default.")
     }
 
-    func testSAMMinimalIncludesToolBackedClaimsComponent() {
-        guard let config = samMinimal() else {
-            XCTFail("SAM Minimal configuration missing.")
-            return
-        }
-        XCTAssertTrue(
-            config.components.contains(where: { $0.title == "Tool-Backed Claims" }),
-            "SAM Minimal must include a Tool-Backed Claims component."
-        )
-    }
+    // MARK: - Tool Usage (v29 merge of Tool-Backed Claims + Narration Without Action)
 
-    func testToolBackedClaimsIsDefaultEnabled() {
-        guard let config = samDefault() else {
-            XCTFail("SAM Default configuration missing.")
-            return
-        }
-        guard let component = config.components.first(where: { $0.title == "Tool-Backed Claims" }) else {
-            XCTFail("Tool-Backed Claims component missing from SAM Default.")
-            return
-        }
-        XCTAssertTrue(
-            component.isEnabled,
-            "Tool-Backed Claims must be default-enabled to actually take effect."
-        )
-    }
-
-    func testToolBackedClaimsAppearsInGeneratedPrompt() {
-        let prompt = generatedPrompt(for: samDefault())
-        XCTAssertTrue(
-            prompt.contains("Tool-Backed Claims"),
-            "Generated SAM Default prompt must include the Tool-Backed Claims section header."
-        )
-        XCTAssertTrue(
-            prompt.contains("a verified lookup must BE a verified lookup"),
-            "Tool-Backed Claims must state the core principle that a response that looks verified must BE verified."
-        )
-    }
-
-    /// Pin the four core rules guarding against the failure mode. If any
-    /// of these phrases are removed from the prompt, the rule has lost
-    /// one of its load-bearing statements and the regression risk returns.
-    func testToolBackedClaimsContainsCoreAntiPatterns() {
-        let prompt = generatedPrompt(for: samDefault())
+    func testToolBackedClaimsAppearsInToolUsage() {
+        let text = componentContent(title: "Tool Usage", in: samDefault())
+        XCTAssertTrue(text.contains("a verified lookup must BE a verified lookup"), "Tool Usage must state the verified-lookup principle.")
         let requiredPhrases = [
             "Recent-session history is irrelevant",
             "Format inertia is not a tool call",
@@ -410,324 +255,106 @@ extension SystemPromptConfigurationTests {
             "Self-check before specific claims",
         ]
         for phrase in requiredPhrases {
-            XCTAssertTrue(
-                prompt.contains(phrase),
-                "Tool-Backed Claims must include the rule: \"\(phrase)\"."
-            )
-        }
-    }
-
-    /// Pin the explicit per-session-history exemption line. This is the
-    /// rule that addresses the exact failure mode (the model reasoning
-    /// "I already searched X this session" and skipping the tool call).
-    func testToolBackedClaimsHasPerSessionHistoryRule() {
-        let prompt = generatedPrompt(for: samDefault())
-        XCTAssertTrue(
-            prompt.contains("I already searched for X") &&
-            prompt.contains("does not exempt the next query"),
-            "Tool-Backed Claims must explicitly address the per-session-history exemption pattern."
-        )
-    }
-
-    /// The Workflow Loop "I'll search" rule must now reference fabrication
-    /// framing so the model sees narrating a search without doing one as
-    /// a data-integrity violation, not just a workflow lapse.
-    func testWorkflowLoopSearchRuleHasFabricationFraming() {
-        let prompt = generatedPrompt(for: samDefault())
-        XCTAssertTrue(
-            prompt.contains("data fabrication") &&
-            prompt.contains("See Tool-Backed Claims"),
-            "Workflow Loop 'I'll search' rule must frame narrating without doing as data fabrication and cross-link Tool-Backed Claims."
-        )
-    }
-
-    /// Tool Usage RESEARCH > "Multiple sources" must be clarified as
-    /// per-query, not session-aggregate. A prior turn's searches do not
-    /// satisfy this for the current turn.
-    func testToolUsageResearchClarifiesPerQuery() {
-        let prompt = generatedPrompt(for: samDefault())
-        XCTAssertTrue(
-            prompt.contains("Multiple sources PER CURRENT QUERY") ||
-            prompt.contains("per-query, not session-aggregate"),
-            "Tool Usage RESEARCH rule must clarify that multiple sources means per-query."
-        )
-    }
-
-    /// Pre-Response Checklist item #1 must reference that prior searches
-    /// in this session do not satisfy the requirement for a new query.
-    func testPreResponseChecklistAddressesSessionHistory() {
-        let prompt = generatedPrompt(for: samDefault())
-        XCTAssertTrue(
-            prompt.contains("Prior searches in this session do not satisfy this for a new query") ||
-            prompt.contains("each verifiable question gets its own tool call"),
-            "Pre-Response Checklist must address the per-session-history exemption."
-        )
-    }
-
-    /// Cross-link from User Data Boundaries Section A so the data-integrity
-    /// framing extends to web-sourced specifics, not just math.
-    func testToolBackedClaimsCrossLinkedFromUserDataBoundaries() {
-        let prompt = generatedPrompt(for: samDefault())
-        XCTAssertTrue(
-            prompt.contains("Web-sourced specifics") &&
-            prompt.contains("See Tool-Backed Claims"),
-            "User Data Boundaries Section A must cross-link to Tool-Backed Claims for web-sourced specifics."
-        )
-    }
-
-    /// The rule must be domain-neutral - no user-class or subject
-    /// conditional. (Mirror of the v21/v22 tests that established this
-    /// pattern.)
-    func testToolBackedClaimsIsNotGatedOnSubject() {
-        let prompt = generatedPrompt(for: samDefault())
-        XCTAssertFalse(
-            prompt.contains("competent adult"),
-            "Tool-Backed Claims must not gate on a user-class conditional."
-        )
-        XCTAssertFalse(
-            prompt.contains("shopping only") || prompt.contains("medical only") || prompt.contains("legal only"),
-            "Tool-Backed Claims must not gate on a subject conditional."
-        )
-    }
-
-    /// SAM Minimal is for local small models - the rule there is a tight
-    /// one-liner. Pin the essential message so future rewrites keep the
-    /// four-rule signal (session-history exemption, format inertia,
-    /// narration-without-action, self-check before specific claims).
-    func testSAMMinimalToolBackedClaimsIsConcise() {
-        guard let config = samMinimal() else {
-            XCTFail("SAM Minimal configuration missing.")
-            return
-        }
-        guard let component = config.components.first(where: { $0.title == "Tool-Backed Claims" }) else {
-            XCTFail("Tool-Backed Claims component missing from SAM Minimal.")
-            return
+            XCTAssertTrue(text.contains(phrase), "Tool Usage must include the rule: \"\(phrase)\".")
         }
         XCTAssertTrue(
-            component.content.contains("Recent-session history is irrelevant"),
-            "SAM Minimal Tool-Backed Claims must mention session-history exemption."
-        )
-        XCTAssertTrue(
-            component.content.contains("Format inertia is not a tool call"),
-            "SAM Minimal Tool-Backed Claims must mention format inertia."
-        )
-        XCTAssertTrue(
-            component.content.contains("data fabrication") ||
-            component.content.contains("fabrication"),
-            "SAM Minimal Tool-Backed Claims must frame narrating-without-action as fabrication."
-        )
-        XCTAssertTrue(
-            component.content.contains("specific price"),
-            "SAM Minimal Tool-Backed Claims must mention self-check before specific claims."
-        )
-        // SAM Minimal is for small models; the rule there should be
-        // substantially shorter than the full SAM Default version.
-        let defaultContent = samDefault()?.components
-            .first(where: { $0.title == "Tool-Backed Claims" })?.content ?? ""
-        XCTAssertLessThan(
-            component.content.count,
-            defaultContent.count,
-            "SAM Minimal Tool-Backed Claims should be more concise than SAM Default."
-        )
-    }
-}
-
-// MARK: - v24 Agent framing + Completion Criteria regression guards
-
-/// v24 made two related changes:
-/// 1. Rewrote Core Identity with CLIO's "YOU ARE AN AGENT" framing so the
-///    model self-identifies as an agent that works to completion.
-/// 2. Added a Completion Criteria component so the model has an explicit
-///    rule that narrating a tool action and ending without the tool call is
-///    abandonment, not completion.
-extension SystemPromptConfigurationTests {
-
-    func testSAMDefaultIncludesCompletionCriteriaComponent() {
-        guard let config = samDefault() else {
-            XCTFail("SAM Default configuration missing.")
-            return
-        }
-        XCTAssertTrue(
-            config.components.contains(where: { $0.title == "Completion Criteria" }),
-            "SAM Default must include a Completion Criteria component."
+            text.contains("I already searched for X") && text.contains("does not exempt the next query"),
+            "Tool Usage must explicitly address the per-session-history exemption pattern."
         )
     }
 
-    func testSAMMinimalIncludesCompletionCriteriaComponent() {
-        guard let config = samMinimal() else {
-            XCTFail("SAM Minimal configuration missing.")
-            return
-        }
-        XCTAssertTrue(
-            config.components.contains(where: { $0.title == "Completion Criteria" }),
-            "SAM Minimal must include a Completion Criteria component."
-        )
-    }
-
-    func testCompletionCriteriaIsDefaultEnabled() {
-        guard let config = samDefault() else {
-            XCTFail("SAM Default configuration missing.")
-            return
-        }
-        guard let component = config.components.first(where: { $0.title == "Completion Criteria" }) else {
-            XCTFail("Completion Criteria component missing from SAM Default.")
-            return
-        }
-        XCTAssertTrue(
-            component.isEnabled,
-            "Completion Criteria must be default-enabled to actually take effect."
-        )
-    }
-
-    /// Pin the core anti-abandonment phrases. If any of these are removed,
-    /// the rule loses its load-bearing signal and the bug returns.
-    func testCompletionCriteriaContainsCoreAntiAbandonmentPhrases() {
-        let prompt = generatedPrompt(for: samDefault())
+    func testNarrationWithoutActionAppearsInToolUsage() {
+        let text = componentContent(title: "Tool Usage", in: samDefault())
         let requiredPhrases = [
-            "PUSH TO ACTUAL LIMIT",
-            "abandonment, not completion",
-            "User's stated goal is achieved",
+            "describing a tool action without calling the tool is fabrication",
+            "strip the narration",
+            "remove the promise",
         ]
         for phrase in requiredPhrases {
-            XCTAssertTrue(
-                prompt.contains(phrase),
-                "Completion Criteria must include the phrase: \"\(phrase)\"."
-            )
+            XCTAssertTrue(text.contains(phrase), "Tool Usage must include the narration rule: \"\(phrase)\".")
         }
     }
 
-    /// The agent framing must be present in Core Identity so the model
-    /// self-identifies as an agent that works to completion.
-    func testCoreIdentityHasAgentFraming() {
-        let prompt = generatedPrompt(for: samDefault())
-        XCTAssertTrue(
-            prompt.contains("YOU ARE AN AGENT"),
-            "Core Identity must include the 'YOU ARE AN AGENT' framing."
-        )
-        XCTAssertTrue(
-            prompt.contains("work autonomously"),
-            "Core Identity must include 'work autonomously' from the agent framing."
-        )
+    func testToolUsageHasToolSelectionSection() {
+        let text = componentContent(title: "Tool Usage", in: samDefault())
+        XCTAssertTrue(text.contains("Tool selection"), "Tool Usage must include a Tool Selection section.")
+        XCTAssertTrue(text.contains("Match engine to topic"), "Tool Usage must include the 'match engine to topic' routing rule.")
+        XCTAssertTrue(text.contains("Medical, technical, legal, news"), "Tool Usage must list medical/technical/legal/news as non-domain-specific SerpAPI domains.")
+        XCTAssertTrue(text.contains("MATH - MANDATORY TOOL USAGE"), "Tool Usage must keep the math tool mandate.")
+        XCTAssertTrue(text.contains("TOOL OUTPUT FIDELITY"), "Tool Usage must keep the output fidelity rule.")
     }
 
-    /// Personality framing must come FIRST, before the agent protocol.
-    /// v24 removed "helpful" entirely; we need both the warm framing AND
-    /// the agent operational model. The agent framing prevents narration-
-    /// without-tool-call; the personality framing prevents cold/mechanical tone.
-    func testCoreIdentityHasHelpfulPersonalityFraming() {
-        let prompt = generatedPrompt(for: samDefault())
-        XCTAssertTrue(
-            prompt.contains("helpful") && prompt.contains("approachable"),
-            "Core Identity must include 'helpful' and 'approachable' personality framing."
-        )
-        XCTAssertTrue(
-            prompt.contains("genuinely interested"),
-            "Core Identity must express genuine interest in the user's goals."
-        )
-        // Personality framing must come BEFORE agent protocol in the prompt.
-        guard let helpfulRange = prompt.range(of: "helpful"),
-              let agentRange = prompt.range(of: "YOU ARE AN AGENT") else {
-            XCTFail("Could not find required phrases in Core Identity.")
-            return
+    func testToolUsageDoesNotGeneralizeYelp() {
+        let text = componentContent(title: "Tool Usage", in: samDefault())
+        XCTAssertFalse(text.contains("The same applies to 'find best X in Y' for any other topic"), "Must NOT generalize Yelp to any topic.")
+        XCTAssertTrue(text.contains("restaurants, cafes, bars, food, dining ONLY"), "Tool Usage must state Yelp is for restaurants only.")
+    }
+
+    func testToolBackedClaimsIsNotGatedOnSubject() {
+        let text = componentContent(title: "Tool Usage", in: samDefault())
+        XCTAssertFalse(text.contains("competent adult"), "Tool-Backed Claims must not gate on a user-class conditional.")
+        XCTAssertFalse(text.contains("shopping only") || text.contains("medical only") || text.contains("legal only"), "Tool-Backed Claims must not gate on a subject conditional.")
+    }
+
+    func testSAMMinimalToolUsageIsConcise() {
+        let minimal = componentContent(title: "Tools", in: samMinimal())
+        XCTAssertTrue(minimal.contains("specific price"), "SAM Minimal Tools must mention the specific-claim rule.")
+        XCTAssertTrue(minimal.contains("fabrication") || minimal.contains("fabricated"), "SAM Minimal Tools must frame narrating-without-action as fabrication.")
+        XCTAssertLessThan(minimal.count, componentContent(title: "Tool Usage", in: samDefault()).count, "SAM Minimal Tools should be more concise than SAM Default Tool Usage.")
+    }
+
+    // MARK: - Workflow Loop (v29 merge of completion / loop / todo / execution)
+
+    func testCompletionCriteriaAppearsInWorkflowLoop() {
+        let text = componentContent(title: "Workflow Loop", in: samDefault())
+        let requiredPhrases = [
+            "TASK IS COMPLETE WHEN",
+            "User's stated goal is achieved",
+            "PUSH TO ACTUAL LIMIT",
+            "abandonment, not completion",
+        ]
+        for phrase in requiredPhrases {
+            XCTAssertTrue(text.contains(phrase), "Workflow Loop must include the completion rule: \"\(phrase)\".")
         }
-        XCTAssertTrue(
-            helpfulRange.lowerBound < agentRange.lowerBound,
-            "Personality framing ('helpful...') must appear BEFORE 'YOU ARE AN AGENT' in Core Identity."
-        )
     }
 
-
-    func testCoreIdentityHasExplicitNumberedListRule() {
-        let prompt = generatedPrompt(for: samDefault())
-        XCTAssertTrue(
-            prompt.contains("explicit sequential numbers"),
-            "Core Identity must require explicit sequential numbers for numbered lists (not auto-numbering)."
-        )
-        XCTAssertTrue(
-            prompt.contains("Never use \"1.\""),
-            "Core Identity must forbid '1.' for every item (auto-numbering anti-pattern)."
-        )
+    func testWorkflowLoopHasDoTheWorkNotAnnounceFraming() {
+        let text = componentContent(title: "Workflow Loop", in: samDefault())
+        XCTAssertTrue(text.contains("do the work, not announce it"), "Workflow Loop must include the 'do the work, not announce it' framing.")
+        XCTAssertTrue(text.contains("DO, DON'T DESCRIBE"), "Workflow Loop must keep the DO-DON'T-DESCRIBE framing.")
+        XCTAssertTrue(text.contains("after 3 attempts"), "Workflow Loop must keep the 3-attempt error recovery rule.")
+        XCTAssertTrue(text.contains("Ownership model"), "Workflow Loop must keep the ownership/scope discipline rule.")
     }
 
-    // MARK: - Generation Loop Detection (v25)
-    // MARK: - Generation Loop Detection (v25)
-
-    func testSAMDefaultIncludesGenerationLoopDetectionComponent() {
-        guard let config = samDefault() else {
-            XCTFail("SAM Default configuration missing.")
-            return
-        }
-        XCTAssertTrue(
-            config.components.contains(where: { $0.title == "Generation Loop Detection" }),
-            "SAM Default must include a Generation Loop Detection component."
-        )
-    }
-
-    func testSAMMinimalIncludesGenerationLoopDetectionComponent() {
-        guard let config = samMinimal() else {
-            XCTFail("SAM Minimal configuration missing.")
-            return
-        }
-        XCTAssertTrue(
-            config.components.contains(where: { $0.title == "Generation Loop Detection" }),
-            "SAM Minimal must include a Generation Loop Detection component."
-        )
-    }
-
-    func testGenerationLoopDetectionIsDefaultEnabled() {
-        guard let config = samDefault() else {
-            XCTFail("SAM Default configuration missing.")
-            return
-        }
-        guard let component = config.components.first(where: { $0.title == "Generation Loop Detection" }) else {
-            XCTFail("Generation Loop Detection component missing from SAM Default.")
-            return
-        }
-        XCTAssertTrue(
-            component.isEnabled,
-            "Generation Loop Detection must be default-enabled."
-        )
-    }
-
-    func testGenerationLoopDetectionContainsCoreAntiLoopPhrases() {
-        let prompt = generatedPrompt(for: samDefault())
+    func testGenerationLoopDetectionAppearsInWorkflowLoop() {
+        let text = componentContent(title: "Workflow Loop", in: samDefault())
         let requiredPhrases = [
             "generation loop",
             "stall, not an answer",
             "substantially the same",
             "Do NOT re-emit",
+            "Generation Loop Detection",
         ]
         for phrase in requiredPhrases {
-            XCTAssertTrue(
-                prompt.contains(phrase),
-                "Generation Loop Detection must include the phrase: \"\(phrase)\"."
-            )
+            XCTAssertTrue(text.contains(phrase), "Workflow Loop must include the generation-loop rule: \"\(phrase)\".")
+        }
+    }
+
+    func testTodoIntegrityAppearsInWorkflowLoop() {
+        let text = componentContent(title: "Workflow Loop", in: samDefault())
+        let requiredPhrases = [
+            "Todo Integrity",
+            "stall signal",
+            "same turn",
+            "more than one turn",
+            "empty progress",
+        ]
+        for phrase in requiredPhrases {
+            XCTAssertTrue(text.contains(phrase), "Workflow Loop must include the todo rule: \"\(phrase)\".")
         }
     }
 
     // MARK: - Stop Means Stop (v25)
-
-    func testSAMDefaultIncludesStopMeansStopComponent() {
-        guard let config = samDefault() else {
-            XCTFail("SAM Default configuration missing.")
-            return
-        }
-        XCTAssertTrue(
-            config.components.contains(where: { $0.title == "Stop Means Stop" }),
-            "SAM Default must include a Stop Means Stop component."
-        )
-    }
-
-    func testSAMMinimalIncludesStopMeansStopComponent() {
-        guard let config = samMinimal() else {
-            XCTFail("SAM Minimal configuration missing.")
-            return
-        }
-        XCTAssertTrue(
-            config.components.contains(where: { $0.title == "Stop Means Stop" }),
-            "SAM Minimal must include a Stop Means Stop component."
-        )
-    }
 
     func testStopMeansStopContainsCoreAntiRetryPhrases() {
         let prompt = generatedPrompt(for: samDefault())
@@ -738,196 +365,45 @@ extension SystemPromptConfigurationTests {
             "Ask what changed",
         ]
         for phrase in requiredPhrases {
-            XCTAssertTrue(
-                prompt.contains(phrase),
-                "Stop Means Stop must include the phrase: \"\(phrase)\"."
-            )
+            XCTAssertTrue(prompt.contains(phrase), "Stop Means Stop must include the phrase: \"\(phrase)\".")
         }
     }
 
-    // MARK: - Todo Integrity (v25)
+    // MARK: - Data Integrity (v29 merge of Data Integrity + User Data Boundaries)
 
-    func testSAMDefaultIncludesTodoIntegrityComponent() {
-        guard let config = samDefault() else {
-            XCTFail("SAM Default configuration missing.")
-            return
-        }
-        XCTAssertTrue(
-            config.components.contains(where: { $0.title == "Todo Integrity" }),
-            "SAM Default must include a Todo Integrity component."
-        )
-    }
-
-    func testSAMMinimalIncludesTodoIntegrityComponent() {
-        guard let config = samMinimal() else {
-            XCTFail("SAM Minimal configuration missing.")
-            return
-        }
-        XCTAssertTrue(
-            config.components.contains(where: { $0.title == "Todo Integrity" }),
-            "SAM Minimal must include a Todo Integrity component."
-        )
-    }
-
-    func testTodoIntegrityContainsCoreAntiStallPhrases() {
-        let prompt = generatedPrompt(for: samDefault())
+    func testDataIntegrityContainsCoreRules() {
+        let text = componentContent(title: "Data Integrity", in: samDefault())
         let requiredPhrases = [
-            "stall signal",
-            "same turn",
-            "more than one turn",
-            "empty progress",
+            "NEVER fabricate, invent, estimate, round, or hallucinate",
+            "I searched the imported documents but could not find",
+            "Numerical integrity",
+            "Assumption discipline",
+            "[ASSUMPTION: <text>]",
+            "Do not decompose a user-stated total",
+            "User-provided lists are user-controlled",
         ]
         for phrase in requiredPhrases {
-            XCTAssertTrue(
-                prompt.contains(phrase),
-                "Todo Integrity must include the phrase: \"\(phrase)\"."
-            )
+            XCTAssertTrue(text.contains(phrase), "Data Integrity must include the rule: \"\(phrase)\".")
         }
     }
 
-    // MARK: - Narration Without Action (v25)
+    // MARK: - Pre-Response Checklist
 
-    func testSAMDefaultIncludesNarrationWithoutActionComponent() {
-        guard let config = samDefault() else {
-            XCTFail("SAM Default configuration missing.")
+    func testPreResponseChecklistAddressesSessionHistory() {
+        let text = componentContent(title: "Pre-Response Checklist", in: samDefault())
+        XCTAssertTrue(
+            text.contains("prior searches do not cover a new query") || text.contains("Each verifiable question gets its own tool call"),
+            "Pre-Response Checklist must address the per-session-history exemption."
+        )
+    }
+
+    func testPreResponseChecklistStartsWithCostCheck() {
+        let text = componentContent(title: "Pre-Response Checklist", in: samDefault())
+        guard let costRange = text.range(of: "How much does this cost to get wrong"),
+              let changesRange = text.range(of: "Information that changes") else {
+            XCTFail("Pre-Response Checklist must keep the cost triage item and the changing-information item.")
             return
         }
-        XCTAssertTrue(
-            config.components.contains(where: { $0.title == "Narration Without Action" }),
-            "SAM Default must include a Narration Without Action component."
-        )
-    }
-
-    func testSAMMinimalIncludesNarrationWithoutActionComponent() {
-        guard let config = samMinimal() else {
-            XCTFail("SAM Minimal configuration missing.")
-            return
-        }
-        XCTAssertTrue(
-            config.components.contains(where: { $0.title == "Narration Without Action" }),
-            "SAM Minimal must include a Narration Without Action component."
-        )
-    }
-
-    func testNarrationWithoutActionContainsCoreAntiNarrationPhrases() {
-        let prompt = generatedPrompt(for: samDefault())
-        let requiredPhrases = [
-            "describes a tool action without calling the tool",
-            "fabrication",
-            "Strip the narration",
-            "remove the promise",
-        ]
-        for phrase in requiredPhrases {
-            XCTAssertTrue(
-                prompt.contains(phrase),
-                "Narration Without Action must include the phrase: \"\(phrase)\"."
-            )
-        }
-    }
-
-    // MARK: - Cross-linking (v25)
-
-    func testWorkflowLoopCrossReferencesNarrationWithoutAction() {
-        let prompt = generatedPrompt(for: samDefault())
-        XCTAssertTrue(
-            prompt.contains("Narration Without Action"),
-            "Workflow Loop must cross-reference Narration Without Action so the rule is discoverable."
-        )
-    }
-
-    func testCompletionCriteriaCrossReferencesNewRules() {
-        let prompt = generatedPrompt(for: samDefault())
-        let expectedCrossRefs = [
-            "Narration Without Action",
-            "Generation Loop Detection",
-            "Todo Integrity",
-        ]
-        for ref in expectedCrossRefs {
-            XCTAssertTrue(
-                prompt.contains(ref),
-                "Completion Criteria must cross-reference \"\(ref)\"."
-            )
-        }
-    }
-
-    /// The Workflow Loop section must include the explicit "agent's job is
-    /// to do the work, not announce it" framing - this is the section that
-    /// reaches the model first when it is mid-workflow.
-    func testWorkflowLoopHasDoTheWorkNotAnnounceFraming() {
-        let prompt = generatedPrompt(for: samDefault())
-        XCTAssertTrue(
-            prompt.contains("agent's job is to do the work, not announce it") ||
-            prompt.contains("do the work, not announce it"),
-            "Workflow Loop must include the 'do the work, not announce it' framing."
-        )
-    }
-
-    /// Personalities must not be able to override the agent framing. The
-    /// Completion Criteria component explicitly states that personality
-    /// doesn't override completion.
-    func testCompletionCriteriaPersonalityNonOverride() {
-        let prompt = generatedPrompt(for: samDefault())
-        XCTAssertTrue(
-            prompt.contains("Personalities") && prompt.contains("do not override"),
-            "Completion Criteria must state that personalities do not override the completion rule."
-        )
-    }
-
-    // MARK: - Tool Routing Refactor (v26)
-
-    /// The Tool Usage section must include a Tool Selection block that names each
-    /// web_operations operation with its purpose. Without this the model has to
-    /// infer routing from the JSON schema alone, which is unreliable for MiniMax.
-    func testToolUsageHasToolSelectionSection() {
-        let prompt = generatedPrompt(for: samDefault())
-        XCTAssertTrue(
-            prompt.contains("Tool selection") || prompt.contains("smallest tool that fits"),
-            "Tool Usage must include a Tool Selection section describing each operation."
-        )
-    }
-
-    /// The example sentence "The same applies to 'find best X in Y' for any other topic"
-    /// was the wrong-tool-selection bug - it implied Yelp works for any topic. Pin its
-    /// absence and pin the corrected version that lists medical/technical/legal as
-    /// NOT-Yelp domains.
-    func testResearchExampleDoesNotGeneralizeYelp() {
-        let prompt = generatedPrompt(for: samDefault())
-        XCTAssertFalse(
-            prompt.contains("The same applies to 'find best X in Y' for any other topic"),
-            "Tool Usage RESEARCH example must NOT generalize Yelp to any topic."
-        )
-        XCTAssertTrue(
-            prompt.contains("Yelp is for restaurants") || prompt.contains("engine must match the topic"),
-            "Tool Usage must include the engine-must-match-topic rule."
-        )
-    }
-
-    /// The new examples must cover the failure case Andrew reported: medical
-    /// queries should NOT route to Yelp, and shopping queries should NOT route
-    /// to Yelp. Pin the two examples.
-    func testResearchExamplesCoverMedicalAndShopping() {
-        let prompt = generatedPrompt(for: samDefault())
-        XCTAssertTrue(
-            prompt.contains("best treatment for migraine"),
-            "Tool Usage must include the medical example (best treatment for migraine)."
-        )
-        XCTAssertTrue(
-            prompt.contains("best laptop 2026") || prompt.contains("SERAPI") && prompt.contains("amazon"),
-            "Tool Usage must include the shopping/laptop example routed to amazon, not Yelp."
-        )
-    }
-
-    /// Routing rule 1: match engine to topic. Pin it explicitly so future
-    /// edits cannot silently weaken it.
-    func testRoutingRuleMatchEngineToTopic() {
-        let prompt = generatedPrompt(for: samDefault())
-        XCTAssertTrue(
-            prompt.contains("Match engine to topic"),
-            "Tool Usage must include the 'match engine to topic' routing rule."
-        )
-        XCTAssertTrue(
-            prompt.contains("medical, technical, legal, news"),
-            "Tool Usage must list medical/technical/legal/news as non-domain-specific SerpAPI domains."
-        )
+        XCTAssertTrue(costRange.lowerBound < changesRange.lowerBound, "The cost check must come first in the checklist.")
     }
 }

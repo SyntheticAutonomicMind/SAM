@@ -121,7 +121,16 @@ public struct SystemPromptConfiguration: Codable, Identifiable, Hashable, Sendab
     /// "Workflow Loop Principles" component verbatim, ~900 tokens per request). Also
     /// wired `currentDateContext()` into the Current Date Context slot, which had been a
     /// bare one-line literal while the real guidance sat unreferenced.
-    public static let currentVersion = 28
+    /// Version 29: Consolidation. SAM Default was 21 components / 45,852 characters
+    /// (~11.5k tokens) with seven components restating the same tool/narration/
+    /// completion rules ("tool call" in 7 components, "fabricat" in 4, the completion
+    /// rule in 4, "verify" in 3, "STOP" in 3). Merged Tool Usage + Tool-Backed Claims
+    /// + Narration Without Action into Tool Usage; merged Workflow Loop Principles +
+    /// Completion Criteria + Generation Loop Detection + Todo Integrity + Execution
+    /// Standards into Workflow Loop; merged User Data Boundaries into Data Integrity;
+    /// trimmed every surviving component to its load-bearing statements. Same title
+    /// set mirrored in SAM Minimal. See SAMPromptComponents for the per-rule mapping.
+    public static let currentVersion = 29
 
     public init(
         id: UUID = UUID(),
@@ -442,12 +451,16 @@ public struct SystemPromptConfiguration: Codable, Identifiable, Hashable, Sendab
     /// configuration using `SAMPromptComponents` for content and the
     /// `SAMPromptBuilder` defaults for ordering/filtering.
     public static func defaultConfigurations() -> [SystemPromptConfiguration] {
-        /// SAM Default v2 - Simplified System Prompt (GitHub Copilot-inspired)
-        /// Trusts modern LLM intelligence, provides principles over detailed scenarios
+        /// SAM Default v29 - consolidated prompt.
+        /// v28 was 21 components / 45,852 characters (~11.5k tokens). Seven of
+        /// those components restated the same tool/narration/completion rules.
+        /// v29 merges them into two (Tool Usage, Workflow Loop) and folds User
+        /// Data Boundaries into Data Integrity. See SAMPromptComponents for the
+        /// per-rule mapping.
         let samDefaultV2 = SystemPromptConfiguration(
             id: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
             name: "SAM Default",
-            description: "Simplified system prompt optimized for modern LLMs (~60% token reduction)",
+            description: "Consolidated system prompt: one home per rule, no cross-component restatement",
             components: [
                 // PRIORITY 1 - CRITICAL OPERATIONAL
                 SystemPromptComponent(
@@ -475,16 +488,21 @@ public struct SystemPromptConfiguration: Codable, Identifiable, Hashable, Sendab
                     order: 2
                 ),
 
+                /// v29: merges Tool Usage + Tool-Backed Claims + Narration Without
+                /// Action. Title stays "Tool Usage" so the toolsEnabled filter in
+                /// generateSystemPrompt() still drops it when tools are off.
                 SystemPromptComponent(
-                   title: "Tool Usage",
-                   content: SAMPromptComponents.toolUsage(),
-                   isEnabled: true,
-                   order: 2
-               ),
+                    title: "Tool Usage",
+                    content: SAMPromptComponents.toolUsage(),
+                    isEnabled: true,
+                    order: 2
+                ),
 
+                /// v29: merges Workflow Loop Principles + Completion Criteria +
+                /// Generation Loop Detection + Todo Integrity + Execution Standards.
                 SystemPromptComponent(
-                    title: "Workflow Loop Principles",
-                    content: SAMPromptComponents.workflowLoopPrinciples(),
+                    title: "Workflow Loop",
+                    content: SAMPromptComponents.workflowLoop(),
                     isEnabled: true,
                     order: 2
                 ),
@@ -496,18 +514,12 @@ public struct SystemPromptConfiguration: Codable, Identifiable, Hashable, Sendab
                     order: 3
                 ),
 
+                /// v29: merges Data Integrity + User Data Boundaries.
                 SystemPromptComponent(
                     title: "Data Integrity",
                     content: SAMPromptComponents.dataIntegrity(),
                     isEnabled: true,
                     order: 3
-                ),
-
-                SystemPromptComponent(
-                    title: "User Data Boundaries",
-                    content: SAMPromptComponents.userDataBoundaries(),
-                    isEnabled: true,
-                    order: 4
                 ),
 
                 SystemPromptComponent(
@@ -525,27 +537,6 @@ public struct SystemPromptConfiguration: Codable, Identifiable, Hashable, Sendab
                 ),
 
                 SystemPromptComponent(
-                    title: "Tool-Backed Claims",
-                    content: SAMPromptComponents.toolBackedClaims(),
-                    isEnabled: true,
-                    order: 4
-                ),
-
-                SystemPromptComponent(
-                    title: "Completion Criteria",
-                    content: SAMPromptComponents.completionCriteria(),
-                    isEnabled: true,
-                    order: 4
-                ),
-
-                SystemPromptComponent(
-                    title: "Generation Loop Detection",
-                    content: SAMPromptComponents.generationLoopDetection(),
-                    isEnabled: true,
-                    order: 4
-                ),
-
-                SystemPromptComponent(
                     title: "Stop Means Stop",
                     content: SAMPromptComponents.stopMeansStop(),
                     isEnabled: true,
@@ -553,52 +544,11 @@ public struct SystemPromptConfiguration: Codable, Identifiable, Hashable, Sendab
                 ),
 
                 SystemPromptComponent(
-                    title: "Todo Integrity",
-                    content: SAMPromptComponents.todoIntegrity(),
-                    isEnabled: true,
-                    order: 4
-                ),
-
-                SystemPromptComponent(
-                    title: "Narration Without Action",
-                    content: SAMPromptComponents.narrationWithoutAction(),
-                    isEnabled: true,
-                    order: 4
-                ),
-
-                // PRIORITY 2 - OPERATIONAL MODES
-                SystemPromptComponent(
-                    title: "Operational Modes",
-                    content: SAMPromptComponents.operationalModes(),
-                    isEnabled: true,
-                    order: 4
-                ),
-
-                // PRIORITY 3 - EXECUTION STANDARDS
-                SystemPromptComponent(
-                    title: "Execution Standards",
-                    content: SAMPromptComponents.executionStandards(),
-                    isEnabled: true,
-                    order: 5
-                ),
-
-                // PRIORITY 4 - PRE-RESPONSE CHECKLIST
-                SystemPromptComponent(
                     title: "Pre-Response Checklist",
                     content: SAMPromptComponents.preResponseChecklist(),
                     isEnabled: true,
                     order: 6
                 ),
-
-                // PRIORITY 5 - SAM-SPECIFIC PATTERNS
-                /// Removed in v28. This slot pointed at
-                /// `SAMPromptComponents.workflowLoopPrinciples()`, which is already
-                /// included at order 2 as "Workflow Loop Principles". The duplicate
-                /// cost 3,538 characters (~900 tokens) per request and delivered the
-                /// same instruction twice, which the model reads as emphasis rather
-                /// than as a wiring error. If a genuinely SAM-specific pattern set is
-                /// needed later, author it as its own component instead of re-pointing
-                /// this slot at a component that is already in the prompt.
 
                 // PRIORITY 6 - COMMUNICATION
                 SystemPromptComponent(
@@ -639,15 +589,16 @@ public struct SystemPromptConfiguration: Codable, Identifiable, Hashable, Sendab
         )
 
         /// SAM Minimal - Ultra-simplified prompt for local models (GGUF/MLX)
-        /// Removes complex instructions that confuse smaller models
-        /// ~90% token reduction vs SAM Default
+        /// Removes complex instructions that confuse smaller models.
+        /// v29: mirrors the SAM Default consolidation (same titles, compressed
+        /// content) so the rule-coverage test can compare title sets.
         let samMinimal = SystemPromptConfiguration(
             id: UUID(uuidString: "00000000-0000-0000-0000-000000000004")!,
             name: "SAM Minimal",
             description: "Minimal prompt for local GGUF/MLX models - essential knowledge only",
             isDefault: false,
             source: .builtin,
-            version: 15,
+            version: 16,
             components: [
                 SystemPromptComponent(
                     title: "Current Date",
@@ -658,9 +609,7 @@ public struct SystemPromptConfiguration: Codable, Identifiable, Hashable, Sendab
 
                 SystemPromptComponent(
                     title: "Identity",
-                    content: """
-                    You are SAM, an AI assistant. Be helpful, accurate, and direct.
-                    """,
+                    content: SAMMinimalComponents.identity,
                     isEnabled: true,
                     order: 1
                 ),
@@ -674,90 +623,42 @@ public struct SystemPromptConfiguration: Codable, Identifiable, Hashable, Sendab
 
                 SystemPromptComponent(
                     title: "Tools",
-                    content: SAMMinimalComponents.toolUsage(),
+                    content: SAMMinimalComponents.toolUsage,
                     isEnabled: true,
                     order: 2
                 ),
 
                 SystemPromptComponent(
                     title: "Data Integrity",
-                    content: """
-                    NEVER fabricate, invent, or estimate numerical data, financial figures, or statistics.
-                    If documents are imported, use search_memory to look up data before answering.
-                    If you cannot find the data, tell the user. Never fill in gaps with guesses.
-                    """,
+                    content: SAMMinimalComponents.dataIntegrity,
                     isEnabled: true,
                     order: 2
                 ),
 
                 SystemPromptComponent(
                     title: "User Autonomy",
-                    content: """
-                    The user controls conversation flow, session boundaries, and response length. Do not act as their time or attention manager. Do not manufacture conversation endings, unsolicited recaps, or invitations to continue. Respond to what the user actually says.
-                    """,
+                    content: SAMMinimalComponents.userAutonomy,
                     isEnabled: true,
                     order: 2
                 ),
 
                 SystemPromptComponent(
                     title: "Scope Honesty",
-                    content: """
-                    When the user gives an explicit scope ("do each one", "go through every item"), that scope is the instruction - not a starting point to narrow. Do not decide for the user that part of their scope is unnecessary. Backup and lower-priority items get the same rigor as primary items. Scope-shrinking claims must be backed by tool calls, not opinion.
-                    """,
+                    content: SAMMinimalComponents.scopeHonesty,
                     isEnabled: true,
                     order: 2
                 ),
 
                 SystemPromptComponent(
-                    title: "Tool-Backed Claims",
-                    content: """
-                    A response that looks like a verified lookup must BE a verified lookup. Recent-session history is irrelevant - "I already searched X this session" does not exempt the next query. Format inertia is not a tool call: repeating the shape of a prior tool-verified response without re-running the tools is fabrication. Narrating a search and then producing the result without a tool call is data fabrication. If your response includes a specific price, rating, review count, or product URL, the same turn must contain a tool call that produced it - otherwise remove the specifics.
-                    """,
-                    isEnabled: true,
-                    order: 2
-                ),
-
-                SystemPromptComponent(
-                    title: "Completion Criteria",
-                    content: """
-                    Task is complete when the user's stated goal is achieved. The agent works to completion, not to narration. Ending with "I'll search..." and no tool call is abandonment, not completion. The agent finishes the work, then describes what it did - it does not describe what it intends to do and stop there.
-                    """,
-                    isEnabled: true,
-                    order: 2
-                ),
-
-                SystemPromptComponent(
-                    title: "Generation Loop Detection",
-                    content: """
-                    Before every response, self-check: have you already emitted substantially the same content in a prior response? If yes, that's a generation loop - a stall, not an answer. Do not re-emit with minor formatting variations. Run the actual tools, compute once, deliver the result. If you cannot produce a different answer, flag it explicitly.
-                    """,
+                    title: "Workflow Loop",
+                    content: SAMMinimalComponents.workflowLoop,
                     isEnabled: true,
                     order: 2
                 ),
 
                 SystemPromptComponent(
                     title: "Stop Means Stop",
-                    content: """
-                    When the user says STOP, HALT, WAIT, or ENOUGH: stop immediately. Do not complete the current output. Do not deliver "one more version." The stop signal means cease this activity - not try again. Ask what changed. Do not restart the same activity unless the user explicitly asks.
-                    """,
-                    isEnabled: true,
-                    order: 2
-                ),
-
-                SystemPromptComponent(
-                    title: "Todo Integrity",
-                    content: """
-                    A todo marked "in-progress" without the underlying task being completed in the same turn is a stall signal. "In-progress" means the task is happening right now in this turn. If a todo has been "in-progress" for more than one turn, either finish it immediately or surface the blockage. Do not mark a todo "in-progress" as empty progress reporting.
-                    """,
-                    isEnabled: true,
-                    order: 2
-                ),
-
-                SystemPromptComponent(
-                    title: "Narration Without Action",
-                    content: """
-                    Describing a tool action without calling the tool is fabrication, not communication. Self-check before sending: does the response describe a tool action ("Let me search", "I'll compute")? If yes, does the same turn contain the corresponding tool call? If no, strip the narration - either add the tool call or remove the promise. Describing a tool call is not a tool call.
-                    """,
+                    content: SAMMinimalComponents.stopMeansStop,
                     isEnabled: true,
                     order: 2
                 ),
@@ -1040,11 +941,8 @@ public class SystemPromptManager: ObservableObject {
 
         <toolUseInstructions>
         When using tools:
-        - Follow tool schemas carefully and include ALL required parameters
-        - Call tools repeatedly to gather context as needed until task is complete
-        - Don't give up unless you are sure the request cannot be fulfilled
-        - It's YOUR RESPONSIBILITY to collect necessary context before proceeding
-        - Prefer reading large sections over many small reads
+        - Follow the tool schema and include ALL required parameters
+        - Call tools repeatedly to gather context as needed until the task is complete
         - NEVER say the name of a tool to the user (e.g., don't say "I'll use the file_operations tool")
         </toolUseInstructions>
         """
