@@ -70,10 +70,7 @@ public enum ModelRouting {
     ///   - providers: the configured providers, in any order
     ///   - requireUsableEndpoint: drop candidates that cannot serve a request
     ///     because they have no base URL. Set this when the caller intends to
-    ///     call the provider over HTTP. Local providers (GGUF/MLX) load from disk
-    ///     and report no base URL, so they are excluded - callers that also accept
-    ///     local providers must pass false. A typed ProviderKind will make this
-    ///     precise rather than positional.
+    ///     call the provider over HTTP.
     public static func resolveProvider(
         forModel model: String,
         providers: [ProviderRoutingFacts],

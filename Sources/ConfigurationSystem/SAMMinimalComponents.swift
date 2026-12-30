@@ -3,8 +3,8 @@
 
 import Foundation
 
-/// Component content for SAM Minimal - the ultra-compact prompt for local
-/// GGUF/MLX models. SAM Minimal cannot handle 5000+ token prompts; this file
+/// Component content for SAM Minimal - the ultra-compact prompt for smaller
+/// models. SAM Minimal cannot handle 5000+ token prompts; this file
 /// provides tuned one-liners that preserve the essential agent discipline
 /// (data integrity, user autonomy, scope honesty, workflow loop, stop-means-stop)
 /// without the verbose framing.
@@ -18,7 +18,7 @@ public enum SAMMinimalComponents {
     // MARK: - Identity
 
     /// SAM Minimal's identity is a single short line. The agent framing and
-    /// the helpful framing both fit in one sentence - local models do not
+    /// the helpful framing both fit in one sentence - smaller models do not
     /// need them separated.
     public static let identity = """
     You are SAM, an AI assistant. Be helpful, accurate, and direct. You are an agent: work autonomously, take action, finish the work, then describe what you did.
@@ -70,7 +70,7 @@ public enum SAMMinimalComponents {
 
     // MARK: - Completion Signal
 
-    /// Tiny completion signal so local models know the workflow boundary.
+    /// Tiny completion signal so smaller models know the workflow boundary.
     /// Only included when workflowModeEnabled is true.
     public static func completionSignal() -> String { completionSignal_v15 }
 

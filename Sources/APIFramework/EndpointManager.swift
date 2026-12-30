@@ -943,9 +943,7 @@ public class EndpointManager: ObservableObject {
     /// is why hint lookups silently missed and fell through to model matching.
     ///
     /// - Parameter requireUsableEndpoint: exclude providers with no base URL.
-    ///   Pass true when about to issue an HTTP request. Leave false for ownership
-    ///   questions: local GGUF/MLX providers load from disk and report no base URL,
-    ///   so requiring one would make them unresolvable.
+    ///   Pass true when about to issue an HTTP request.
     public func provider(forModel model: String, requireUsableEndpoint: Bool = false) -> AIProvider? {
         let facts = providers.values.map {
             ProviderRoutingFacts(

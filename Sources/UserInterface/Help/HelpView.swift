@@ -275,12 +275,12 @@ struct QuickStartContent: View {
 
                     SystemPromptOption(
                         name: "SAM Minimal",
-                        bestFor: "Local GGUF/MLX models",
-                        description: "Ultra-simplified prompt for smaller local models. Removes complex instructions that confuse local models. Use this with downloaded models running on your Mac."
+                        bestFor: "Smaller models",
+                        description: "Ultra-simplified prompt for smaller models. Removes complex instructions that confuse them. Useful with a small model served by your own llama.cpp server."
                     )
                 }
 
-                Text("**When to switch**: Use Minimal for local models. Stick with Default for everything else.")
+                Text("**When to switch**: Use Minimal for a small model on a local server. Stick with Default for everything else.")
                     .font(.callout)
                     .foregroundColor(.secondary)
                     .italic()

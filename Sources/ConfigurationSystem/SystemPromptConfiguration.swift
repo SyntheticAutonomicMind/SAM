@@ -588,14 +588,14 @@ public struct SystemPromptConfiguration: Codable, Identifiable, Hashable, Sendab
             ]
         )
 
-        /// SAM Minimal - Ultra-simplified prompt for local models (GGUF/MLX)
+        /// SAM Minimal - Ultra-simplified prompt for smaller models
         /// Removes complex instructions that confuse smaller models.
         /// v29: mirrors the SAM Default consolidation (same titles, compressed
         /// content) so the rule-coverage test can compare title sets.
         let samMinimal = SystemPromptConfiguration(
             id: UUID(uuidString: "00000000-0000-0000-0000-000000000004")!,
             name: "SAM Minimal",
-            description: "Minimal prompt for local GGUF/MLX models - essential knowledge only",
+            description: "Minimal prompt for smaller models - essential knowledge only",
             isDefault: false,
             source: .builtin,
             version: 16,
@@ -909,11 +909,11 @@ public class SystemPromptManager: ObservableObject {
         }
 
         /// SAM Minimal (00000000-0000-0000-0000-000000000004) - BYPASS verbose wrapper
-        /// Local GGUF/MLX models cannot handle 5000+ token prompts efficiently
+        /// Smaller models cannot handle 5000+ token prompts efficiently
         /// Return ONLY the configuration's minimal components, no wrapper
         let samMinimalId = UUID(uuidString: "00000000-0000-0000-0000-000000000004")!
         if configuration?.id == samMinimalId {
-            configLogger.info("Using SAM Minimal - bypassing verbose system prompt wrapper for local model efficiency")
+            configLogger.info("Using SAM Minimal - bypassing verbose system prompt wrapper for small-model efficiency")
             let minimalPrompt = configuration?.generateSystemPrompt(toolsEnabled: toolsEnabled, workflowModeEnabled: workflowModeEnabled) ?? ""
             configLogger.debug("SAM Minimal prompt length: \(minimalPrompt.count) characters")
             return minimalPrompt
