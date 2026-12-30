@@ -1505,7 +1505,7 @@ public class AgentOrchestrator: ObservableObject, IterationController {
                             } else if case .invalidRequest(let errorMessage) = error,
                                       let tokenError = tokenCounter.parseTokenLimitError(errorMessage: errorMessage) {
                                 /// TOKEN LIMIT 400 — reactive three-tier trim.
-                                /// CLIO pattern: Tier 1 (90% ctx), Tier 2 (75% ctx), then fail.
+                                /// CLIO pattern: Tier 1 (60% ctx), Tier 2 (45% ctx), then fail.
                                 tokenLimitRetryCount += 1
 
                                 /// Record drift from server's actual token count.
@@ -1522,16 +1522,16 @@ public class AgentOrchestrator: ObservableObject, IterationController {
                                 }
 
                                 /// Set forced trim threshold for the next retry.
-                                /// Tier 1 (first 400): 90% of context window
-                                /// Tier 2 (second 400): 75% of context window
+                                /// Tier 1 (first 400): 60% of context window
+                                /// Tier 2 (second 400): 45% of context window
                                 let caps = await tokenCounter.resolveCapabilities(model: model)
                                 let contextWindow = caps.contextWindow
                                 if tokenLimitRetryCount == 1 {
                                     forcedTrimThreshold = Int(Double(contextWindow) * ContextBudget.reactiveTier1Pct)
-                                    logger.warning("TOKEN_LIMIT_400: Reactive trim Tier 1 (90% ctx = \(forcedTrimThreshold!)) on retry \(tokenLimitRetryCount)")
+                                    logger.warning("TOKEN_LIMIT_400: Reactive trim Tier 1 (60% ctx = \(forcedTrimThreshold!)) on retry \(tokenLimitRetryCount)")
                                 } else {
                                     forcedTrimThreshold = Int(Double(contextWindow) * ContextBudget.reactiveTier2Pct)
-                                    logger.warning("TOKEN_LIMIT_400: Reactive trim Tier 2 (75% ctx = \(forcedTrimThreshold!)) on retry \(tokenLimitRetryCount)")
+                                    logger.warning("TOKEN_LIMIT_400: Reactive trim Tier 2 (45% ctx = \(forcedTrimThreshold!)) on retry \(tokenLimitRetryCount)")
                                 }
 
                                 continue  /// Retry with tighter trim
@@ -1607,16 +1607,16 @@ public class AgentOrchestrator: ObservableObject, IterationController {
                                 }
 
                                 /// Set forced trim threshold for the next retry.
-                                /// Tier 1 (first 400): 90% of context window
-                                /// Tier 2 (second 400): 75% of context window
+                                /// Tier 1 (first 400): 60% of context window
+                                /// Tier 2 (second 400): 45% of context window
                                 let caps = await tokenCounter.resolveCapabilities(model: model)
                                 let contextWindow = caps.contextWindow
                                 if tokenLimitRetryCount == 1 {
                                     forcedTrimThreshold = Int(Double(contextWindow) * ContextBudget.reactiveTier1Pct)
-                                    logger.warning("TOKEN_LIMIT_400: Reactive trim Tier 1 (90% ctx = \(forcedTrimThreshold!)) on retry \(tokenLimitRetryCount)")
+                                    logger.warning("TOKEN_LIMIT_400: Reactive trim Tier 1 (60% ctx = \(forcedTrimThreshold!)) on retry \(tokenLimitRetryCount)")
                                 } else {
                                     forcedTrimThreshold = Int(Double(contextWindow) * ContextBudget.reactiveTier2Pct)
-                                    logger.warning("TOKEN_LIMIT_400: Reactive trim Tier 2 (75% ctx = \(forcedTrimThreshold!)) on retry \(tokenLimitRetryCount)")
+                                    logger.warning("TOKEN_LIMIT_400: Reactive trim Tier 2 (45% ctx = \(forcedTrimThreshold!)) on retry \(tokenLimitRetryCount)")
                                 }
 
                                 continue  /// Retry with tighter trim

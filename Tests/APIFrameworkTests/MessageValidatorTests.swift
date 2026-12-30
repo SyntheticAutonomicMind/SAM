@@ -583,11 +583,10 @@ final class MessageValidatorTests: XCTestCase {
         let caps = ContextCapabilities(contextWindow: 128_000, maxOutputTokens: 32_000)
         let budget = caps.computePromptBudget(hasTools: true)
 
-        // budget = 128_000 - 8_192 (tool output reserve) - estimation_buffer
-        // estimation_buffer = 8192 + min(128000 * 0.05, 51200) = 8192 + 51200 = 59392
-        // Wait: 128000 * 0.05 = 6400, clamped to 6400. So buffer = 8192 + 6400 = 14592
-        // budget = 128_000 - 8_192 - 14_592 = 105_216
-        XCTAssertEqual(budget, 105_216, "Budget with tools should use 8K output reserve")
+        // Reserve math: 128_000 - 8_192 (tool output reserve) - 14_592 (buffer)
+        //   = 105_216. But the 75% auto-compact ceiling binds:
+        //   128_000 * 0.75 = 96_000.
+        XCTAssertEqual(budget, 96_000, "Budget with tools is capped at 75% of the context window")
     }
 
     func testComputePromptBudget_WithoutTools_FullOutputReserve() {
@@ -597,7 +596,7 @@ final class MessageValidatorTests: XCTestCase {
 
         // budget = 128_000 - 32_000 (full output reserve) - estimation_buffer
         // estimation_buffer = 8192 + 6400 = 14592
-        // budget = 128_000 - 32_000 - 14_592 = 81_408
+        // budget = 128_000 - 32_000 - 14_592 = 81_408 (below the 96_000 ceiling)
         XCTAssertEqual(budget, 81_408, "Budget without tools should use full maxOutputTokens as reserve")
     }
 
@@ -610,8 +609,71 @@ final class MessageValidatorTests: XCTestCase {
 
         // Without tools: 128_000 - 32_000 - 14_592 = 81_408
         // With "tools" but no support: 128_000 - 32_000 - 14_592 = 81_408 (same, no optimization)
+        // Both are below the 96_000 (75%) ceiling.
         XCTAssertEqual(budgetWithTools, budgetNoTools)
         XCTAssertEqual(budgetNoTools, 81_408)
+    }
+
+    // MARK: - 75% auto-compact ceiling (Unsloth-style)
+
+    func testComputePromptBudget_AutoCompactCeilingBindsAt128KAnd256K() {
+        // 128K: reserve math gives 105_216 (tools) but the 75% ceiling binds.
+        let caps128 = ContextCapabilities(contextWindow: 128_000, maxOutputTokens: 32_000)
+        XCTAssertEqual(caps128.computePromptBudget(hasTools: true), 96_000,
+                       "75% ceiling (96_000) must bind below the reserve-math budget (105_216)")
+
+        // 256K: reserve math gives 226_816; the ceiling binds at 192_000.
+        let caps256 = ContextCapabilities(contextWindow: 256_000, maxOutputTokens: 32_000)
+        XCTAssertEqual(caps256.computePromptBudget(hasTools: true), 192_000,
+                       "75% ceiling (192_000) must bind below the reserve-math budget (226_816)")
+    }
+
+    func testComputePromptBudget_AutoCompactCeilingDoesNotBindAtOrBelow64K() {
+        // 64K: reserve math 64_000 - 8_192 - 11_392 = 44_416 < 48_000 ceiling.
+        let caps64 = ContextCapabilities(contextWindow: 64_000, maxOutputTokens: 32_000)
+        XCTAssertEqual(caps64.computePromptBudget(hasTools: true), 44_416,
+                       "Reserve math (44_416) is below the 75% ceiling (48_000) - ceiling must not bind")
+
+        // 32K: reserve math 32_768 - 8_192 - 8_192 = 16_384 < 24_576 ceiling.
+        let caps32 = ContextCapabilities(contextWindow: 32_768, maxOutputTokens: 32_000)
+        XCTAssertEqual(caps32.computePromptBudget(hasTools: true), 16_384,
+                       "Reserve math (16_384) is below the 75% ceiling (24_576) - ceiling must not bind")
+    }
+
+    // MARK: - Small-window buffer/reserve scaling
+
+    func testComputePromptBudget_SmallWindowBufferScaling() {
+        // 8K window: buffer capped at 25% (2_048), reserve capped at 2_048.
+        // budget = 8_192 - 2_048 - 2_048 = 4_096 (50% of window), vs 1_000 floor before.
+        let caps8k = ContextCapabilities(contextWindow: 8_192, maxOutputTokens: 32_000)
+        XCTAssertEqual(ContextBudget.outputEstimationBuffer(contextWindow: 8_192), 2_048,
+                       "Buffer must never exceed 25% of the window")
+        XCTAssertEqual(caps8k.computePromptBudget(hasTools: true), 4_096,
+                       "8K window yields a ~50% budget instead of the 1_000 floor")
+
+        // 32K window: buffer 8_192 (25% cap), reserve 8_192.
+        // budget = 32_768 - 8_192 - 8_192 = 16_384 (50% of window).
+        let caps32k = ContextCapabilities(contextWindow: 32_768, maxOutputTokens: 32_000)
+        XCTAssertEqual(ContextBudget.outputEstimationBuffer(contextWindow: 32_768), 8_192,
+                       "Buffer at 32K is the 25% cap (8_192)")
+        XCTAssertEqual(caps32k.computePromptBudget(hasTools: true), 16_384,
+                       "32K window yields a 50% budget")
+    }
+
+    // MARK: - effectiveBudget tightening-only invariant
+
+    func testTrimConfig_EffectiveBudget_ThresholdNeverLoosens() {
+        // Regression: a trimThreshold larger than the computed budget must NOT
+        // raise the effective budget (the old code returned max(t, 1000) directly).
+        let caps = ContextCapabilities(contextWindow: 8_192, maxOutputTokens: 32_000)
+        // Computed budget: 8_192 - 2_048 - 2_048 = 4_096.
+        let config = TrimConfig(caps: caps, tokenRatio: 4.0, trimThreshold: 50_000)
+        XCTAssertEqual(config.effectiveBudget, 4_096,
+                       "A loosening threshold must be clamped to the computed budget")
+
+        // A tightening threshold still applies.
+        let tightening = TrimConfig(caps: caps, tokenRatio: 4.0, trimThreshold: 2_000)
+        XCTAssertEqual(tightening.effectiveBudget, 2_000)
     }
 
     func testTrimConfig_EffectiveBudget_UsesTrimThresholdOverride() {
@@ -628,10 +690,10 @@ final class MessageValidatorTests: XCTestCase {
             tokenRatio: 4.0,
             trimThreshold: nil
         )
-        // 128_000 - 8_000 - (8192 + 6400) = 105_408... let me compute:
         // outputEstimationBuffer = 8192 + min(128000 * 0.05, 51200) = 8192 + 6400 = 14592
-        // budget = 128_000 - 8_000 - 14_592 = 105_408
-        XCTAssertEqual(configWithoutOverride.effectiveBudget, 105_408)
+        // reserve math: 128_000 - 8_000 - 14_592 = 105_408
+        // 75% auto-compact ceiling binds: 128_000 * 0.75 = 96_000
+        XCTAssertEqual(configWithoutOverride.effectiveBudget, 96_000)
     }
 
     // MARK: - Summary Folding Tests (trim path)
@@ -942,9 +1004,9 @@ final class MessageValidatorTests: XCTestCase {
         let threshold = tracker.computeDriftAwareThreshold(contextWindow: contextWindow)
 
         XCTAssertNotNil(threshold, "Should return a threshold when drift > 1.2")
-        // rawThreshold = 128_000 * 0.90 = 115_200
-        // drift = 1.5 > 1.0, so threshold = min(115200, 115200/1.5) = min(115200, 76800) = 76800
-        XCTAssertEqual(threshold, 76_800, "Should tighten threshold when drift > 1.0")
+        // rawThreshold = 128_000 * 0.75 = 96_000
+        // drift = 1.5 > 1.0, so threshold = min(96000, 96000/1.5) = min(96000, 64000) = 64000
+        XCTAssertEqual(threshold, 64_000, "Should tighten threshold when drift > 1.0")
     }
 
     func testDriftTracker_DriftAwareThreshold_NilWhenNoDriftData() {

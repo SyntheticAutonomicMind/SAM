@@ -407,51 +407,62 @@ extension AgentOrchestrator {
             }
         }
 
-        // Turn-based projection: split into turns, keep recent N, compress older
-        // turns into a thread_summary. Reduces message count before the budget
-        // walk for better cache stability and faster processing. Ported from
-        // CLIO's build_projection.
-        let projection = ProjectionBuilder.project(
-            messages: messages,
-            caps: caps,
-            tokenRatio: tokenRatio
-        )
-       var projectedMessages = projection.messages
+        // Only project when the conversation actually pressures the budget.
+        // With headroom, skip the recent-N window entirely: MessageValidator's
+        // byte-stability fast path then returns the original array refs and
+        // provider KV caches stay warm. Unsloth semantics: compact at 75%,
+        // not every turn.
+        let preProjectionTokens = MessageValidator.estimateTokens(messages, tokenRatio: tokenRatio)
+        var projectedMessages: [OpenAIChatMessage]
+        if preProjectionTokens > config.effectiveBudget {
+            // Turn-based projection: split into turns, keep recent N, compress
+            // older turns into a thread_summary. Reduces message count before
+            // the budget walk for better cache stability and faster processing.
+            // Ported from CLIO's build_projection.
+            let projection = ProjectionBuilder.project(
+                messages: messages,
+                caps: caps,
+                tokenRatio: tokenRatio
+            )
+            projectedMessages = projection.messages
 
-        // ALWAYS append the current user message as the last message.
-        // selectTurns returns it separately (currentTurn) so it's never compressed
-        // or dropped by the projection/compression layer. This ensures the model
-        // always sees the user's latest input — without this, the model receives
-        // the same context every turn and produces the same response repeatedly.
-        if let currentTurn = projection.currentTurn {
-            projectedMessages.append(contentsOf: currentTurn)
-        }
-
-        // Fold the projection's compressed summary into the last user message
-        // for ALL providers (CLIO parity). The folded summary lives in the
-        // final message of the array, so the cache-stable prefix extends
-        // through [system prompt, recent turns] and every byte that changes
-        // between turns is in the last message. A standalone summary system
-        // message instead stops the provider prefix cache at its position -
-        // and on MiniMax, buildMiniMaxMessages consolidates system messages
-        // into the front prompt, rewriting the most cache-critical bytes on
-        // every trim cycle. Local-inference providers additionally reject
-        // mid-conversation role=system outright (Jinja chat templates).
-        if let summary = projection.compressedSummary {
-            // Single-artifact invariant: the regenerated summary carries prior
-            // state, so any surviving summary artifacts are redundant.
-            projectedMessages = MessageValidator.removeExistingThreadSummaries(projectedMessages)
-            if let lastUserIdx = projectedMessages.lastIndex(where: { $0.role == "user" }) {
-                let existing = projectedMessages[lastUserIdx].content ?? ""
-                projectedMessages[lastUserIdx] = OpenAIChatMessage(
-                    role: "user",
-                    content: (summary.content ?? "") + "\n\n" + existing
-                )
-                logger.debug("\(loggerPrefix): Folded projection summary into last user message")
-            } else {
-                projectedMessages.append(summary)
-                logger.debug("\(loggerPrefix): No user message for projection summary - appended as system message")
+            // ALWAYS append the current user message as the last message.
+            // selectTurns returns it separately (currentTurn) so it's never compressed
+            // or dropped by the projection/compression layer. This ensures the model
+            // always sees the user's latest input — without this, the model receives
+            // the same context every turn and produces the same response repeatedly.
+            if let currentTurn = projection.currentTurn {
+                projectedMessages.append(contentsOf: currentTurn)
             }
+
+            // Fold the projection's compressed summary into the last user message
+            // for ALL providers (CLIO parity). The folded summary lives in the
+            // final message of the array, so the cache-stable prefix extends
+            // through [system prompt, recent turns] and every byte that changes
+            // between turns is in the last message. A standalone summary system
+            // message instead stops the provider prefix cache at its position -
+            // and on MiniMax, buildMiniMaxMessages consolidates system messages
+            // into the front prompt, rewriting the most cache-critical bytes on
+            // every trim cycle. Local-inference providers additionally reject
+            // mid-conversation role=system outright (Jinja chat templates).
+            if let summary = projection.compressedSummary {
+                // Single-artifact invariant: the regenerated summary carries prior
+                // state, so any surviving summary artifacts are redundant.
+                projectedMessages = MessageValidator.removeExistingThreadSummaries(projectedMessages)
+                if let lastUserIdx = projectedMessages.lastIndex(where: { $0.role == "user" }) {
+                    let existing = projectedMessages[lastUserIdx].content ?? ""
+                    projectedMessages[lastUserIdx] = OpenAIChatMessage(
+                        role: "user",
+                        content: (summary.content ?? "") + "\n\n" + existing
+                    )
+                    logger.debug("\(loggerPrefix): Folded projection summary into last user message")
+                } else {
+                    projectedMessages.append(summary)
+                    logger.debug("\(loggerPrefix): No user message for projection summary - appended as system message")
+                }
+            }
+        } else {
+            projectedMessages = messages
         }
 
         let projectedMessagesForTrim = ensureMessageAlternation(projectedMessages)

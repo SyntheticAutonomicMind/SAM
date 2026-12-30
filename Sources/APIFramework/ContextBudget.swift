@@ -52,8 +52,15 @@ public struct ContextCapabilities: Sendable {
             outputReserve = maxOutputTokens
         }
 
+        // Never reserve more than 25% of the window (min 2048): at 8K the
+        // full reserve consumes the entire context.
+        let cappedReserve = min(outputReserve, max(2048, Int(Double(contextWindow) * 0.25)))
+
         let estBuffer = ContextBudget.outputEstimationBuffer(contextWindow: contextWindow)
-        var budget = contextWindow - outputReserve - estBuffer
+        var budget = contextWindow - cappedReserve - estBuffer
+        // Auto-compact ceiling: trim at 75% of the window even when the
+        // reserve math would allow more (128K+ windows currently reach 82-89%).
+        budget = min(budget, Int(Double(contextWindow) * ContextBudget.autoCompactPct))
         if budget < 1000 { budget = 1000 }
         return budget
     }
@@ -106,13 +113,15 @@ public struct TrimConfig: Sendable {
     }
 
     /// The effective budget that MessageValidator uses as the walk ceiling.
-    /// If `trimThreshold` is provided, use it (drift-aware); otherwise compute.
+    /// If `trimThreshold` is provided, use it as a tightening override;
+    /// otherwise compute.
     public var effectiveBudget: Int {
-        if let t = trimThreshold, t > 0 {
-            return max(t, 1000)
-        }
         var budget = caps.computePromptBudget(hasTools: hasTools) - toolTokens
         if budget < 1000 { budget = 1000 }
+        if let t = trimThreshold, t > 0 {
+            // A trim threshold is a tightening override, never a loosening one.
+            return min(max(t, 1000), budget)
+        }
         return budget
     }
 
@@ -134,7 +143,7 @@ public struct TrimConfig: Sendable {
 /// The drift ratio = actual_tokens / estimated_tokens, updated from
 /// server-reported token counts on 400 errors and on successful responses.
 /// The drift-aware threshold tightens the proactive trim so it lands at
-/// 90% *actual* tokens instead of 90% *estimated*.
+/// 75% *actual* tokens instead of 75% *estimated*.
 public final class DriftTracker: @unchecked Sendable {
     public static let shared = DriftTracker()
     private let queue = DispatchQueue(label: "com.sam.DriftTracker")
@@ -199,7 +208,7 @@ public final class DriftTracker: @unchecked Sendable {
     }
 
     /// Compute the drift-aware trim threshold:
-    /// `int(ctxWindow * 0.90 / max(1.0, drift))` but only tighten (never exceed raw 90%).
+    /// `int(ctxWindow * 0.75 / max(1.0, drift))` but only tighten (never exceed raw 75%).
     /// Returns nil when there's no usable drift data.
     public func computeDriftAwareThreshold(contextWindow: Int) -> Int? {
         return queue.sync {
@@ -214,8 +223,8 @@ public final class DriftTracker: @unchecked Sendable {
             let rawThreshold = Int(Double(contextWindow) * ContextBudget.proactiveTrimPct)
             if drift > 1.0 {
                 // When actual tokens exceed estimates (drift > 1.0), we undercounted
-                // tokens. Tighten the threshold: trim at 0.9 * ctx / drift so actual
-                // usage stays at ~90% of the context window. Use min to pick the
+                // tokens. Tighten the threshold: trim at 0.75 * ctx / drift so actual
+                // usage stays at ~75% of the context window. Use min to pick the
                 // more conservative (lower = more trimming) value.
                 return min(rawThreshold, Int(Double(rawThreshold) / drift))
             }
@@ -270,13 +279,11 @@ public enum ContextBudget {
     public static func outputEstimationBuffer(contextWindow: Int) -> Int {
         let proportional = Int(Double(contextWindow) * outputEstimationBufferPct)
         let clamped = min(proportional, outputEstimationBufferMax)
-        return outputEstimationBufferConstant + clamped
+        let total = outputEstimationBufferConstant + clamped
+        // The 8192 constant is a full window at 8K and 25% at 32K. Never
+        // let the buffer exceed 25% of the window (min 1024).
+        return min(total, max(1024, Int(Double(contextWindow) * 0.25)))
     }
-
-    // MARK: Trimming floors
-
-    /// Minimum tokens to keep after trimming (absolute floor).
-    public static let defaultPostTrimFloor: Int = 24_000
 
     // MARK: CSSS slot bounds (ported from CLIO's _compute_summary_cap)
 
@@ -328,7 +335,12 @@ public enum ContextBudget {
     // MARK: Drift-aware threshold
 
     /// Proactive trim threshold as a fraction of context window.
-    public static let proactiveTrimPct: Double = 0.90
+    public static let proactiveTrimPct: Double = 0.75
+
+    /// Unsloth-style auto-compact ceiling: never budget more than this
+    /// fraction of the context window. 25% headroom absorbs estimation
+    /// error, tool schemas, and output.
+    public static let autoCompactPct: Double = 0.75
 
     /// Drift ratio threshold above which we tighten the trim threshold.
     public static let driftAwareThreshold: Double = 1.2
@@ -342,11 +354,11 @@ public enum ContextBudget {
 
     // MARK: Reactive trim tiers (on 400 token_limit_exceeded)
 
-    /// Tier 1: precise cut (90% of context window).
-    public static let reactiveTier1Pct: Double = 0.90
+    /// Tier 1: precise cut (60% of context window).
+    public static let reactiveTier1Pct: Double = 0.60
 
-    /// Tier 2: moderate cut (75% of context window).
-    public static let reactiveTier2Pct: Double = 0.75
+    /// Tier 2: moderate cut (45% of context window).
+    public static let reactiveTier2Pct: Double = 0.45
 
     // MARK: Model family max output tokens defaults
 
