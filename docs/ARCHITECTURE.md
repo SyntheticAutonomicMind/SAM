@@ -138,7 +138,6 @@ Centralized settings and configuration management.
 **Key Components:**
 - **ConfigurationManager** - JSON-based configuration with atomic writes
 - **SystemPromptConfiguration** - System prompt management and customization
-- **PersonalityManager** - Personality trait system
 - **PerformanceMonitor** - RSS, CPU, and inference tracking
 - **ChatSessionManager** - Session lifecycle management
 - **EndpointConfigurationModels** - Provider configuration models

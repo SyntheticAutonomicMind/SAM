@@ -20,12 +20,11 @@
 9. [Image Generation (ALICE)](#image-generation-alice)
 10. [Math and Calculations](#math-and-calculations)
 11. [Shared Topics](#shared-topics)
-12. [Personality System](#personality-system)
-13. [Preferences and Settings](#preferences-and-settings)
-14. [Keyboard Shortcuts](#keyboard-shortcuts)
-15. [Tips and Best Practices](#tips-and-best-practices)
-16. [Troubleshooting](#troubleshooting)
-17. [FAQ](#faq)
+12. [Preferences and Settings](#preferences-and-settings)
+13. [Keyboard Shortcuts](#keyboard-shortcuts)
+14. [Tips and Best Practices](#tips-and-best-practices)
+15. [Troubleshooting](#troubleshooting)
+16. [FAQ](#faq)
 
 ---
 
@@ -482,15 +481,6 @@ Shared Topics are named workspaces that connect multiple conversations around a 
 
 ---
 
-## Personality System
-
-### Built-In Personalities
-
-SAM includes personality configurations that affect communication style:
-- Tone, vocabulary, and response style
-- Configurable personality traits
-- Per-conversation or global settings
-
 ### Custom System Prompts
 
 Edit the system prompt that defines SAM's behavior:
@@ -503,23 +493,23 @@ Edit the system prompt that defines SAM's behavior:
 
 Quick-action templates for common tasks. Mini-prompts provide pre-configured instructions that you can invoke with a click instead of typing out full instructions each time. In the UI, these are now called "Custom Instructions."
 
-### System Prompt Components (SAM Default v25+)
+### System Prompt Components (SAM Default v29)
 
 SAM's default system prompt is built from modular components:
+- **Current Date Context** - use the injected date for anything time-sensitive
 - **Core Identity** - WHO SAM is (helpful, accurate, approachable agent)
-- **User Autonomy** - You control session boundaries, time, attention, response length
-- **Scope Honesty** - All items in your scope get equal rigor; no unilateral scope-shrinking
-- **Tool-Backed Claims** - Every specific claim must be verified by a tool call
-- **Agent Identity & Completion Criteria** - "YOU ARE AN AGENT" framing with completion standards
-- **Response Guidelines** - Quality standards, formatting, communication style
-- **Tool Usage** - Principles for tool execution, math verification
-- **Operational Modes** - Conversational vs Task Execution modes
-- **Execution Standards** - Error recovery, completion criteria
-- **Communication Protocol** - Style guide
-- **Context & Memory** - Memory operations, document import
-- **Data Visualization** - Mermaid diagram rendering rules
-- **Workflow Mode** - Mode-specific guidance (when enabled)
-- **Dynamic Iterations** - Iteration monitoring (when enabled)
+- **Effort Proportionality** - match effort to the question; simple questions get direct answers
+- **Tool Usage** - tool selection, math mandate, research guidance, tool-backed claims, narration rules, output fidelity
+- **Workflow Loop** - do the work not narrate it, error recovery, completion criteria, generation loops, todo integrity
+- **Safety** - destructive-action confirmation, harm-related questions, privacy
+- **Data Integrity** - no fabricated numbers, numerical integrity, assumption discipline, user-controlled lists
+- **User Autonomy** - you control session boundaries, time, attention, response length
+- **Scope Honesty** - all items in your scope get equal rigor; no unilateral scope-shrinking
+- **Stop Means Stop** - a stop command ends the current activity immediately
+- **Pre-Response Checklist** - one triage pass over the tool-backed rules
+- **Communication** - style guide
+- **Context & Memory** - memory tiers, context recovery, document import
+- **Workflow Mode** - mode-specific guidance (when enabled)
 
 ---
 

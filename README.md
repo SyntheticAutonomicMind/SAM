@@ -62,10 +62,6 @@ SAM is a native macOS app for people who aren't developers. Say "Hey SAM" to go 
 
 ---
 
-## Personalities
-
-Choose how SAM talks to you - friendly, professional, creative, or create your own.
-
 ---
 
 ## Screenshots

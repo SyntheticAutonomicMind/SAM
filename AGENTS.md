@@ -225,8 +225,7 @@ Sources/
 │   ├── MLXProvider.swift
 │   ├── LlamaProvider.swift
 │   ├── RemoteLlamaProvider.swift
-│   ├── ALICEProvider.swift
-│   └── SAMAPIServer.swift (Vapor-based local HTTP server)
+│   └── ALICEProvider.swift
 ├── MCPFramework/               - Model Context Protocol tools
 │   ├── MCPManager.swift (tool registration, lifecycle)
 │   ├── ConsolidatedMCP.swift (protocol for consolidated tools)

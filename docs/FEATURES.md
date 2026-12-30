@@ -444,13 +444,6 @@ Cross-conversation workspaces backed by SQLite:
 
 ## System Prompt Customization
 
-### Built-In Personalities
-
-SAM includes personality configurations that affect communication style:
-- Tone, vocabulary, and response style
-- Configurable personality traits
-- Per-conversation or global settings
-
 ### Custom System Prompts
 
 Edit the system prompt that defines SAM's behavior:
@@ -465,23 +458,23 @@ Quick-action templates for common tasks. Mini-prompts provide pre-configured ins
 
 ### System Prompt Components (Advanced)
 
-SAM's system prompt is built from modular components (SAM Default v25+):
+SAM's system prompt is built from modular components (SAM Default v29):
+- **Current Date Context** - use the injected date for anything time-sensitive
 - **Core Identity** - WHO SAM is (helpful, accurate, approachable agent)
-- **User Autonomy** - User controls session boundaries, time, attention, response length
-- **Scope Honesty** - All items in user's scope get equal rigor; no unilateral scope-shrinking
-- **Tool-Backed Claims** - Every specific claim must be verified by a tool call
-- **Agent Identity & Completion Criteria** - "YOU ARE AN AGENT" framing with completion standards
-- **Response Guidelines** - Quality standards, formatting, communication style
-- **Tool Usage** - Principles for tool execution, math verification
-- **Operational Modes** - Conversational vs Task Execution modes
-- **Execution Standards** - Error recovery, completion criteria
-- **Communication Protocol** - Style guide
-- **Context & Memory** - Memory operations, document import
-- **Data Visualization** - Mermaid diagram rendering rules
-- **Workflow Mode** - Mode-specific guidance (when enabled)
-- **Dynamic Iterations** - Iteration monitoring (when enabled)
-- **Two-Phase Workflow** - Pattern recommendation
-- **Sequential Lists** - Pattern guidance
+- **Effort Proportionality** - match effort to the question; simple questions get direct answers
+- **Tool Usage** - tool selection, math mandate, research guidance, tool-backed claims, narration rules, output fidelity
+- **Workflow Loop** - do the work not narrate it, error recovery, completion criteria, generation loops, todo integrity
+- **Safety** - destructive-action confirmation, harm-related questions, privacy
+- **Data Integrity** - no fabricated numbers, numerical integrity, assumption discipline, user-controlled lists
+- **User Autonomy** - user controls session boundaries, time, attention, response length
+- **Scope Honesty** - all items in the user's scope get equal rigor; no unilateral scope-shrinking
+- **Stop Means Stop** - a stop command ends the current activity immediately
+- **Pre-Response Checklist** - one triage pass over the tool-backed rules
+- **Communication** - style guide
+- **Context & Memory** - memory tiers, context recovery, document import
+- **Workflow Mode** - mode-specific guidance (when enabled)
+
+v29 consolidated 21 components into 14: Tool Usage absorbed Tool-Backed Claims and Narration Without Action; Workflow Loop absorbed Completion Criteria, Generation Loop Detection, Todo Integrity, and Execution Standards; Data Integrity absorbed User Data Boundaries.
 
 ---
 

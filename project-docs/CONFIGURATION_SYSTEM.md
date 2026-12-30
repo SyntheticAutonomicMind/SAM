@@ -245,27 +245,29 @@ SAM's system prompt is built from **ordered components**. Each component is a se
 - **Filtered Out:** "Dynamic Iterations" (always excluded)
 - **Tools Disabled Filter:** "Tool Usage", "Direct Response Guidance", "Tool Disclosure Policy", "Tools" (when toolsEnabled=false)
 
-**Component Order (SAM Default v25):**
+**Component Order (SAM Default v29):**
 
 | Order | Component | Description |
 |-------|-----------|-------------|
-| 1 | SAM Core Identity | WHO SAM is (helpful, accurate, approachable agent) |
-| 2 | Current Date Context | Hallucination prevention |
-| 3 | User Autonomy | User controls session, time, attention, scope |
+| 0 | Current Date Context | Use the injected date for time-sensitive questions |
+| 1 | Core Identity | WHO SAM is (helpful, accurate, approachable agent) |
+| 2 | Effort Proportionality | Match effort to the question; answer simple questions directly |
+| 2 | Tool Usage | Tool selection, math mandate, research, tool-backed claims, narration, output fidelity |
+| 2 | Workflow Loop | Do the work not narrate it, error recovery, completion, generation loops, todo integrity |
+| 3 | Safety | Destructive actions, harm-related questions, privacy |
+| 3 | Data Integrity | No fabricated numbers, numerical integrity, assumptions, user-controlled lists |
+| 4 | User Autonomy | User controls session, time, attention, response length |
 | 4 | Scope Honesty | All scope items get equal rigor |
-| 5 | Tool-Backed Claims | Every specific claim must be verified |
-| 6 | Agent Identity & Completion Criteria | "YOU ARE AN AGENT" framing |
-| 7 | Response Guidelines | Quality standards, formatting, style |
-| 8 | Tool Usage | Principles for tool execution, math verification |
-| 9 | Operational Modes | Conversational vs Task Execution |
-| 10 | Execution Standards | Error recovery, completion criteria |
-| 11 | Communication Protocol | Style guide |
-| 12 | Context & Memory | Memory operations, document import |
-| 13 | Data Visualization | Mermaid diagram rendering rules |
-| 14 | Workflow Mode | Mode-specific guidance (conditional) |
-| 15 | Dynamic Iterations | Iteration monitoring (filtered out) |
-| 16 | Two-Phase Workflow | Pattern recommendation |
-| 17 | Sequential Lists | Pattern guidance |
+| 4 | Stop Means Stop | A stop command ends the current activity |
+| 6 | Pre-Response Checklist | One triage pass over the tool-backed rules |
+| 8 | Communication | Style guide |
+| 9 | Context & Memory | Memory tiers, context recovery, document import |
+| 9 | Workflow Mode | Mode-specific guidance (conditional) |
+
+v29 consolidated 21 components into 14 (45.9k -> 20.5k characters). Tool Usage absorbed
+Tool-Backed Claims and Narration Without Action; Workflow Loop absorbed Completion Criteria,
+Generation Loop Detection, Todo Integrity and Execution Standards; Data Integrity absorbed
+User Data Boundaries.
 
 **Structure:**
 
@@ -524,7 +526,6 @@ public enum BuildConfiguration {
 |-----------|---------|
 | **AIInstructionsScanner** | Scan for `.github/copilot-instructions.md` and similar |
 | **LocationManager** | Geographic location for weather/location-aware features |
-| **PersonalityManager / PersonalityTrait** | AI personality configurations |
 | **PromptComponentLibrary** | Reusable prompt components for system prompt composition |
 | **ToolResultStorage** | Store and retrieve tool execution results |
 | **TodoReminderInjector** | Inject todo list context into conversation messages |

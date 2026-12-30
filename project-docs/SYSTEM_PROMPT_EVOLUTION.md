@@ -9,6 +9,49 @@
 
 ## Version History
 
+### Version 29 (December 30, 2026)
+
+**Change:** Consolidation - one home per rule (21 components -> 14; 45.9k -> 20.5k characters)
+
+**Rationale:**
+An adversarial audit of the SAM Default prompt against Unsloth Studio's prompt surface
+measured both the size and the redundancy. The v28 prompt was 21 components / 45,852
+characters (~11.5k tokens) before the tool listing, tool schemas, and dynamic context.
+Keyword frequency showed the same rules restated across components: "tool call" in 7
+components (32 occurrences), "fabricat" in 4 (16), the completion rule in 4 (16), "verify"
+in 3 (25), "STOP" in 3 (24). `toolUsage` alone carried five subsections that restated each
+other (the SerpAPI engine list twice, "match engine to topic" three times, "verify
+specifics" four times). Seven components said the same thing about tool results and
+narrated actions.
+
+**Changes:**
+
+**MERGED:**
+1. **Tool Usage** absorbs Tool-Backed Claims and Narration Without Action - all three are
+   the same subject: do not claim or imply a tool result you did not get.
+2. **Workflow Loop** absorbs Workflow Loop Principles, Completion Criteria, Generation
+   Loop Detection, Todo Integrity, and Execution Standards - all are the agent loop.
+3. **Data Integrity** absorbs User Data Boundaries - numerical integrity moves up, while
+   assumption discipline and user-controlled lists are kept as distinct material.
+
+**REMOVED:**
+- Separate components for Tool-Backed Claims, Narration Without Action, Completion
+  Criteria, Generation Loop Detection, Todo Integrity, Execution Standards, Operational
+  Modes, User Data Boundaries (all now inside the merged components).
+- The `toolUseInstructions` wrapper in `generateSystemPrompt` dropped 3 restated bullets.
+
+**PRESERVED:**
+- Every load-bearing rule. Tests in `SAMPromptComponentsTests` and
+  `SystemPromptConfigurationTests` pin each surviving phrase, the component count
+  ratchet (<= 14), the character ratchet (< 22,000) and the rule-stated-once check.
+
+**BEHAVIORAL IMPACT:**
+- SAM Default: 45,852 -> 20,568 characters of component content (55% reduction, ~6.4k
+  tokens saved per request).
+- SAM Minimal mirrors the same 6 component titles with compressed content.
+
+---
+
 ### Version 25 (July 29, 2026)
 
 **Change:** Restore Assistant personality, add v25 anti-failure rules, fix cancellation and MLX build

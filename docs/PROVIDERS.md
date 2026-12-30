@@ -275,7 +275,7 @@ Formerly UberLLM. Setups made before the rename keep working: the provider keeps
 
 **Existing setups:** the defaults only seed a new MartLLM provider. A provider saved earlier keeps its own model list, so press Fetch under Available Models to replace a model MartLLM has dropped.
 
-**Prefer bare IDs.** A fetched `vendor/model` ID (for example `deepseek/deepseek-v4.1-flash`) is shown in the model chooser without the `uberllm/` prefix, so it can look like it belongs to another provider. It still routes to MartLLM, but if you also have that vendor's own provider enabled, enter the bare ID (`deepseek-v4.1-flash`) to keep the two apart.
+**Model IDs go on the wire as the provider lists them.** A fetched `vendor/model` ID (for example `deepseek/deepseek-v4.1-flash`) is sent to MartLLM exactly as returned by its `/models`. The model chooser's Provider column shows MartLLM for it, so it does not look like it belongs to the vendor's own provider. Bare IDs (`gpt-5.4-mini`) work too and are sent as written.
 
 ---
 
