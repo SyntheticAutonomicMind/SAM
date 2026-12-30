@@ -511,9 +511,9 @@ extension AgentOrchestrator {
 
         logger.debug("callLLM: LLM response - finishReason=\(finishReason), content length=\(content.count), toolCalls=\(toolCalls?.count ?? 0)")
 
-        /// MLX Tool Call Parser - Extract tool calls from <tool_call> XML tags or JSON code blocks.
-        /// Local models don't have native tool calling support - they emit text-only responses
-        /// in the formats instructed by AppleMLXAdapter's system prompt.
+        /// Text tool-call fallback - extract tool calls from <tool_call> XML tags or
+        /// JSON code blocks, for models/servers that emit tool calls as text rather
+        /// than in the native tool_calls field.
         var finalContent = content
         var finalToolCalls = toolCalls
 

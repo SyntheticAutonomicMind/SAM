@@ -6,7 +6,8 @@ import Logging
 
 private let formatterLogger = Logger(label: "com.sam.formatter.ThinkTagFormatter")
 
-/// Universal formatter for <think></think> tags in LLM output Handles streaming content where think blocks may arrive across multiple chunks Used by both llama.cpp and MLX local model providers.
+/// Universal formatter for <think></think> tags in LLM output. Handles streaming
+/// content where think blocks may arrive across multiple chunks.
 public struct ThinkTagFormatter {
     /// State machine for tracking think tag parsing across streaming chunks.
     private var insideThinkTag: Bool = false

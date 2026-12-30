@@ -1108,7 +1108,7 @@ extension EndpointManager: ConversationEngine.AIProviderProtocol {
         }
     }
 
-    /// Get the provider type (MLX, llama, etc.) for a given model identifier For local models, the model identifier IS the provider identifier Returns nil if model/provider not found.
+    /// Get the provider type name for a given model identifier. Returns nil when no provider owns it.
     public func getProviderTypeForModel(_ modelId: String) -> String? {
         /// Strip provider prefix (e.g., "github_copilot/gpt-4.1" -> "gpt-4.1") This prevents "No provider found" warnings for prefixed model IDs.
         let modelWithoutPrefix = modelId.components(separatedBy: "/").last ?? modelId

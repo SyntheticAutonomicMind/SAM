@@ -29,14 +29,12 @@ public extension AIProvider {
     // MARK: - Lifecycle (default for remote providers)
 
     /// Default implementation: all remote providers throw this error.
-    /// Local providers (LLamaProvider, MLXProvider) override with real loading.
     func loadModel() async throws -> ModelCapabilities {
         throw ProviderError.invalidRequest("loadModel() not supported for this provider")
     }
 
     /// Default implementation: returns false (model not loaded in memory).
-    /// Override in `RemoteLlamaProvider` (returns true — server manages models)
-    /// and in local providers (checks actual model load state).
+    /// Override in `RemoteLlamaProvider` (returns true — the server manages models).
     func getLoadedStatus() async -> Bool {
         return false
     }
@@ -92,7 +90,7 @@ public extension AIProvider {
     /// it to simulated streaming chunks via `OpenAIStreamConverter`.
     ///
     /// Providers with native SSE streaming (OpenRouter, MiniMax, GitHub Copilot,
-    /// RemoteLlama, MLX, Llama) override this with their real SSE implementation.
+    /// RemoteLlama) override this with their real SSE implementation.
     func processStreamingChatCompletion(_ request: OpenAIChatRequest) async throws -> AsyncThrowingStream<ServerOpenAIChatStreamChunk, Error> {
         let providerName = config.providerType.displayName
         return AsyncThrowingStream { continuation in

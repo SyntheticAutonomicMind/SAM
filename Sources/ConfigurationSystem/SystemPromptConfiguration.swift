@@ -280,7 +280,7 @@ public struct SystemPromptConfiguration: Codable, Identifiable, Hashable, Sendab
     /// Returns current date formatted for prompts.
     /// Cached date string, refreshed per-minute to keep system prompt stable.
     /// Moving date/time from system prompt to userContext block enables KV cache
-    /// prefix reuse for local inference (llama.cpp, MLX).
+    /// prefix reuse for a local llama.cpp server.
     private nonisolated(unsafe) static var _cachedDateString: String?
     private nonisolated(unsafe) static var _cachedDateMinute: Int?
 
