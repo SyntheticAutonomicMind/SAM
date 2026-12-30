@@ -104,9 +104,6 @@ public struct PreferencesView: View {
         case .systemPrompts:
             SystemPromptPreferencesView()
 
-        case .personalities:
-            PersonalityPreferencesPane()
-
         case .apiEndpoints:
             EndpointManagementView()
                 .environmentObject(endpointManager)
@@ -320,7 +317,6 @@ public enum PreferencesSection: String, CaseIterable {
     case tools = "Tools"
     case sharedTopics = "Shared Topics"
     case systemPrompts = "System Prompts"
-    case personalities = "Personalities"
     case apiEndpoints = "Remote Providers"
     case localModels = "Local Models"
     case webSearch = "Web Search"
@@ -336,7 +332,6 @@ public enum PreferencesSection: String, CaseIterable {
         case .tools: return "wrench.and.screwdriver"
         case .sharedTopics: return "tray.full"
         case .systemPrompts: return "doc.text"
-        case .personalities: return "theatermasks"
         case .apiEndpoints: return "network"
         case .localModels: return "externaldrive.fill"
         case .webSearch: return "magnifyingglass"
@@ -354,7 +349,6 @@ public enum PreferencesSection: String, CaseIterable {
         case .tools: return .orange
         case .sharedTopics: return .mint
         case .systemPrompts: return .cyan
-        case .personalities: return .pink
         case .apiEndpoints: return .green
         case .localModels: return .indigo
         case .webSearch: return .teal
@@ -1566,179 +1560,4 @@ struct SystemPromptPreferencesView: View {
 
 #Preview {
     PreferencesView()
-}
-
-// MARK: - Personality Preferences
-
-struct PersonalityPreferencesPane: View {
-    @ObservedObject private var personalityManager = PersonalityManager.shared
-    @State private var showingEditor = false
-    @State private var editingPersonality: Personality?
-    @State private var showingDeleteConfirmation = false
-
-    private var selectedPersonality: Personality? {
-        guard let selectedId = personalityManager.selectedPersonalityId else { return nil }
-        return personalityManager.allPersonalities.first { $0.id == selectedId }
-    }
-
-    private var isDefaultPersonalitySelected: Bool {
-        guard let selectedId = personalityManager.selectedPersonalityId else { return false }
-        return Personality.defaultPersonalities().contains(where: { $0.id == selectedId })
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            /// Header
-            HStack {
-                VStack(alignment: .leading) {
-                    Text("Personalities")
-                        .font(.headline)
-                    Text("Click to select, right-click for options. Personalities modify SAM's tone and behavior.")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
-
-                Spacer()
-
-                Button("New Personality") {
-                    editingPersonality = nil
-                    showingEditor = true
-                }
-                .buttonStyle(.borderedProminent)
-            }
-
-            /// Default Personality Selector
-            HStack {
-                Text("Default for New Conversations:")
-                    .font(.subheadline)
-                    .foregroundColor(.secondary)
-
-                PersonalityPickerView(
-                    selectedPersonalityId: Binding(
-                        get: {
-                            UUID(uuidString: personalityManager.defaultPersonalityId)
-                        },
-                        set: { newValue in
-                            if let newValue = newValue {
-                                personalityManager.defaultPersonalityId = newValue.uuidString
-                            }
-                        }
-                    )
-                )
-
-                Spacer()
-            }
-            .padding(.vertical, 4)
-            .padding(.horizontal, 8)
-            .background(Color.pink.opacity(0.05))
-            .cornerRadius(6)
-
-            /// Toolbar
-            if let selected = selectedPersonality {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Selected: \(selected.name)")
-                            .font(.subheadline)
-                            .fontWeight(.medium)
-                        Text("\(selected.selectedTraits.count) traits\(selected.customInstructions.isEmpty ? "" : ", custom instructions")")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                    }
-
-                    Spacer()
-
-                    Button("Edit") {
-                        editingPersonality = selected
-                        showingEditor = true
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-
-                    Button("Delete") {
-                        if !isDefaultPersonalitySelected {
-                            showingDeleteConfirmation = true
-                        }
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .foregroundColor(.red)
-                    .disabled(isDefaultPersonalitySelected)
-                }
-                .padding(.horizontal)
-                .padding(.vertical, 8)
-                .background(Color(.controlBackgroundColor))
-                .cornerRadius(6)
-            }
-
-            /// Personality List
-            ScrollView {
-                LazyVStack(spacing: 12) {
-                    ForEach(personalityManager.allPersonalities, id: \.id) { personality in
-                        let isDefault = Personality.defaultPersonalities().contains(where: { $0.id == personality.id })
-
-                        PersonalityRow(
-                            personality: personality,
-                            isSelected: personality.id == personalityManager.selectedPersonalityId,
-                            onSelect: {
-                                personalityManager.selectPersonality(personality)
-                            },
-                            onEdit: {
-                                editingPersonality = personality
-                                showingEditor = true
-                            },
-                            onDelete: {
-                                if !isDefault {
-                                    personalityManager.deletePersonality(personality)
-                                }
-                            }
-                        )
-                    }
-                }
-                .padding(.vertical, 8)
-            }
-
-            /// Info section
-            GroupBox("Personality Management") {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("• Built-in personalities can be edited (creates an editable copy)")
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
-
-                    Text("• Select traits from 5 categories to define personality")
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
-
-                    Text("• Add custom instructions for additional fine-tuning")
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
-
-                    Text("• Personalities merge into system prompt at runtime (don't modify stored prompts)")
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding()
-            }
-        }
-        .padding()
-        .sheet(isPresented: $showingEditor) {
-            PersonalityEditor(
-                personality: editingPersonality,
-                personalityManager: personalityManager,
-                isPresented: $showingEditor
-            )
-        }
-        .alert("Delete Personality", isPresented: $showingDeleteConfirmation) {
-            Button("Cancel", role: .cancel) {}
-            Button("Delete", role: .destructive) {
-                if let selected = selectedPersonality {
-                    personalityManager.deletePersonality(selected)
-                }
-            }
-        } message: {
-            if let selected = selectedPersonality {
-                Text("Are you sure you want to delete '\(selected.name)'? This action cannot be undone.")
-            }
-        }
-    }
 }

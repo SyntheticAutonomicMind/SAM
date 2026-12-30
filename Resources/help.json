@@ -220,22 +220,17 @@
       ]
     },
     {
-      "id": "personalities",
-      "title": "Personalities & Traits",
-      "icon": "theatermasks",
+      "id": "system-prompts",
+      "title": "System Prompts",
+      "icon": "doc.text",
       "order": 7,
       "elements": [
-        {"id": "per-heading", "type": "heading", "content": "Personalities & System Prompts"},
-        {"id": "per-intro", "type": "text", "content": "System prompts define SAM's personality and behavior. Choose the one that matches your task."},
+        {"id": "per-heading", "type": "heading", "content": "System Prompts"},
+        {"id": "per-intro", "type": "text", "content": "The system prompt defines SAM's behavior. Choose the one that matches your task."},
         {"id": "per-div", "type": "divider", "content": ""},
         {"id": "per-default", "type": "systemPromptOption", "content": "Autonomous AI partner with evidence-based problem-solving. Works independently, tests solutions, and provides proven results. Good for most tasks.", "properties": {"name": "SAM Default", "bestFor": "General use, balanced approach"}},
-        {"id": "per-problem", "type": "systemPromptOption", "content": "Relentless problem-solving with exhaustive execution. Extracts ALL data (not summaries), traces root causes, and works persistently until complete. Automatically enables Workflow Mode and Dynamic Iterations.", "properties": {"name": "SAM Problem Solver", "bestFor": "Complex problems, research, data extraction"}},
-        {"id": "per-dev", "type": "systemPromptOption", "content": "Development-focused with rigorous standards. Direct, technical, open-source oriented. Automatically enables Workflow Mode, Terminal Access, and Dynamic Iterations.", "properties": {"name": "SAM Developer", "bestFor": "Software development, coding, technical work"}},
         {"id": "per-minimal", "type": "systemPromptOption", "content": "Ultra-simplified prompt for smaller local models. Removes complex instructions that confuse local models. Use this with downloaded models running on your Mac.", "properties": {"name": "SAM Minimal", "bestFor": "Local GGUF/MLX models"}},
         {"id": "per-switch", "type": "group", "content": "When to Switch Prompts", "children": [
-          {"id": "per-sw1", "type": "bulletPoint", "content": "Use **Problem Solver** for thorough research and data work"},
-          {"id": "per-sw2", "type": "bulletPoint", "content": "Use **Developer** for coding projects"},
-          {"id": "per-sw3", "type": "bulletPoint", "content": "Use **Minimal** for local models"},
           {"id": "per-sw4", "type": "bulletPoint", "content": "Stick with **Default** for everything else"}
         ]},
         {"id": "per-how", "type": "group", "content": "How to Change", "children": [
@@ -246,7 +241,7 @@
         {"id": "per-custom", "type": "group", "content": "Creating Custom Prompts", "children": [
           {"id": "per-c1", "type": "bulletPoint", "content": "Go to Preferences > System Prompts"},
           {"id": "per-c2", "type": "bulletPoint", "content": "Click + to create a new prompt"},
-          {"id": "per-c3", "type": "bulletPoint", "content": "Define personality, constraints, and behaviors"},
+          {"id": "per-c3", "type": "bulletPoint", "content": "Define instructions, constraints, and behaviors"},
           {"id": "per-c4", "type": "bulletPoint", "content": "Save and select from the toolbar dropdown"},
           {"id": "per-c5", "type": "tip", "content": "Custom prompts let you create specialized assistants for specific workflows - coding standards, writing styles, analysis approaches, etc."}
         ]}

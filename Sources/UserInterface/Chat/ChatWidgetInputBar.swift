@@ -274,20 +274,6 @@ extension ChatWidget {
                             prompts: conversationConfigs
                         )
                     }
-
-                    /// Personality picker - opens directly as a menu.
-                    PersonalityPickerView(
-                        selectedPersonalityId: Binding<UUID?>(
-                            get: { activeConv.settings.selectedPersonalityId },
-                            set: { newValue in
-                                if var conv = conversationManager.activeConversation {
-                                    conv.settings.selectedPersonalityId = newValue
-                                    conversationManager.activeConversation = conv
-                                    conversationManager.saveConversations()
-                                }
-                            }
-                        )
-                    )
                 }
 
                 Divider()

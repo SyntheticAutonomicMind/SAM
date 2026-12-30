@@ -73,7 +73,6 @@ enum HelpSection: String, CaseIterable, Identifiable {
     case modelProviders
     case capabilities
     case conversationManagement
-    case personalities
     case documentFormats
     case toolReference
     case mcpToolsDeepDive
@@ -92,7 +91,6 @@ enum HelpSection: String, CaseIterable, Identifiable {
         case .modelProviders: return "Model Providers"
         case .capabilities: return "Core Capabilities"
         case .conversationManagement: return "Conversation Management"
-        case .personalities: return "Personalities & Traits"
         case .documentFormats: return "Document Formats"
         case .toolReference: return "Tool Reference"
         case .mcpToolsDeepDive: return "MCP & Tools Deep Dive"
@@ -111,7 +109,6 @@ enum HelpSection: String, CaseIterable, Identifiable {
         case .modelProviders: return "cpu.fill"
         case .capabilities: return "brain"
         case .conversationManagement: return "folder.fill"
-        case .personalities: return "theatermasks"
         case .documentFormats: return "doc.text"
         case .toolReference: return "wrench.and.screwdriver"
         case .mcpToolsDeepDive: return "puzzlepiece.extension"
@@ -140,9 +137,6 @@ enum HelpSection: String, CaseIterable, Identifiable {
 
         case .conversationManagement:
             ConversationManagementContent()
-
-        case .personalities:
-            PersonalitiesContent()
 
         case .documentFormats:
             DocumentFormatsContent()
@@ -685,207 +679,6 @@ struct ToolReferenceContent: View {
 
 
             /// Note: UI operations like exporting conversations, managing system prompts, and updating preferences are available through the menu bar (File, Edit, View menus) and Preferences window (⌘,).
-        }
-    }
-}
-
-// MARK: - Personalities Content
-struct PersonalitiesContent: View {
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Personalities & Traits")
-                .font(.largeTitle)
-                .fontWeight(.bold)
-
-            Text("Customize SAM's tone, style, and behavior using trait-based personalities.")
-                .font(.title3)
-                .foregroundColor(.secondary)
-
-            Divider()
-
-            HelpSection_Group(title: "What Are Personalities?") {
-                Text("Personalities modify how SAM communicates without changing the underlying AI model.")
-                    .padding(.bottom, 8)
-
-                BulletPoint(text: "**Trait-Based**: Select from 5 categories (Tone, Formality, Verbosity, Humor, Teaching Style)")
-                BulletPoint(text: "**Built-in Options**: Professional, Friendly, Concise, Detailed, and more")
-                BulletPoint(text: "**Fully Editable**: Even built-in personalities can be customized")
-                BulletPoint(text: "**Per-Conversation**: Different personalities for different tasks")
-                BulletPoint(text: "**Prompt Augmentation**: Personalities merge with system prompts at runtime")
-            }
-
-            HelpSection_Group(title: "Built-in Personalities") {
-                Text("SAM includes ready-to-use personalities:")
-                    .padding(.bottom, 8)
-
-                BulletPoint(text: "**Assistant** (Default): Neutral, balanced tone for general use")
-                BulletPoint(text: "**Technical Expert**: Professional, detailed, technical communication")
-                BulletPoint(text: "**Creative Writer**: Expressive, engaging, narrative-focused style")
-                BulletPoint(text: "**Teacher**: Patient, educational, encouraging approach")
-                BulletPoint(text: "**Researcher**: Analytical, thorough, evidence-based responses")
-
-                Text("All built-in personalities can be edited to create your own custom versions.")
-                    .font(.callout)
-                    .foregroundColor(.secondary)
-                    .italic()
-                    .padding(.top, 8)
-            }
-
-            HelpSection_Group(title: "Creating Custom Personalities") {
-                Text("Build personalities tailored to your specific needs:")
-                    .padding(.bottom, 8)
-
-                Text("**Step 1: Open Personality Preferences**")
-                    .fontWeight(.semibold)
-                BulletPoint(text: "⌘, (Preferences) → Personalities")
-                BulletPoint(text: "Click \"New Personality\" button")
-
-                Text("**Step 2: Basic Information**")
-                    .fontWeight(.semibold)
-                    .padding(.top, 8)
-                BulletPoint(text: "**Name**: Descriptive identifier (e.g., \"Code Reviewer\", \"Creative Brainstormer\")")
-                BulletPoint(text: "**Description**: Optional details about intended use")
-
-                Text("**Step 3: Select Traits**")
-                    .fontWeight(.semibold)
-                    .padding(.top, 8)
-                BulletPoint(text: "**Tone**: Friendly, Professional, Casual, Enthusiastic, Empathetic")
-                BulletPoint(text: "**Formality**: Formal, Semi-Formal, Informal, Conversational")
-                BulletPoint(text: "**Verbosity**: Concise, Balanced, Detailed, Comprehensive")
-                BulletPoint(text: "**Humor**: Serious, Light Touch, Witty, Playful")
-                BulletPoint(text: "**Teaching Style**: Direct, Socratic, Encouraging, Step-by-Step")
-
-                Text("Select one trait from each category to define the personality.")
-                    .font(.callout)
-                    .foregroundColor(.secondary)
-                    .italic()
-                    .padding(.top, 4)
-
-                Text("**Step 4: Custom Instructions (Optional)**")
-                    .fontWeight(.semibold)
-                    .padding(.top, 8)
-                BulletPoint(text: "Add specific behavioral instructions beyond traits")
-                BulletPoint(text: "Example: \"Always include code examples\", \"Focus on practical applications\"")
-                BulletPoint(text: "Example: \"Prefer TypeScript over JavaScript\", \"Use metric units\"")
-
-                Text("**Step 5: Preview & Save**")
-                    .fontWeight(.semibold)
-                    .padding(.top, 8)
-                BulletPoint(text: "Review prompt preview to see how traits combine")
-                BulletPoint(text: "Click \"Create Personality\" to save")
-                BulletPoint(text: "Personality appears in all model selection menus")
-            }
-
-            HelpSection_Group(title: "Editing Personalities") {
-                Text("Modify existing personalities (built-in or custom):")
-                    .padding(.bottom, 8)
-
-                BulletPoint(text: "**Edit Built-in**: Right-click → Edit creates editable copy")
-                BulletPoint(text: "**Edit Custom**: Right-click → Edit modifies in-place")
-                BulletPoint(text: "**Live Preview**: See prompt changes as you adjust traits")
-                BulletPoint(text: "**Save Changes**: Click \"Save Changes\" to update")
-
-                Text("Built-in personalities are never modified directly - editing creates a custom copy you can customize.")
-                    .font(.callout)
-                    .foregroundColor(.secondary)
-                    .italic()
-                    .padding(.top, 8)
-            }
-
-            HelpSection_Group(title: "Using Personalities") {
-                Text("Apply personalities to conversations:")
-                    .padding(.bottom, 8)
-
-                Text("**Set Default for New Conversations:**")
-                    .fontWeight(.semibold)
-                BulletPoint(text: "Preferences → Personalities → \"Default for New Conversations\"")
-                BulletPoint(text: "Select desired personality from dropdown")
-                BulletPoint(text: "All new conversations use this personality")
-
-                Text("**Per-Conversation Selection:**")
-                    .fontWeight(.semibold)
-                    .padding(.top, 8)
-                BulletPoint(text: "Open conversation settings (gear icon in chat header)")
-                BulletPoint(text: "Select personality from \"Personality\" picker")
-                BulletPoint(text: "Each conversation can have different personality")
-                BulletPoint(text: "Changes apply immediately to future messages")
-            }
-
-            HelpSection_Group(title: "Personality + System Prompt") {
-                Text("How personalities interact with system prompts:")
-                    .padding(.bottom, 8)
-
-                BulletPoint(text: "**Merging**: Personalities are added to system prompts at runtime")
-                BulletPoint(text: "**Non-Destructive**: Original system prompts remain unchanged")
-                BulletPoint(text: "**Order**: System prompt first, then personality traits and custom instructions")
-                BulletPoint(text: "**Flexibility**: Change personality without affecting core system prompt")
-
-                Text("**Example Flow:**")
-                    .fontWeight(.semibold)
-                    .padding(.top, 8)
-                BulletPoint(text: "1. System Prompt: \"You are a helpful AI assistant...\"")
-                BulletPoint(text: "2. Personality Traits: \"Communicate in a friendly, conversational tone...\"")
-                BulletPoint(text: "3. Custom Instructions: \"Always include code examples...\"")
-                BulletPoint(text: "4. Final Prompt: All combined and sent to AI")
-            }
-
-            HelpSection_Group(title: "Best Practices") {
-                Text("**Trait Selection Tips:**")
-                    .fontWeight(.semibold)
-                BulletPoint(text: "Start with one of the built-in personalities as a template")
-                BulletPoint(text: "Select complementary traits (e.g., Friendly + Conversational + Balanced)")
-                BulletPoint(text: "Avoid conflicting traits (e.g., Concise + Comprehensive)")
-
-                Text("**Custom Instructions Guidelines:**")
-                    .fontWeight(.semibold)
-                    .padding(.top, 8)
-                BulletPoint(text: "Be specific and actionable")
-                BulletPoint(text: "Focus on behavior, not capabilities")
-                BulletPoint(text: "Keep instructions concise (traits handle general tone)")
-                BulletPoint(text: "Test with sample conversations to validate")
-
-                Text("**Organization:**")
-                    .fontWeight(.semibold)
-                    .padding(.top, 8)
-                BulletPoint(text: "Create task-specific personalities (Coding, Writing, Research)")
-                BulletPoint(text: "Delete unused custom personalities to reduce clutter")
-                BulletPoint(text: "Name descriptively for easy identification")
-            }
-
-            HelpSection_Group(title: "Example Personalities") {
-                Text("**Code Reviewer:**")
-                    .fontWeight(.semibold)
-                BulletPoint(text: "Tone: Professional, Formality: Formal, Verbosity: Detailed")
-                BulletPoint(text: "Custom: \"Focus on best practices, security, and performance\"")
-
-                Text("**Brainstorming Partner:**")
-                    .fontWeight(.semibold)
-                    .padding(.top, 8)
-                BulletPoint(text: "Tone: Enthusiastic, Formality: Conversational, Humor: Witty")
-                BulletPoint(text: "Custom: \"Encourage wild ideas, no criticism, build on suggestions\"")
-
-                Text("**Technical Documenter:**")
-                    .fontWeight(.semibold)
-                    .padding(.top, 8)
-                BulletPoint(text: "Tone: Professional, Verbosity: Comprehensive, Teaching: Step-by-Step")
-                BulletPoint(text: "Custom: \"Include examples, diagrams when applicable, clear headings\"")
-
-                Text("**Learning Tutor:**")
-                    .fontWeight(.semibold)
-                    .padding(.top, 8)
-                BulletPoint(text: "Tone: Empathetic, Teaching: Socratic, Formality: Semi-Formal")
-                BulletPoint(text: "Custom: \"Ask questions before explaining, check understanding\"")
-            }
-
-            HelpSection_Group(title: "Deleting Personalities") {
-                Text("Remove custom personalities:")
-                    .padding(.bottom, 8)
-
-                BulletPoint(text: "Right-click personality → Delete")
-                BulletPoint(text: "Built-in personalities cannot be deleted (only edited to create copies)")
-                BulletPoint(text: "Deletion is immediate and cannot be undone")
-                BulletPoint(text: "Conversations using deleted personality revert to default")
-            }
         }
     }
 }
