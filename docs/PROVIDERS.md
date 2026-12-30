@@ -283,6 +283,13 @@ SAM is a client: it does not host a model engine. For private, offline use, run 
 model server yourself - on this Mac or on another machine on your network - and
 point SAM at it. Nothing leaves your network.
 
+**Upgrading from a version that ran models in-process:** the Local MLX and Local
+llama.cpp provider types and the model browser are gone. Remove that provider in
+Settings > AI Providers, start a `llama-server` (or Ollama / LM Studio) with the
+model you already have, and add it under Remote Providers. Models you downloaded
+earlier are still in `~/Library/Caches/sam/models/` if you want to point the
+server at them.
+
 ### llama.cpp (llama-server)
 
 **What you get:** A high-performance GGUF inference server with Metal GPU acceleration on Apple Silicon, talking the OpenAI-compatible API.
