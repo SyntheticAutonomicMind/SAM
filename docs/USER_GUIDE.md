@@ -77,16 +77,15 @@ When you open SAM for the first time:
 1. **Set up an AI provider** - Open Settings (`,`) and go to the AI Providers tab
 2. **Choose your provider:**
    - **Cloud AI** - OpenAI, GitHub Copilot, DeepSeek, Google Gemini, MiniMax, OpenRouter, Ollama Cloud, Z.AI (Chat), Z.AI (Coding)
-   - **Local AI** - Download and run a model directly on your Mac (Apple Silicon recommended for MLX/llama.cpp)
+   - **Local server** - Point SAM at a model server you run (llama.cpp, Ollama, LM Studio)
 3. **Enter your API key** (for cloud providers)
 4. **Start chatting** - Press N for a new conversation, type your message, and press Enter
 
 ### System Requirements
 
 - macOS 14.0 (Sonoma) or later
-- Apple Silicon recommended for local models
-- Intel Macs supported for cloud providers and core features (local models are Apple Silicon only)
-- 8GB RAM minimum, 16GB+ recommended for local models
+- 8GB RAM minimum (16GB+ recommended)
+- A local model server needs its own RAM and disk - SAM only talks to it over HTTP
 
 ---
 
@@ -138,16 +137,18 @@ SAM supports multiple AI providers. You can configure one or many and switch bet
 | **Z.AI (Chat)** | Bilingual Chinese/English | Bilingual Chinese/English |
 | **Z.AI (Coding)** | Coding-optimized | Specialized for coding |
 
-### Local Models
+### Local Model Servers
 
-Run AI completely on your Mac with no internet connection required:
+SAM does not host a model itself. For private, offline use, run a server - on this
+Mac or on another machine on your network - and point SAM at it:
 
-| Engine | Best For | Requirements |
-|--------|----------|-------------|
-| **MLX** | Apple Silicon Macs, quality | Apple Silicon, 8GB+ RAM |
-| **llama.cpp** | Apple Silicon Macs, speed | Apple Silicon, 8GB+ RAM |
+| Server | How to add it in SAM | Requirements |
+|--------|----------------------|-------------|
+| **llama-server (llama.cpp)** | Remote Providers -> Remote llama.cpp | The server machine's RAM for the model |
+| **Ollama** | Remote Providers -> Custom (`http://localhost:11434/v1`) | The server machine's RAM for the model |
+| **LM Studio / vLLM** | Remote Providers -> Custom | The server machine's RAM for the model |
 
-Local models are downloaded once and run entirely offline. SAM includes a model browser in Settings where you can discover, download, and manage local models.
+The server owns the model files and keeps them loaded. Nothing leaves your network.
 
 ### Setting Up a Provider
 
@@ -155,7 +156,7 @@ Local models are downloaded once and run entirely offline. SAM includes a model 
 2. Go to **AI Providers**
 3. Click **Add Provider**
 4. Select your provider type
-5. Enter your API key (cloud providers) or choose a model to download (local)
+5. Enter your API key (cloud providers), or the server URL and model name (local server)
 6. Click Save
 
 ### Custom Endpoints
@@ -576,12 +577,11 @@ SAM's default system prompt is built from modular components:
 4. **Use Shared Topics** - For multi-conversation projects
 5. **Switch models** - Start fast, switch to capable for complex tasks
 
-### For Local Models
+### For Local Model Servers
 
-1. **Close other apps** - Free up RAM for model inference
+1. **Start the server first** - SAM connects to it over HTTP
 2. **Use quantized models** - Q4_K_M balances speed and quality
-3. **Try llama.cpp** - Best speed on Apple Silicon
-4. **Monitor memory** - Watch the Performance panel
+3. **Check the server's context size** - SAM reads it from the server's /models and budgets against it
 
 ### For Cloud Providers
 
@@ -620,12 +620,11 @@ SAM's default system prompt is built from modular components:
 - Use a model with a larger context window
 - SAM's context management should handle this automatically, but very long conversations with many tool calls can hit limits
 
-### Local model loading fails
-- Ensure you have enough free RAM
-- Try a smaller model
-- Check that the model file isn't corrupted (re-download if needed)
-- For MLX/llama.cpp: verify you're on Apple Silicon
-- For llama.cpp: verify the file is in GGUF format
+### Local model server connection fails
+- Check the server is running: `curl http://localhost:8080/v1/models`
+- Check the URL and port match the server's start command
+- If the server is on another machine, start it with `--host 0.0.0.0`
+- If the server was started with `--api-key`, enter the key in the provider
 
 ### Blank window on launch
 - Confirm you are on macOS 14.0 or newer
@@ -642,19 +641,16 @@ SAM's default system prompt is built from modular components:
 ## FAQ
 
 **Q: Does SAM work offline?**
-A: Yes, with local models (MLX, llama.cpp) and no cloud providers configured.
+A: Yes, with a local model server (llama.cpp, Ollama, LM Studio) and no cloud providers configured.
 
 **Q: How much does SAM cost?**
-A: SAM itself is free (GPL-3.0). Cloud providers charge per-token. Local models are free after download.
+A: SAM itself is free (GPL-3.0). Cloud providers charge per-token. A local model server costs nothing per token.
 
 **Q: Is my data private?**
 A: Yes. All data stays on your Mac. Cloud providers only receive the messages you send them.
 
 **Q: Can I train my own models?**
-A: Yes, SAM includes LoRA training for MLX and GGUF models. See the LoRA Training section in Settings.
-
-**Q: What's the difference between MLX and llama.cpp?**
-A: MLX uses Apple's MLX framework (best quality). llama.cpp is an optimized fork (best speed on Apple Silicon).
+A: SAM does not include training. Use the training tools that ship with the server you run.
 
 **Q: How do I update SAM?**
 A: Homebrew: `brew upgrade --cask sam`. Manual: Download new DMG from GitHub Releases.

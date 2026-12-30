@@ -53,7 +53,7 @@ curl -X POST http://127.0.0.1:8080/api/chat/completions \
 
 ### What Still Works
 
-- ✅ **All LLM providers** - OpenAI, Anthropic, GitHub Copilot, Google Gemini, DeepSeek, MiniMax, OpenRouter, local models
+- ✅ **All LLM providers** - OpenAI, GitHub Copilot, Google Gemini, DeepSeek, MiniMax, OpenRouter, a llama.cpp server
 - ✅ **Streaming responses** - Real-time token streaming
 - ✅ **Standard OpenAI format** - Compatible with any OpenAI client library
 - ✅ **CLIO's own tools** - CLIO can send its own tools in the request
@@ -167,9 +167,8 @@ curl http://localhost:8080/v1/models/github_copilot/gpt-4.1
 - **MiniMax**: `minimax/*` (large-context models)
 - **OpenRouter**: Any model available on OpenRouter (e.g., `openrouter/anthropic/*`)
 
-### Local Models (if you have them installed)
-- **MLX**: `mlx/mlx-community/Llama-3.2-3B-Instruct-4bit`
-- **GGUF**: `lmstudio-community/Llama-3.2-3B-Instruct-GGUF`
+### Local Model Server
+- **llama.cpp server**: `remote_llama/<model name the server lists>`
 
 ## API Authentication
 

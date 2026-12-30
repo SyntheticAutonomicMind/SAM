@@ -191,57 +191,7 @@ class AnthropicProvider: AIProvider {
 }
 ```
 
-#### Local Model Provider
-```swift
-class LocalModelProvider: AIProvider {
-    let id = "local"
-    let displayName = "Local Models"
-    let description = "Privacy-focused local AI models"
-    
-    private let mlxManager: MLXModelManager
-    
-    var supportedModels: [AIModel] {
-        return mlxManager.availableModels.map { mlxModel in
-            AIModel(
-                id: mlxModel.id,
-                name: mlxModel.displayName,
-                description: "Local \(mlxModel.size) model",
-                contextLength: mlxModel.contextLength,
-                capabilities: [.chat, .offline, .privacy]
-            )
-        }
-    }
-    
-    func sendRequest(_ request: ChatRequest) async throws -> ChatResponse {
-        // Use MLX for local inference
-        guard let model = mlxManager.loadedModel(request.selectedModel) else {
-            throw APIError.modelNotLoaded(request.selectedModel)
-        }
-        
-        let response = try await model.generateResponse(
-            for: request.messages,
-            temperature: request.temperature,
-            maxTokens: request.maxTokens
-        )
-        
-        return ChatResponse(
-            id: UUID().uuidString,
-            model: request.selectedModel,
-            choices: [
-                ChatChoice(
-                    index: 0,
-                    message: ChatMessage(
-                        role: .assistant,
-                        content: response.text
-                    ),
-                    finishReason: response.finishReason
-                )
-            ],
-            usage: response.tokenUsage
-        )
-    }
-}
-```
+<!-- Local Model Provider section removed: SAM no longer hosts inference (llama.cpp/MLX). A local model is a llama.cpp server or any OpenAI-compatible server reached over HTTP. -->
 
 ### Plugin Provider Support
 ```swift

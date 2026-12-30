@@ -44,13 +44,12 @@
           {"id": "mp-gk3", "type": "bulletPoint", "content": "**Setup**: Add your xAI API key in Preferences > API Providers"},
           {"id": "mp-gk4", "type": "text", "content": "Best for: Real-time information, alternative perspectives, multimodal tasks"}
         ]},
-        {"id": "mp-local", "type": "group", "content": "Local Models (MLX & GGUF)", "children": [
-          {"id": "mp-lc1", "type": "bulletPoint", "content": "**Apple MLX**: Optimized for Apple Silicon, uses model.safetensors format"},
-          {"id": "mp-lc2", "type": "bulletPoint", "content": "**Llama.cpp (GGUF)**: Efficient quantized models, cross-platform"},
-          {"id": "mp-lc3", "type": "bulletPoint", "content": "**Models Location**: ~/Library/Caches/sam/models/ (auto-detected)"},
-          {"id": "mp-lc4", "type": "bulletPoint", "content": "**Popular**: Qwen2.5 Coder, Qwen3, Llama 3, Phi-3, Mistral"},
-          {"id": "mp-lc5", "type": "bulletPoint", "content": "**Setup**: Download models to models directory - SAM auto-detects them"},
-          {"id": "mp-lc6", "type": "text", "content": "Best for: Complete privacy, offline work, no API costs, Apple Silicon optimization"}
+        {"id": "mp-local", "type": "group", "content": "Local Model Servers", "children": [
+          {"id": "mp-lc1", "type": "bulletPoint", "content": "**Remote llama.cpp**: Point SAM at a llama-server on this Mac or your network"},
+          {"id": "mp-lc2", "type": "bulletPoint", "content": "**Custom**: Any OpenAI-compatible server - Ollama, LM Studio, vLLM"},
+          {"id": "mp-lc3", "type": "bulletPoint", "content": "**No engine inside SAM**: the server owns the model and keeps it loaded"},
+          {"id": "mp-lc5", "type": "bulletPoint", "content": "**Setup**: Start the server, then add its URL (e.g. http://localhost:8080) in Preferences > Remote Providers"},
+          {"id": "mp-lc6", "type": "text", "content": "Best for: Complete privacy, offline work, no API costs"}
         ]},
         {"id": "mp-sd", "type": "group", "content": "Stable Diffusion (Image Generation)", "children": [
           {"id": "mp-sd1", "type": "text", "content": "SAM supports Stable Diffusion models for AI image generation with two execution engines:"},
@@ -105,10 +104,10 @@
           {"id": "cap-i2", "type": "example", "content": "Make an image of a futuristic city with flying cars"},
           {"id": "cap-i3", "type": "example", "content": "Create a photo-realistic image of a cat on a windowsill"}
         ]},
-        {"id": "cap-local", "type": "capabilityCategory", "content": "", "properties": {"icon": "cpu", "title": "Local AI Inference", "description": "Run AI models locally on your Mac with complete privacy"}, "children": [
-          {"id": "cap-loc1", "type": "example", "content": "Use Qwen Coder for code generation without internet"},
-          {"id": "cap-loc2", "type": "example", "content": "Run Llama 3 locally for private conversations"},
-          {"id": "cap-loc3", "type": "example", "content": "Switch to local model for offline work"}
+        {"id": "cap-local", "type": "capabilityCategory", "content": "", "properties": {"icon": "cpu", "title": "Local Model Servers", "description": "Point SAM at a model server you run for private, offline work"}, "children": [
+          {"id": "cap-loc1", "type": "example", "content": "Run a model on your own llama.cpp server"},
+          {"id": "cap-loc2", "type": "example", "content": "Use Ollama or LM Studio on this Mac"},
+          {"id": "cap-loc3", "type": "example", "content": "Share one model server across your network"}
         ]}
       ]
     },
@@ -229,7 +228,7 @@
         {"id": "per-intro", "type": "text", "content": "The system prompt defines SAM's behavior. Choose the one that matches your task."},
         {"id": "per-div", "type": "divider", "content": ""},
         {"id": "per-default", "type": "systemPromptOption", "content": "Autonomous AI partner with evidence-based problem-solving. Works independently, tests solutions, and provides proven results. Good for most tasks.", "properties": {"name": "SAM Default", "bestFor": "General use, balanced approach"}},
-        {"id": "per-minimal", "type": "systemPromptOption", "content": "Ultra-simplified prompt for smaller local models. Removes complex instructions that confuse local models. Use this with downloaded models running on your Mac.", "properties": {"name": "SAM Minimal", "bestFor": "Local GGUF/MLX models"}},
+        {"id": "per-minimal", "type": "systemPromptOption", "content": "Ultra-simplified prompt for smaller models. Removes complex instructions that confuse local models. Useful with a smaller model served by your own llama.cpp server.", "properties": {"name": "SAM Minimal", "bestFor": "Smaller models on a local server"}},
         {"id": "per-switch", "type": "group", "content": "When to Switch Prompts", "children": [
           {"id": "per-sw4", "type": "bulletPoint", "content": "Stick with **Default** for everything else"}
         ]},
@@ -447,17 +446,17 @@
         {"id": "po-intro", "type": "text", "content": "Tips for getting the best performance from SAM on your Mac."},
         {"id": "po-div", "type": "divider", "content": ""},
         {"id": "po-model", "type": "group", "content": "Model Selection for Speed", "children": [
-          {"id": "po-m1", "type": "bulletPoint", "content": "**Fastest**: GPT-3.5 Turbo, Gemini Flash, local MLX models"},
+          {"id": "po-m1", "type": "bulletPoint", "content": "**Fastest**: GPT-3.5 Turbo, Gemini Flash, a small model on a local server"},
           {"id": "po-m2", "type": "bulletPoint", "content": "**Balanced**: GPT-4 Turbo, Claude 3.5 Sonnet"},
           {"id": "po-m3", "type": "bulletPoint", "content": "**Thorough**: O1/O3 reasoning models (slower but deeper analysis)"},
           {"id": "po-m4", "type": "tip", "content": "Use faster models for quick questions, thorough models for complex analysis."}
         ]},
-        {"id": "po-local", "type": "group", "content": "Local Model Performance", "children": [
-          {"id": "po-l1", "type": "bulletPoint", "content": "**MLX** models are optimized for Apple Silicon - prefer these"},
-          {"id": "po-l2", "type": "bulletPoint", "content": "**GGUF** quantized models trade quality for speed"},
+        {"id": "po-local", "type": "group", "content": "Local Model Server Performance", "children": [
+          {"id": "po-l1", "type": "bulletPoint", "content": "**Server owns the model** - give its process the RAM it needs"},
+          {"id": "po-l2", "type": "bulletPoint", "content": "**Quantized models** trade quality for speed"},
           {"id": "po-l3", "type": "bulletPoint", "content": "**Q4_K_M** quantization is good balance of speed/quality"},
           {"id": "po-l4", "type": "bulletPoint", "content": "**Smaller models** (7B-13B) respond faster than large (70B+)"},
-          {"id": "po-l5", "type": "bulletPoint", "content": "**Unified Memory** - more RAM = larger models, more context"}
+          {"id": "po-l5", "type": "bulletPoint", "content": "**Context size** - SAM reads it from the server's /models and budgets against it"}
         ]},
         {"id": "po-sd", "type": "group", "content": "Stable Diffusion Speed", "children": [
           {"id": "po-sd1", "type": "bulletPoint", "content": "**CoreML** is 2-4x faster than Python on Apple Silicon"},
@@ -554,7 +553,7 @@
           "content": "First Launch",
           "children": [
             {"id": "qs-step1", "type": "step", "content": "Open SAM from your Applications folder", "properties": {"number": "1"}},
-            {"id": "qs-step2", "type": "step", "content": "Choose your AI provider (OpenAI, Anthropic, GitHub Copilot, or Local models)", "properties": {"number": "2"}},
+            {"id": "qs-step2", "type": "step", "content": "Choose your AI provider (OpenAI, GitHub Copilot, Gemini, or a local model server)", "properties": {"number": "2"}},
             {"id": "qs-step3", "type": "step", "content": "Configure your API key in Preferences (Cmd+,)", "properties": {"number": "3"}},
             {"id": "qs-step4", "type": "step", "content": "Start chatting - SAM will guide you through its capabilities", "properties": {"number": "4"}}
           ]
@@ -715,14 +714,14 @@
         {
           "id": "ts-item6",
           "type": "troubleshootingItem",
-          "content": "Optimize performance:\n- Close unused conversations\n- Clear conversation history periodically\n- Use cloud AI instead of local models for resource-intensive tasks\n- Restart SAM to clear cached data",
+          "content": "Optimize performance:\n- Close unused conversations\n- Clear conversation history periodically\n- Restart SAM to clear cached data",
           "properties": {"question": "SAM is using too much memory/CPU"}
         },
         {
           "id": "ts-item7",
           "type": "troubleshootingItem",
-          "content": "Check these items:\n- Verify model is in correct directory: ~/Library/Caches/sam/models/provider/model/\n- Restart SAM to rescan for new models\n- Check SAM User Guide for installation instructions",
-          "properties": {"question": "Local model not appearing in dropdown"}
+          "content": "Check these items:\n- Confirm the server is running: curl http://localhost:8080/v1/models\n- Check the URL and port match the server's start command\n- Fetch the model list in Preferences > Remote Providers",
+          "properties": {"question": "Local model server not appearing in dropdown"}
         },
         {
           "id": "ts-sd-group",
@@ -732,7 +731,7 @@
             {
               "id": "ts-sd1",
               "type": "troubleshootingItem",
-              "content": "Check these items:\n- Verify model directory contains .mlmodelc files (CoreML) or .safetensors\n- Check Preferences > Local Models to see detected models\n- Restart SAM to rescan models",
+              "content": "Check these items:\n- Verify model directory contains .mlmodelc files (CoreML) or .safetensors\n- Check Preferences > ALICE to see detected models\n- Restart SAM to rescan models",
               "properties": {"question": "Model not appearing in picker"}
             },
             {
@@ -786,7 +785,7 @@
         {
           "id": "ps-warning",
           "type": "warning",
-          "content": "When using remote API providers, your conversation data (messages, prompts, and context) is sent to third-party servers for processing. Choose local models if privacy is a concern."
+          "content": "When using remote API providers, your conversation data (messages, prompts, and context) is sent to third-party servers for processing. Use a local model server if privacy is a concern."
         },
         {
           "id": "ps-cloud",
@@ -803,13 +802,12 @@
         {
           "id": "ps-local",
           "type": "group",
-          "content": "Local Models (GGUF & MLX)",
+          "content": "Local Model Servers",
           "children": [
-            {"id": "ps-l1", "type": "bulletPoint", "content": "All processing happens on your Mac"},
+            {"id": "ps-l1", "type": "bulletPoint", "content": "All processing happens in the server you run"},
             {"id": "ps-l2", "type": "bulletPoint", "content": "No data sent to external servers - complete privacy"},
             {"id": "ps-l3", "type": "bulletPoint", "content": "Works offline without internet connection"},
-            {"id": "ps-l4", "type": "bulletPoint", "content": "Complete conversation privacy - nothing leaves your device"},
-            {"id": "ps-l5", "type": "bulletPoint", "content": "Optimized for Apple Silicon (M1/M2/M3 chips)"}
+            {"id": "ps-l4", "type": "bulletPoint", "content": "Only HTTP requests between SAM and your server"}
           ]
         },
         {
@@ -818,7 +816,7 @@
           "content": "Security Best Practices",
           "children": [
             {"id": "ps-sec1", "type": "bulletPoint", "content": "**API Keys**: Store in Preferences, never share in conversations"},
-            {"id": "ps-sec2", "type": "bulletPoint", "content": "**Sensitive Data**: Use local models or API Direct mode"},
+            {"id": "ps-sec2", "type": "bulletPoint", "content": "**Sensitive Data**: Use a local model server or API Direct mode"},
             {"id": "ps-sec3", "type": "bulletPoint", "content": "**Exported Files**: Secure exported conversations (may contain sensitive info)"},
             {"id": "ps-sec4", "type": "bulletPoint", "content": "**Updates**: Keep SAM updated for latest security fixes"}
           ]

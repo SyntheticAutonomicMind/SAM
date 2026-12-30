@@ -22,9 +22,7 @@ func processChatCompletion(_ request: OpenAIChatRequest) async throws -> ServerO
 - `MiniMaxProvider` - MiniMax API with M2/M3 model support and thinking parameter
 - `OpenRouterProvider` - OpenRouter multi-model gateway
 - `ALICEProvider` - ALICE image and audio generation service
-- `MLXProvider` - Local MLX models for Apple Silicon
-- `LlamaProvider` - Local GGUF models via llama.cpp
-- `RemoteLlamaProvider` - Remote llama.cpp inference servers
+- `RemoteLlamaProvider` - llama.cpp server (on this machine or the network)
 - `OllamaCloudProvider` - Ollama Cloud hosted models
 - `ZAIProvider` - Z.AI GLM models (Chat and Coding variants)
 - `CustomProvider` - Generic OpenAI-compatible providers

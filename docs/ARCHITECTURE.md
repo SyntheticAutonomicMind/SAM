@@ -24,7 +24,6 @@ graph TB
     MCP["MCPFramework<br/>Tools - 14 consolidated"]
     CONV["ConversationEngine<br/>Memory - VectorRAG"]
     CONFIG["ConfigurationSystem<br/>Preferences - Prompts"]
-    MLX["MLXIntegration<br/>Local Models"]
     VOICE["VoiceFramework<br/>TTS - STT"]
     SHARED["SharedData<br/>SQLite"]
     SECURITY["SecurityFramework<br/>Keychain - Secret Redaction - Filtering"]
@@ -35,7 +34,6 @@ graph TB
     MAIN --> MCP
     MAIN --> CONV
     MAIN --> CONFIG
-    MAIN --> MLX
     MAIN --> VOICE
     MAIN --> SHARED
     MAIN --> SECURITY
@@ -52,7 +50,7 @@ graph TB
 
 ## Module Overview
 
-SAM is organized into ten Swift modules (SPM library/executable targets) plus one binary target (llama), eleven SPM targets total, each with a clear responsibility:
+SAM is organized into nine Swift modules (SPM library/executable targets), each with a clear responsibility:
 
 ### SAM (Entry Point)
 
@@ -68,7 +66,6 @@ SwiftUI views and components that make up the UI. Organized by feature area:
 | **Components** | Reusable UI components (agent todo list, etc.) |
 | **Documents** | Document viewer, import/export UI |
 | **Help** | Help windows, onboarding |
-| **LocalModels** | Model browser, download management UI |
 | **MiniPrompts** | Quick-action prompt templates |
 | **Performance** | Performance monitoring display |
 | **Preferences** | Settings panels (General, Voice, Providers, etc.) |
@@ -96,9 +93,7 @@ The largest module. Handles all AI communication, orchestration, and provider ma
   - `ExtendedProviders.swift` - DeepSeek, Google Gemini, MiniMax, Z.AI (Chat), Z.AI (Coding), Ollama Cloud, Custom
   - `OpenRouterProvider.swift` - OpenRouter multi-model gateway
   - `ALICEProvider.swift` - ALICE image and audio generation
-  - `MLXProvider.swift` - Local MLX models
-  - `LlamaProvider.swift` - Local llama.cpp models
-  - `RemoteLlamaProvider.swift` - Remote llama.cpp servers
+  - `RemoteLlamaProvider.swift` - llama.cpp server (on this machine or the network)
 
 - **EndpointManager** - Routes requests to the correct provider, manages model lists, handles authentication
 - **ToolCallExtractor** - Parses tool calls from AI responses across different provider formats
@@ -152,15 +147,6 @@ Centralized settings and configuration management.
 ├── preferences/         # Application preferences
 └── backups/            # Automatic configuration backups
 ```
-
-### MLXIntegration
-
-Apple Silicon local model support using the MLX framework.
-
-- Model loading, caching, and lifecycle management
-- Metal GPU acceleration
-- Performance monitoring (tokens/sec, memory usage)
-- Automatic memory management and LRU eviction
 
 ### VoiceFramework
 
@@ -248,8 +234,10 @@ This eliminates data races at compile time. The trade-off is ~211 Sendable-relat
 SAM uses Swift Package Manager (SPM) with a Makefile wrapper:
 
 - **Package.swift** - Defines modules, dependencies, and build targets
-- **Makefile** - Wraps xcodebuild for debug/release builds, llama.cpp compilation, DMG creation, code signing, and notarization
-- **external/llama.cpp** - Git submodule compiled as a framework for local model support
+- **Makefile** - Wraps xcodebuild for debug/release builds, DMG creation, code signing, and notarization
+
+SAM hosts no inference engine. Every model is reached over HTTP: a llama.cpp
+server (`RemoteLlamaProvider`) or any OpenAI-compatible server (`Custom`).
 
 ---
 
@@ -261,16 +249,11 @@ SAM uses Swift Package Manager (SPM) with a Makefile wrapper:
 - NaturalLanguage - Vector embeddings for semantic search
 - Speech - On-device speech recognition
 - CoreAudio - Audio device management
-- Metal - GPU acceleration for local models
 
 ### Third-Party
 
 | Dependency | Purpose |
 |-----------|---------|
-| **mlx-swift** | Apple MLX framework for local models |
-| **mlx-swift-lm** | Language model support for MLX |
-| **swift-transformers** | Tokenization |
-| **llama.cpp** | Local model inference (GGUF format) |
 | **SQLite.swift** | Database for conversations and shared data |
 | **Sparkle** | Auto-update framework |
 | **swift-log** | Structured logging |

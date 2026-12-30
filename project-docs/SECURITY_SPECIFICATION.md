@@ -105,7 +105,6 @@ public func authorizePath(_ path: String, for tool: String, operation: String) a
 | Configuration | `~/Library/Application Support/SAM/` | FileVault |
 | API Keys | macOS Keychain | Keychain encryption (hardware-backed on Apple Silicon) |
 | Working Files | `~/SAM/` | FileVault |
-| Local Models | `~/Library/Caches/sam/models/` | FileVault |
 | LTM Database | `~/Library/Application Support/SAM/ltm.db` | FileVault |
 | KV Store | `~/Library/Application Support/SAM/kv_store.db` | FileVault |
 
@@ -170,9 +169,9 @@ Tools requiring system permissions:
 | Entitlement | Purpose |
 |------------|---------|
 | `com.apple.security.keychain` | Secure API key storage |
-| `com.apple.security.cs.allow-jit` | MLX/llama.cpp JIT compilation |
-| `com.apple.security.cs.allow-unsigned-executable-memory` | MLX Metal operations |
-| `com.apple.security.cs.disable-library-validation` | MLX framework loading |
+| `com.apple.security.cs.allow-jit` | Kept from the in-process llama.cpp+MLX era (unused) |
+| `com.apple.security.cs.allow-unsigned-executable-memory` | Kept from the in-process llama.cpp+MLX era (unused) |
+| `com.apple.security.cs.disable-library-validation` | Kept from the in-process llama.cpp+MLX era (unused) |
 
 ---
 
@@ -224,11 +223,11 @@ SAM collects **no usage data**:
 - Settings, preferences, API keys
 - LTM entries (unless explicitly included)
 
-### Local Models = Zero External Data
+### Local Model Server = Zero External Data
 
-When using MLX, llama.cpp, or llama.cpp:
-- All inference on-device
-- No data leaves Mac
+When pointing SAM at a model server you run (llama.cpp, Ollama, LM Studio):
+- All inference happens in that server - on your Mac or your network
+- No data leaves your network
 - No API keys required
 
 ---

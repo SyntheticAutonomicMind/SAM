@@ -18,23 +18,21 @@ This document explains how to build SAM on macOS. SAM requires modern developmen
 **Development Tools:**
 - Xcode 16.0+ with Command Line Tools
 - Homebrew package manager
-- Git with submodule support
 
 ## Quick Build (TL;DR)
 
 ```bash
 cd /path/to/SAM
-git submodule update --init --recursive
 make build-debug
 ```
 
-**Note:** First build will take 10-15 minutes as it compiles llama.cpp and downloads dependencies.
+**Note:** First build downloads Swift package dependencies and takes a few minutes.
 
 ## Platform and Expectations
 
 - **macOS**: 15.0+ required for development (users can run on macOS 14.0+)
 - **Xcode**: Full Xcode 16.0+ installation required (not just Command Line Tools)
-- **Architecture**: Apple Silicon (arm64) strongly recommended for MLX, llama.cpp, and best performance
+- **Architecture**: Apple Silicon (arm64) for best performance
 - **Swift**: 6.0 language features are used throughout the codebase
 
 ## Prerequisites (tools)
@@ -81,16 +79,6 @@ clang++ --version
 
 If `clang` is missing after installing Xcode CLT, restart your terminal session and re-run `clang --version`.
 
-## Git submodules
-
-The project depends on `external/llama.cpp` (and possibly other externals). Initialize submodules before building:
-
-```bash
-git submodule update --init --recursive
-```
-
-If the submodule update fails behind a proxy, ensure your Git credentials and proxy settings are correct.
-
 ## Swift toolchain and SPM
 
 SAM uses Swift Package Manager (SPM). Ensure your Xcode installation includes a Swift toolchain compatible with `swift-tools-version: 6.0`.
@@ -109,28 +97,6 @@ swift package resolve
 
 You can also run `swift build` or `swift test` to exercise Swift targets directly.
 
-## Building llama.cpp (required binary target)
-
-The `Makefile` runs `scripts/build-llama-macos.sh` which requires:
-
-- cmake
-- xcodebuild
-- libtool
-- dsymutil
-- clang (from Xcode)
-
-When you run `make build-debug`, the first step is the `llamacpp` target which runs that script. If that script fails with the CMake compiler error, follow the Xcode / Command Line Tools steps above.
-
-If you prefer to run the builder manually for debugging:
-
-```bash
-cd external/llama.cpp
-./scripts/build-llama-macos.sh
-# or: bash scripts/build-llama-macos.sh
-```
-
-Watch the output for missing tool names. The script explicitly checks for `cmake`, `xcodebuild`, `libtool`, and `dsymutil`.
-
 ## Typical build flow (recommended)
 
 1. Open a terminal and navigate to the repo root:
@@ -139,16 +105,10 @@ Watch the output for missing tool names. The script explicitly checks for `cmake
 cd /path/to/SAM
 ```
 
-2. Initialize submodules and fetch SPM packages:
+2. Fetch SPM packages and build:
 
 ```bash
-git submodule update --init --recursive
 swift package resolve
-```
-
-3. Run the debug build (this will build llama.cpp first):
-
-```bash
 make build-debug
 ```
 
@@ -163,16 +123,6 @@ and the app bundle at:
 ```
 .build/Build/Products/Debug/SAM.app
 ```
-
-## Building llama.cpp
-
-llama.cpp is built as part of the llama.cpp submodule. The build script automatically detects and builds the llama.cpp fork with Metal optimizations for Apple Silicon.
-
-```bash
-make build-debug
-```
-
-The llama.cpp framework will be available for local model inference on Apple Silicon.
 
 ## Troubleshooting — common errors and fixes
 
@@ -202,15 +152,7 @@ export CXX=clang++
 make build-debug
 ```
 
-2) Submodule missing (llama.cpp not found)
-
-Fix:
-
-```bash
-git submodule update --init --recursive
-```
-
-3) Swift package resolution / SPM network errors
+2) Swift package resolution / SPM network errors
 
 Fix:
 
@@ -323,10 +265,8 @@ make sign-release
 # 1. Verify developer tools
 xcode-select -p
 clang --version
-cmake --version
 
-# 2. Initialize repo
-git submodule update --init --recursive
+# 2. Fetch SPM packages
 swift package resolve
 
 # 3. Build debug
@@ -338,9 +278,8 @@ make build-debug
 
 ## Notes and caveats
 
-- The llama.cpp build in `scripts/build-llama-macos.sh` intentionally builds arm64-only frameworks for Apple Silicon. If you need x86_64 support, you'll need to adapt the script and pass `-DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"` and build both architectures.
-- MLX integration requires the `mlx-swift` SPM package; make sure your network allows fetching GitHub packages.
-- llama.cpp is built from the llama.cpp fork of llama.cpp with Metal optimizations for Apple Silicon.
+- SAM hosts no inference engine; there is no llama.cpp/XCFramework step in the build.
+- For a local model, run a server yourself (llama-server, Ollama, LM Studio) and point SAM at it.
 - If you require reproducible CI builds, pin package versions in `Package.resolved` and install Homebrew packages as part of the CI image.
 
 ---

@@ -12,7 +12,7 @@ Performance characteristics, resource expectations, and optimization guidance.
 SAM is a native macOS app, so its performance profile depends heavily on how you use it.
 
 The biggest variables are:
-- whether you use cloud or local models
+- whether you use cloud models or a local model server
 - model size
 - document usage
 - web/tool activity
@@ -30,12 +30,10 @@ Typical RAM usage varies a lot by configuration.
 |--------------|------------------|
 | Cloud providers only | 150MB-300MB |
 | Cloud + documents and memory-heavy workflows | 200MB-500MB |
-| Local 7B-class model (MLX) | 5GB-8GB |
-| Local 13B-class model (MLX) | 10GB-16GB |
-| Local 7B-class model (llama.cpp) | 4GB-7GB |
-| Very large local models | much higher, depending on model size |
 
-Local inference dominates memory usage because model weights must be loaded into memory.
+SAM does not host a model, so its own memory use does not grow with model size.
+A local model server (llama-server, Ollama, LM Studio) keeps the weights - that
+process needs the RAM, not SAM.
 
 ### Disk usage
 
@@ -44,17 +42,12 @@ Local inference dominates memory usage because model weights must be loaded into
 | SAM app bundle | modest compared to model storage |
 | Conversations and metadata | grows with usage |
 | Per-conversation memory/vector data | depends on document and chat volume |
-| Local model cache | often the largest storage consumer |
-
-Local models are stored under:
-
-```text
-~/Library/Caches/sam/models/
-```
+A local model server stores its own model files - that is the server's cache
+directory, not SAM's.
 
 ### Network usage
 
-- Local-only workflows: minimal to none
+- Local model server: only the HTTP traffic to that server
 - Cloud providers: depends on prompt and response volume
 - Web research: depends on searches and fetches you request
 - Update checks: small and periodic
@@ -65,46 +58,31 @@ Local models are stored under:
 
 ### Apple Silicon
 
-Apple Silicon provides the best local experience, especially with MLX and llama.cpp.
-
-Best use cases:
-- local models (MLX, llama.cpp)
-- mixed local/cloud usage
-- voice plus local inference
-- document-heavy workflows with strong responsiveness
+Apple Silicon gives the best responsive experience and is what a local model
+server (llama-server, Ollama, LM Studio) wants too.
 
 ### Intel Macs
 
-Intel Macs are not supported for local model inference. Cloud providers
-and all other SAM features (web search, document tools, file tools, voice,
-etc.) work on Intel.
-
-If local inference matters, Apple Silicon is required.
+SAM itself runs on Intel Macs for cloud providers and every other feature
+(web search, document tools, file tools, voice). A local model server is the
+user's own process and runs as well as it does on that machine.
 
 ---
 
-## Local Model Expectations
+## Local Model Server Expectations
 
-Local performance depends on:
-- model size
-- quantization
-- available RAM / unified memory
+Local model speed depends on:
+- model size and quantization
+- the server machine's RAM / unified memory
 - current system load
-- chosen engine (MLX vs llama.cpp)
+- the server you run (llama.cpp, Ollama, LM Studio)
 
 ### General guidance
 
 - smaller models are faster and lighter
 - larger models may improve quality but increase latency and memory usage
-- MLX is usually the best option on Apple Silicon for quality
-- llama.cpp is the best option on Apple Silicon for speed
-
-### Model engine comparison (Apple Silicon)
-
-| Engine | Speed | Quality | Memory Efficiency | Best For |
-|--------|-------|---------|-------------------|----------|
-| **MLX** | Fast | Best | Good | General local use, quality priority |
-| **llama.cpp** | Fastest | Very Good | Best | Speed priority, large models |
+- among llama.cpp servers, the Metal-accelerated build is usually fastest on Apple Silicon
+- SAM reads the server's context size from its `/models` and budgets against it
 
 ---
 
@@ -114,7 +92,6 @@ SAM includes built-in visibility into performance-related state, including thing
 - memory usage
 - context usage
 - latency
-- local inference-related metrics where available
 - cost tracking per conversation
 
 This helps you understand whether a slowdown is coming from the model, the prompt size, the document workload, or the surrounding system.
@@ -129,13 +106,12 @@ This helps you understand whether a slowdown is coming from the model, the promp
 - start a fresh conversation for a completely different subject
 - choose lighter models for simple work
 
-### For local usage
+### For a local model server
 
 - use smaller models when speed matters more than raw capability
-- close other heavy apps if you are short on RAM
-- prefer MLX or llama.cpp on Apple Silicon
-- avoid oversized models for machines that do not have the headroom
-- use quantized models (Q4_K_M, Q5_K_M) for better memory/speed tradeoff
+- give the server process the RAM it needs
+- use quantized models (Q4_K_M, Q5_K_M) for a better memory/speed tradeoff
+- check the server's context size - SAM budgets the prompt against it
 
 ### For document workflows
 
@@ -145,7 +121,7 @@ This helps you understand whether a slowdown is coming from the model, the promp
 
 ### For voice workflows
 
-- use a fast local model for responsive interaction
+- use a fast model for responsive interaction
 - enable streaming TTS for natural conversation flow
 - select appropriate audio devices to avoid resampling overhead
 
@@ -169,11 +145,9 @@ That balance is important for keeping long-lived conversations usable.
 
 If you want the best overall experience:
 - use Apple Silicon
-- keep at least 16GB RAM available for local work
-- use local models for privacy-sensitive tasks
+- use a local model server for privacy-sensitive tasks
 - use cloud models when you want broader hosted capability
 - let SAM's memory and retrieval features do the heavy lifting instead of pasting huge context blocks manually
-- prefer llama.cpp for speed, MLX for quality on Apple Silicon
 
 ---
 

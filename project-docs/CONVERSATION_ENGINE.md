@@ -425,7 +425,7 @@ var ageInSeconds: TimeInterval   // Session age
 struct ConversationRuntimeState {
     var status: RuntimeStatus               // idle, processing, streaming, error
     var activeTools: Set<String>           // Currently executing tools
-    var modelLoaded: Bool                  // Local model status
+    var modelLoaded: Bool                  // (unused: SAM hosts no model)
     var terminalSessionId: String?         // Active PTY session
     var activeSessionId: UUID?             // Session validation
 }
@@ -561,7 +561,7 @@ struct UserContext {
 ```
 
 **Why userContext Separation?**
-- KV cache in local models (MLX, llama.cpp) benefits from static prefix
+- A local llama.cpp server's prompt cache benefits from a static prefix
 - Dynamic content (date, conversation ID) changes every request
 - Separating them allows KV cache reuse for static portions
 - Reduces recomputation and improves inference speed
@@ -901,7 +901,7 @@ enum ContextError: Error {
 |-----------|-------------|
 | **APIFramework** | ConversationManager.buildContext() called by AgentOrchestrator |
 | **MCPFramework** | ConversationManager.executeMCPTool() for tool execution |
-| **MLXIntegration** | Model context window sizes from ModelConfigurationManager |
+| **ModelDefaults / ModelConfigurationManager** | Model context window sizes |
 | **ConfigurationSystem** | Settings, system prompts, model configs |
 | **SharedData** | Shared Topics via conversation settings |
 | **VoiceFramework** | Voice messages routed through MessageBus |

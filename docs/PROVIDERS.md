@@ -9,7 +9,7 @@
 
 ## Overview
 
-SAM connects to AI providers to power its conversation and tool capabilities. You can use cloud providers, local models, or a mix of both. This guide covers setup, configuration, and best practices for each provider.
+SAM connects to AI providers to power its conversation and tool capabilities. You can use cloud providers, a model server you run yourself, or a mix of both. This guide covers setup, configuration, and best practices for each provider.
 
 ---
 
@@ -29,9 +29,7 @@ SAM connects to AI providers to power its conversation and tool capabilities. Yo
 | **Cheaper Inference** | Pay-per-token | Varies | Cloud | Access models from several labs with one API key |
 | **API Route** | Pay-per-token | Varies | Cloud | OpenAI-compatible models available to your API key |
 | **MartLLM** | Pay-per-token | Varies | Cloud | Chat models from many labs with one API key |
-| **MLX (Local)** | Free | Varies | Full privacy | Offline use, sensitive data, Apple Silicon |
-| **llama.cpp (Local)** | Free | Fast | Full privacy | High-performance local, Apple Silicon |
-| **Remote llama.cpp** | Free | Varies | Self-hosted | Self-hosted inference servers |
+| **Remote llama.cpp** | Free | Varies | Self-hosted | A llama.cpp server on your Mac or network |
 | **Custom Endpoint** | Varies | Varies | Self-hosted | Self-hosted servers, Ollama, LM Studio |
 
 ---
@@ -279,97 +277,53 @@ Formerly UberLLM. Setups made before the rename keep working: the provider keeps
 
 ---
 
-## Local Models
+## Local Model Servers
 
-### MLX (Apple Silicon Only)
+SAM is a client: it does not host a model engine. For private, offline use, run a
+model server yourself - on this Mac or on another machine on your network - and
+point SAM at it. Nothing leaves your network.
 
-**What you get:** Run language models directly on your Mac using Apple's MLX framework with Metal GPU acceleration.
+### llama.cpp (llama-server)
 
-**Requirements:**
-- Apple Silicon Mac
-- 8GB+ unified memory (16GB+ recommended)
-- macOS 14.0+
-
-**Setup:**
-1. In SAM Settings > AI Providers, click Add Provider
-2. Choose "Local MLX Model"
-3. Browse available models
-4. Click Download on your chosen model
-5. Wait for the download to complete
-6. The model is ready to use
-
-**RAM Requirements:**
-| Model Size | Minimum RAM | Recommended RAM |
-|-----------|-------------|-----------------|
-| 1-3B parameters | 4GB | 8GB |
-| 7B parameters | 8GB | 16GB |
-| 13B parameters | 16GB | 32GB |
-| 30B+ parameters | 32GB | 64GB |
-| 70B parameters | 64GB | 96GB+ |
-
-**Performance Tips:**
-- Larger models are more capable but slower
-- Unified memory means the GPU shares RAM with the system
-- Close other memory-intensive apps for best performance
-- First generation is slower (model loading), subsequent ones are faster
-
-**Advantages:**
-- Complete privacy - nothing leaves your Mac
-- No internet connection needed after download
-- No per-token costs
-- Fast inference on Apple Silicon
-
----
-
-### llama.cpp (Apple Silicon)
-
-**What you get:** High-performance GGUF inference with Metal GPU acceleration.
-
-**Requirements:**
-- Apple Silicon Mac
-- 8GB+ RAM
-- macOS 14.0+
+**What you get:** A high-performance GGUF inference server with Metal GPU acceleration on Apple Silicon, talking the OpenAI-compatible API.
 
 **Setup:**
-1. In SAM Settings > AI Providers, click Add Provider
-2. Choose "Local llama.cpp Model"
-3. Browse available models (Hugging Face GGUF)
-4. Click Download on your chosen model
-5. Wait for the download to complete
-6. Configure sampler parameters (top-K, min-P, temperature, etc.) if desired
-7. The model is ready to use
-
-**Performance Advantages:**
-- Optimized Metal GPU kernels for Apple Silicon
-- Improved sampler chain (top-K, min-P, temperature, top-P, typical-P)
-- Better memory management and KV cache handling
-- Typically 20-40% faster than standard llama.cpp on Apple Silicon
-
-**Advantages:**
-- Complete privacy - nothing leaves your Mac
-- No internet connection needed after download
-- No per-token costs
-- Best local inference performance on Apple Silicon
-
----
-
-### Remote llama.cpp
-
-**What you get:** Connect to a remote llama.cpp server (e.g., running on a GPU server) for local-model inference without local hardware requirements.
-
-**Setup:**
-1. Run a llama.cpp server on your remote machine:
+1. Build and start a llama.cpp server on the machine that will host the model:
    ```bash
    ./llama-server -m model.gguf --host 0.0.0.0 --port 8080
    ```
-2. In SAM Settings > AI Providers, add Remote llama.cpp
-3. Enter the server URL (e.g., `http://192.168.1.100:8080`)
-4. Configure authentication if needed
+2. In SAM Settings > AI Providers, add **Remote llama.cpp**
+3. Enter the server URL (e.g., `http://localhost:8080` or `http://192.168.1.100:8080`)
+4. Optional: enter an API key if the server was started with `--api-key`
+5. Pick the model name the server lists
 
 **Use Cases:**
+- Keep inference on your own machine or network
 - Offload inference to a dedicated GPU server
-- Run larger models than your local machine can handle
-- Share a model server across multiple machines
+- Run larger models than your Mac can handle
+- Share one model server across several machines
+
+---
+
+### Ollama, LM Studio, vLLM and other OpenAI-compatible servers
+
+**What you get:** Any server that implements the OpenAI chat completions API.
+
+- **Ollama** - `http://localhost:11434/v1`
+- **LM Studio** - `http://localhost:1234/v1`
+- **text-generation-webui** - `http://localhost:5000/v1`
+- **vLLM** - `http://localhost:8000/v1`
+- **Any OpenAI-compatible API**
+
+**Setup:**
+1. In SAM Settings > AI Providers, add a **Custom** provider
+2. Enter the endpoint URL (e.g., `http://localhost:11434/v1`)
+3. Enter an API key if required (most local servers don't need one)
+4. Enter or fetch the model name
+5. Test the connection
+
+**Note:** the server owns the model - SAM only sends HTTP requests. Downloading
+and managing model files is done with the server's own tools.
 
 ---
 
@@ -428,13 +382,11 @@ You can have multiple providers configured simultaneously and switch between the
 - Use a model with a larger context window
 - SAM's context management should handle this automatically, but very long conversations with many tool calls can hit limits
 
-### Local model loading fails
-- Ensure you have enough free RAM
-- Try a smaller model
-- Check that the model file isn't corrupted (re-download if needed)
-- For MLX: verify you're on Apple Silicon
-- For llama.cpp: verify you're on Apple Silicon
-- For llama.cpp: verify the file is in GGUF format
+### Local model server connection fails
+- Check the server is running: `curl http://localhost:8080/v1/models`
+- Check the URL and port match what the server was started with
+- Check the server's host binding (`--host 0.0.0.0` to accept other machines)
+- If the server was started with `--api-key`, enter the key in the provider
 
 ---
 

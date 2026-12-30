@@ -183,9 +183,6 @@ let workDir = config.buildPath(subdirectory: "My Conversation")
 - Ollama Cloud
 - Z.AI (Chat)
 - Z.AI (Coding)
-- Local MLX
-- Local llama.cpp
-- Local llama.cpp
 - Remote llama.cpp
 - Custom OpenAI-compatible
 

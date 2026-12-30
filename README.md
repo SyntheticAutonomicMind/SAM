@@ -19,7 +19,7 @@ I built SAM for my wife. She wanted an AI assistant that could work with her doc
 
 SAM is a native macOS app for people who aren't developers. Say "Hey SAM" to go hands-free. Upload a PDF and ask questions about it. Research a purchase across Amazon, Walmart, and eBay in one conversation. Generate images by connecting to ALICE. All without touching a command line.
 
-**Your data stays on your Mac.** Run local models with MLX or llama.cpp and nothing leaves your machine. Switch to cloud providers when you want more capability - you choose.
+**Your data stays on your Mac.** Point SAM at a model server you run yourself (llama.cpp, Ollama, LM Studio) and nothing leaves your network. Switch to cloud providers when you want more capability - you choose.
 
 ### Documents & Research
 
@@ -58,7 +58,7 @@ SAM is a native macOS app for people who aren't developers. Say "Hey SAM" to go 
 
 - "Hey SAM" wake word for hands-free use
 - Speech recognition and text-to-speech
-- Works offline with local models
+- Works offline with a local model server (llama.cpp, Ollama, LM Studio)
 
 ---
 
@@ -76,7 +76,7 @@ SAM is a native macOS app for people who aren't developers. Say "Hey SAM" to go 
     <td width="50%">
       <h3>Flexible AI Provider Selection</h3>
       <img src=".images/sam-image-2.png"/>
-      <em>Choose from local models (MLX, llama.cpp) or cloud providers (OpenAI, GitHub Copilot, Google Gemini, DeepSeek, MiniMax, OpenRouter, Ollama Cloud, Z.AI)</em>
+      <em>Choose from cloud providers (OpenAI, GitHub Copilot, Google Gemini, DeepSeek, MiniMax, OpenRouter, Ollama Cloud, Z.AI) or a llama.cpp server on your own network</em>
     </td>
   </tr>
 </table>
@@ -115,12 +115,10 @@ SAM is a native macOS app for people who aren't developers. Say "Hey SAM" to go 
 | **Cheaper Inference** | OpenAI-compatible gateway to models from several labs |
 | **API Route** | OpenAI-compatible gateway with models discovered using your API key |
 | **MartLLM** | OpenAI-compatible API, one key for chat models from many labs (formerly UberLLM) |
-| **Local MLX** | Run models on Apple Silicon Macs |
-| **Local llama.cpp** | High-performance GGUF inference on Apple Silicon Macs |
-| **Remote llama.cpp** | Connect to remote llama.cpp server |
-| **Custom** | Use any OpenAI-compatible API |
+| **Remote llama.cpp** | Connect to a llama.cpp server - on this Mac or another machine |
+| **Custom** | Use any OpenAI-compatible API (Ollama, LM Studio, vLLM, ...) |
 
-Switch providers mid-conversation. Use local models for privacy, cloud models for capability. Your choice.
+SAM does not host a model engine itself. For a private, offline setup run a server on your Mac or network - `llama-server`, Ollama, or LM Studio - and add its URL. Switch providers mid-conversation: local server for privacy, cloud models for capability. Your choice.
 
 ---
 
@@ -142,7 +140,7 @@ brew install --cask sam
 2. Open Settings (`,`)
 3. Go to **AI Providers** tab
 4. Click **Add Provider**
-5. Choose a cloud provider (enter your API key) or a local model (download from within SAM)
+5. Choose a cloud provider (enter your API key), or add your llama.cpp server under **Remote Providers**
 
 ### Start Talking
 
@@ -157,10 +155,8 @@ Press `N` for a new conversation. Type your message. Say "Hey SAM" for hands-fre
 - 4GB RAM minimum (8GB+ recommended)
 - 3GB free disk space
 
-**For local AI models:**
-- 16GB+ RAM recommended
-- 20GB+ free disk space (models can be large)
-- Apple Silicon recommended for MLX/llama.cpp
+**For a local model server:**
+SAM connects to it over HTTP - the server needs the RAM and disk for the model.
 
 ---
 
@@ -208,4 +204,4 @@ SAM is part of [Synthetic Autonomic Mind](https://github.com/SyntheticAutonomicM
 
 Created by Andrew Wyatt (Fewtarius) · [syntheticautonomicmind.org](https://www.syntheticautonomicmind.org) · [github.com/SyntheticAutonomicMind/SAM](https://github.com/SyntheticAutonomicMind/SAM) · [Discussions](https://github.com/orgs/SyntheticAutonomicMind/discussions)
 
-Built with open source: [MLX](https://github.com/ml-explore/mlx-swift) · [llama.cpp](https://github.com/ggerganov/llama.cpp) · [Sparkle](https://sparkle-project.org)
+Built with open source: [Sparkle](https://sparkle-project.org) · [SQLite.swift](https://github.com/stephencelis/SQLite.swift) · [swift-markdown](https://github.com/apple/swift-markdown)

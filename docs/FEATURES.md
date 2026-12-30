@@ -99,38 +99,19 @@ Each conversation stores its own UI state:
 
 > **Note on Claude models:** SAM does not include a direct Anthropic provider. Claude-family models are available through OpenRouter.
 
-### Local Models
+### Local Model Servers
 
-**MLX (Apple Silicon)**
-- Runs models using Apple's MLX framework
-- Metal GPU acceleration for fast inference
-- Efficient memory usage with unified memory architecture
-- Support for Hugging Face model format
-- Model caching and lazy loading
-- LRU eviction for memory management
-
-**llama.cpp (Apple Silicon)**
-- Runs GGUF-format models on Apple Silicon
-- Compiled as a native framework (included as git submodule)
-- CPU and GPU inference modes
-
-**llama.cpp (Apple Silicon)**
-- High-performance llama.cpp fork with Metal optimizations
-- Runs GGUF models with improved Apple Silicon performance
-- Includes llama.cpp-specific sampler chain (top-K, min-P, temperature, etc.)
-- Requires Apple Silicon Mac
+SAM is a client - it does not host a model engine. For private, offline use, point it at a server you run yourself:
 
 **Remote llama.cpp**
-- Connect to a remote llama.cpp server (e.g., running on a GPU server)
+- Connect to a llama.cpp `llama-server` - on this Mac, on the LAN, or on a GPU box
 - Offload inference to dedicated hardware
-- Run larger models than your local machine can handle
+- Run larger models than your Mac could hold
+- Reads the server's context size from its `/models`
 
-### Model Download Manager
-
-- Browse available models from Hugging Face
-- Download progress tracking with pause/resume
-- Model size estimates before download
-- Automatic storage management
+**Custom (any OpenAI-compatible server)**
+- Ollama, LM Studio, vLLM, text-generation-webui, or a proxy
+- Enter the endpoint URL; the server owns the model files
 
 ### Custom Endpoints
 
@@ -483,7 +464,7 @@ v29 consolidated 21 components into 14: Tool Usage absorbed Tool-Backed Claims a
 Real-time metrics visible in the app:
 
 - **Memory (RSS)** - Application memory usage
-- **Inference speed** - Tokens per second for local models
+- **Inference speed** - Tokens per second
 - **Context usage** - Current token count vs. model limit
 - **API latency** - Response time for cloud providers
 - **Cost tracking** - Per-conversation API cost accumulation
@@ -528,17 +509,6 @@ First-time setup experience for new users:
 - **Model selection** - Help choosing local vs cloud models
 - **Feature tour** - Overview of key capabilities
 - **Privacy settings** - Configure data handling preferences
-
----
-
-## LoRA Training
-
-Fine-tune local models on your own data:
-- **MLX LoRA training** - Apple Silicon optimized training
-- **GGUF LoRA training** - llama.cpp compatible adapter training
-- **Document-based training** - Train on your conversations and documents
-- **Custom datasets** - Import JSONL training data
-- **Automatic quantization** - Export to GGUF for deployment
 
 ---
 

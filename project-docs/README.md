@@ -56,7 +56,6 @@ This directory contains comprehensive technical documentation for SAM developers
 | [flows/message_flow.md](flows/message_flow.md) | End-to-end message processing from UI to AI and back | 774 |
 | [flows/tool_execution_flow.md](flows/tool_execution_flow.md) | Tool invocation, execution, and result handling | 523 |
 | [flows/TOOL_EXECUTION_FLOWS.md](flows/TOOL_EXECUTION_FLOWS.md) | Comprehensive tool system flows | 704 |
-| [flows/model_loading_flow.md](flows/model_loading_flow.md) | Local model initialization (MLX and GGUF) | 461 |
 | [flows/conversation_persistence.md](flows/conversation_persistence.md) | Saving, loading, and managing conversations | 542 |
 
 ### Internal/Development

@@ -8,7 +8,7 @@ SAM (Synthetic Autonomic Mind) is a native macOS AI assistant built with Swift a
 ## Quick Facts
 
 - **Language:** Swift 6.0+ (strict concurrency mode enabled)
-- **Platform:** macOS 14.0+, Apple Silicon (arm64) required for local models
+- **Platform:** macOS 14.0+ (local model servers are the user's own business - SAM talks HTTP to them)
 - **Build System:** Swift Package Manager (SPM) + Makefile
 - **Architecture:** Modular, actor-based concurrency, privacy-first design
 - **Testing:** XCTest framework, CI/CD via GitHub Actions
@@ -40,8 +40,7 @@ MiniMax is the recommended default for all standard tasks: investigation, QA, im
 ### Initial Setup
 
 ```bash
-# Clone with submodules (required for llama.cpp)
-git clone --recursive https://github.com/SyntheticAutonomicMind/SAM.git
+git clone https://github.com/SyntheticAutonomicMind/SAM.git
 cd SAM
 
 # Build
@@ -62,9 +61,6 @@ make build-dev
 
 # Clean all build artifacts
 make clean
-
-# Build only llama.cpp framework (macOS only)
-make llamacpp
 ```
 
 ### Run Commands
@@ -138,7 +134,7 @@ logger.warning("Warning message")
 logger.error("Error message")
 ```
 
-Logger label format: `com.sam.<module>.<subsystem>` (e.g., `com.sam.api.deepseek`, `com.sam.llama.LlamaProvider`, `com.sam.mcp.FileOperationsTool`)
+Logger label format: `com.sam.<module>.<subsystem>` (e.g., `com.sam.api.deepseek`, `com.sam.api.remotellama`, `com.sam.mcp.FileOperationsTool`)
 
 ---
 
@@ -201,10 +197,6 @@ Sources/
 │   ├── MemorySystem/
 │   ├── Database/ (SQLite schema, queries)
 │   └── Streaming/ (Response streaming)
-├── MLXIntegration/             - Local model inference (Apple Silicon)
-│   ├── ModelManager.swift
-│   ├── MLXSession.swift
-│   └── Tokenization/
 ├── UserInterface/              - SwiftUI components and views
 │   ├── MainWindow.swift
 │   ├── ConversationView.swift
@@ -222,9 +214,7 @@ Sources/
 │   ├── Providers.swift (OpenAI, GitHub Copilot)
 │   ├── ExtendedProviders.swift (DeepSeek, Gemini, MiniMax, Z.AI, Ollama, Custom)
 │   ├── OpenRouterProvider.swift
-│   ├── MLXProvider.swift
-│   ├── LlamaProvider.swift
-│   ├── RemoteLlamaProvider.swift
+│   ├── RemoteLlamaProvider.swift (llama.cpp server - SAM has no in-process engine)
 │   └── ALICEProvider.swift
 ├── MCPFramework/               - Model Context Protocol tools
 │   ├── MCPManager.swift (tool registration, lifecycle)
@@ -247,7 +237,7 @@ Sources/
 
 - **Package.swift** - SPM manifest (dependencies, targets)
 - **Info.plist** - App metadata (version, bundle ID, entitlements)
-- **Makefile** - Build automation, llama.cpp, signing
+- **Makefile** - Build automation, signing
 - **SAM.entitlements** - Sandbox permissions
 - **BUILDING.md** - Comprehensive build instructions
 - **CONTRIBUTING.md** - Contribution guidelines
@@ -255,8 +245,10 @@ Sources/
 
 ### External Dependencies
 
-- **external/llama.cpp/** - Git submodule for local model support (macOS only)
 - **.github/workflows/** - CI/CD automation (build, test, release)
+
+SAM hosts no inference engine. Every model it serves is reached over HTTP: a
+`llama-server` (Remote llama.cpp) or any OpenAI-compatible server (Custom).
 
 ---
 
@@ -484,16 +476,16 @@ make distribute
 - **NO telemetry, NO tracking by default**
 - All conversations stored locally in SQLite
 - API credentials stored in macOS Keychain
-- Local models run entirely offline (MLX, llama.cpp)
+- A local model server runs entirely on your own network
 - Cloud providers (OpenAI, Anthropic, etc.) are opt-in only
 
 ### Entitlements
 
 See `SAM.entitlements` for:
 - Keychain access (API key storage)
-- JIT compilation (required for MLX and llama.cpp)
-- Unsigned executable memory (required for MLX Metal)
-- Disable library validation (required for framework loading)
+- JIT compilation / unsigned executable memory / library validation toggles:
+  kept from the in-process llama.cpp+MLX era until a signed build shows they
+  can be dropped
 
 Privacy usage descriptions (in `Info.plist`):
 - Microphone and speech recognition (for voice input)
@@ -502,19 +494,6 @@ Privacy usage descriptions (in `Info.plist`):
 ---
 
 ## Common Issues & Solutions
-
-### Build Fails with "llama.cpp not found"
-
-```bash
-# Ensure submodules are initialized
-git submodule update --init --recursive
-
-# Rebuild llama.cpp
-make clean llamacpp
-
-# Full rebuild
-make build-debug
-```
 
 ### Swift 6 Concurrency Errors
 

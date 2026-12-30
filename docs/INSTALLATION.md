@@ -13,13 +13,13 @@ Everything you need to get SAM running on your Mac.
 |------------|---------|-------------|
 | **macOS** | 14.0 (Sonoma) | 15.0+ (Sequoia) |
 | **Processor** | Apple Silicon | Apple Silicon |
-| **RAM** | 8GB | 16GB+ for local models |
-| **Storage** | 500MB for the app | 10GB+ if you plan to use local models |
+| **RAM** | 8GB | 16GB+ |
+| **Storage** | 500MB for the app | 10GB+ if you also run a model server elsewhere |
 
 ### Apple Silicon vs Intel
 
-- **Apple Silicon** - full local model support with MLX and llama.cpp
-- **Intel** - cloud providers only (MLX and llama.cpp are Apple Silicon only)
+- **Apple Silicon** - best overall performance, and the usual host for a local model server
+- **Intel** - cloud providers and a model server on your network; SAM runs on both
 
 ---
 
@@ -87,8 +87,6 @@ SAM needs at least one provider before it can respond.
    - **Ollama Cloud**
    - **Z.AI (Chat)**
    - **Z.AI (Coding)**
-   - **Local MLX**
-   - **Local llama.cpp**
    - **Remote llama.cpp**
    - **Custom OpenAI-compatible endpoint**
 
@@ -141,7 +139,6 @@ After installation, SAM stores data in these locations:
 | **Conversations** | `~/Library/Application Support/SAM/conversations/` |
 | **Working files** | `~/SAM/` |
 | **API keys** | macOS Keychain |
-| **Local models** | `~/Library/Caches/sam/models/` |
 | **Generated ALICE images** | `~/Library/Caches/sam/images/` |
 
 ---

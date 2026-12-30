@@ -25,7 +25,6 @@ Everything SAM stores lives on your Mac:
 | Configuration | `~/Library/Application Support/SAM/` | At rest (macOS FileVault) |
 | API keys | macOS Keychain | Yes (Keychain encryption) |
 | Working files | `~/SAM/` | At rest (macOS FileVault) |
-| Local models | `~/Library/Caches/sam/models/` | At rest (macOS FileVault) |
 | LTM database | `~/Library/Application Support/SAM/ltm.db` | At rest (macOS FileVault) |
 
 SAM does not maintain any cloud storage, remote databases, or sync services.
@@ -48,9 +47,9 @@ When you use a cloud AI provider (OpenAI, GitHub Copilot, DeepSeek, Google Gemin
 
 Each provider has their own data retention and privacy policies. SAM minimizes what's sent by using context management to include only relevant information.
 
-### Local Models See Nothing External
+### A Local Model Server Sees Nothing External
 
-When you use local models (MLX, llama.cpp), all processing happens on your Mac. Zero data leaves your machine.
+When you point SAM at a model server you run (llama.cpp, Ollama, LM Studio), all processing happens there - on your Mac or your network. Only HTTP requests between SAM and that server are made.
 
 ---
 
@@ -76,11 +75,9 @@ SAM requests minimal entitlements:
 | Entitlement | Why |
 |------------|-----|
 | **Keychain access** | Secure storage for API keys |
-| **JIT compilation** | Required for MLX and llama.cpp model inference |
-| **Unsigned executable memory** | Required for MLX Metal operations |
-| **Disable library validation** | Required for MLX framework loading |
+| **JIT compilation / unsigned executable memory / library validation** | Kept from the in-process llama.cpp+MLX era; a signed build must confirm whether they can be dropped |
 
-These entitlements are necessary for local model inference on Apple Silicon. They do not grant SAM access to other applications' data or keychain items.
+These entitlements do not grant SAM access to other applications' data or keychain items.
 
 ### API Key Storage
 
@@ -175,7 +172,6 @@ To remove all SAM data from your Mac:
 1. Quit SAM
 2. Delete `~/Library/Application Support/SAM/`
 3. Delete `~/SAM/`
-4. Delete `~/Library/Caches/sam/models/` (local models)
 5. Remove SAM's Keychain entries (search for "syntheticautonomicmind" in Keychain Access)
 6. Delete SAM.app from Applications
 
