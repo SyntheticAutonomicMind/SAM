@@ -735,7 +735,11 @@ public class EndpointManager: ObservableObject {
     public func getAvailableModels() async throws -> ServerOpenAIModelsResponse {
         var allModels: [ServerOpenAIModel] = []
 
-        for (_, provider) in providers {
+        /// Sorted so the list is the same on every launch. The `providers`
+        /// dictionary has no order, and downstream dedupe keeps the first entry,
+        /// so an arbitrary iteration order picked which provider a duplicated
+        /// model name belonged to.
+        for provider in providers.values.sorted(by: { $0.identifier < $1.identifier }) {
             do {
                 let providerModels = try await provider.getAvailableModels()
 
@@ -1242,73 +1246,35 @@ public class EndpointManager: ObservableObject {
     private func selectProvider(for model: String, requestId: String) async throws -> AIProvider? {
         logger.debug("SELECT_PROVIDER: Searching for provider for model '\(model)' [req:\(requestId)]")
 
-        /// Handle provider-prefixed models: "github_copilot/gpt-4" → provider="github_copilot", modelName="gpt-4" Local models use full path matching: "lmstudio-community_Qwen2.5-Coder-7B-Instruct-MLX-4bit".
-        let (providerHint, modelForMatching): (String?, String)
-
-        if model.contains("/") {
-            let parts = model.components(separatedBy: "/")
-            if parts.count == 2 {
-                /// Format: "provider/model" - extract both parts.
-                providerHint = parts[0]
-                modelForMatching = parts[1]
-                logger.debug("SELECT_PROVIDER: Detected provider hint '\(providerHint!)' for model '\(modelForMatching)' [req:\(requestId)]")
-            } else {
-                /// Unusual format, use full string.
-                providerHint = nil
-                modelForMatching = model
-            }
-        } else {
-            /// No provider prefix, use model name as-is.
-            providerHint = nil
-            modelForMatching = model
+        /// Configured-model resolution goes through ModelRouting, the same path the
+        /// capability lookups use. This function used to carry a second, older
+        /// implementation that disagreed with it: it split only when the id held
+        /// exactly one slash (so vendor ids lost their vendor), looked the hint up
+        /// by exact identifier (underscore hints never matched hyphenated ids), and
+        /// fell back to iterating the unordered `providers` dictionary, so the same
+        /// model could land on a different provider from one launch to the next.
+        let facts = providers.values.map {
+            ProviderRoutingFacts(
+                identifier: $0.identifier,
+                isEnabled: $0.config.isEnabled,
+                models: $0.config.models,
+                hasBaseURL: $0.config.baseURL.map { !$0.isEmpty } ?? false
+            )
         }
 
-        /// If we have a provider hint, try to find that specific provider first.
-        if let hint = providerHint, let provider = providers[hint] {
-            if provider.config.isEnabled && provider.config.models.contains(modelForMatching) {
-                logger.debug("Found provider '\(hint)' for model '\(modelForMatching)' via provider hint [req:\(requestId)]")
-
-                /// Handle local model switching with proper unloading.
-                if let llamaProvider = provider as? LlamaProvider {
-                    logger.debug("PROVIDER_TYPE: LlamaProvider detected, calling handleLocalModelSwitch")
-                    await handleLocalModelSwitch(to: provider.identifier, provider: llamaProvider)
-                } else if let mlxProvider = provider as? MLXProvider {
-                    logger.debug("PROVIDER_TYPE: MLXProvider detected, calling handleLocalModelSwitch")
-                    await handleLocalModelSwitch(to: provider.identifier, provider: mlxProvider)
-                } else {
-                    logger.debug("PROVIDER_TYPE: Remote provider (\(type(of: provider)))")
-                }
-
-                return provider
-            } else {
-                logger.warning("Provider hint '\(hint)' found but doesn't support model '\(modelForMatching)' [req:\(requestId)]")
-            }
+        if let identifier = ModelRouting.resolveProvider(forModel: model, providers: facts),
+           let provider = providers[identifier] {
+            logger.debug("SELECT_PROVIDER: resolved '\(model)' to '\(identifier)' [req:\(requestId)]")
+            await activateLocalProviderIfNeeded(provider)
+            return provider
         }
 
-        /// Check for direct model mapping (for models without provider prefix or when hint didn't work).
-        for provider in providers.values {
-            if provider.config.isEnabled && provider.config.models.contains(modelForMatching) {
-                logger.debug("Found direct provider \(provider.identifier) for model \(modelForMatching) [req:\(requestId)]")
-
-                /// Handle local model switching with proper unloading.
-                if let llamaProvider = provider as? LlamaProvider {
-                    logger.debug("PROVIDER_TYPE: LlamaProvider detected, calling handleLocalModelSwitch")
-                    await handleLocalModelSwitch(to: provider.identifier, provider: llamaProvider)
-                } else if let mlxProvider = provider as? MLXProvider {
-                    logger.debug("PROVIDER_TYPE: MLXProvider detected, calling handleLocalModelSwitch")
-                    await handleLocalModelSwitch(to: provider.identifier, provider: mlxProvider)
-                } else {
-                    logger.debug("PROVIDER_TYPE: Remote provider (\(type(of: provider)))")
-                }
-
-                return provider
-            }
-        }
-
-        /// Check for pattern matching (e.g., "gpt-*" -> OpenAI).
-        let matchedProviders = providers.values.filter { provider in
-            provider.config.isEnabled && provider.supportsModel(model)
-        }
+        /// Pattern match (e.g. "gpt-*" -> OpenAI, "copilot-*" -> Copilot, "glm*" ->
+        /// Z.AI) for providers that accept ids outside their configured list.
+        /// Sorted so a tie does not depend on dictionary order.
+        let matchedProviders = providers.values
+            .filter { provider in provider.config.isEnabled && provider.supportsModel(model) }
+            .sorted { $0.identifier < $1.identifier }
 
         if matchedProviders.isEmpty {
             logger.warning("No provider found for model \(model) [req:\(requestId)]")
@@ -1319,14 +1285,21 @@ public class EndpointManager: ObservableObject {
         let selectedProvider = await loadBalancer.selectProvider(from: matchedProviders)
         logger.debug("Load balancer selected \(selectedProvider.identifier) for model \(model) [req:\(requestId)]")
 
-        /// Handle local model switching with proper unloading.
-        if let llamaProvider = selectedProvider as? LlamaProvider {
-            await handleLocalModelSwitch(to: selectedProvider.identifier, provider: llamaProvider)
-        } else if let mlxProvider = selectedProvider as? MLXProvider {
-            await handleLocalModelSwitch(to: selectedProvider.identifier, provider: mlxProvider)
-        }
-
+        await activateLocalProviderIfNeeded(selectedProvider)
         return selectedProvider
+    }
+
+    /// Load or unload local models so only the one serving this request is resident.
+    private func activateLocalProviderIfNeeded(_ provider: AIProvider) async {
+        if let llamaProvider = provider as? LlamaProvider {
+            logger.debug("PROVIDER_TYPE: LlamaProvider detected, calling handleLocalModelSwitch")
+            await handleLocalModelSwitch(to: provider.identifier, provider: llamaProvider)
+        } else if let mlxProvider = provider as? MLXProvider {
+            logger.debug("PROVIDER_TYPE: MLXProvider detected, calling handleLocalModelSwitch")
+            await handleLocalModelSwitch(to: provider.identifier, provider: mlxProvider)
+        } else {
+            logger.debug("PROVIDER_TYPE: Remote provider (\(type(of: provider)))")
+        }
     }
 
     /// Handle switching between local models with proper resource cleanup CRITICAL: Prevents multiple models from being loaded simultaneously (causes swap usage).

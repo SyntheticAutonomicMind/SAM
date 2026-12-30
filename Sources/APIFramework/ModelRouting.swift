@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 Andrew Wyatt (Fewtarius)
 
 import Foundation
+import ConfigurationSystem
 
 /// Facts about a configured provider, enough to decide who serves a model.
 ///
@@ -78,13 +79,17 @@ public enum ModelRouting {
         providers: [ProviderRoutingFacts],
         requireUsableEndpoint: Bool = false
     ) -> String? {
+        let trimmed = model.trimmingCharacters(in: .whitespaces)
         let (hint, modelName) = split(model)
         guard !modelName.isEmpty else { return nil }
 
         func usable(_ provider: ProviderRoutingFacts) -> Bool {
             guard provider.isEnabled else { return false }
             if requireUsableEndpoint && !provider.hasBaseURL { return false }
-            return provider.models.contains(modelName)
+            // Aggregator catalogues list ids that carry a vendor segment
+            // (`nvidia/nemotron-3-ultra-550b-a55b:free`). Matching only the
+            // text after the first slash made every such model unresolvable.
+            return provider.models.contains(modelName) || provider.models.contains(trimmed)
         }
 
         if let hint {
@@ -117,5 +122,60 @@ public enum ModelRouting {
             .filter(usable)
             .sorted { $0.identifier < $1.identifier }
         return matches.first?.identifier
+    }
+
+    // MARK: - The model name on the wire
+
+    /// A model id as the picker shows it.
+    ///
+    /// `EndpointManager.getAvailableModels` prefixes a bare catalogue id with
+    /// the provider's normalized name (`openai` + `gpt-4o` -> `openai/gpt-4o`).
+    /// Those are the only segments SAM itself adds, and therefore the only ones
+    /// that may be removed again on the way out.
+    public static func providerPrefixes(providerType: ProviderType, providerId: String? = nil) -> [String] {
+        var prefixes = [providerType.normalizedProviderName, providerType.defaultIdentifier]
+        if let providerId, !providerId.isEmpty {
+            prefixes.append(providerId)
+        }
+        return prefixes
+    }
+
+    /// The model name to send to a provider.
+    ///
+    /// Aggregator catalogues (OpenRouter, Cheaper Inference, API Route, MartLLM)
+    /// list ids that already carry a vendor segment -
+    /// `nvidia/nemotron-3-ultra-550b-a55b:free` - and a local server may list a
+    /// file path as its model id. The old rule took the last path component of
+    /// every id, which turned those into names the server had never heard of
+    /// (`nemotron-3-ultra-550b-a55b:free`, `llama-2-7b-chat.Q4_K_M.gguf`).
+    ///
+    /// Rules, in order:
+    ///
+    /// 1. An id the provider's own configuration lists verbatim is passed
+    ///    through untouched - it came from the catalogue, so the catalogue
+    ///    defines its spelling.
+    /// 2. Otherwise the provider's own prefix is removed, if present.
+    /// 3. Otherwise the id is passed through untouched.
+    ///
+    /// - Parameters:
+    ///   - model: the id as the picker shows it
+    ///   - providerType: the provider that will serve the request
+    ///   - providerId: the configured instance id (may carry a timestamp)
+    ///   - configuredModels: `ProviderConfiguration.models` for that provider
+    public static func apiModelName(
+        for model: String,
+        providerType: ProviderType,
+        providerId: String? = nil,
+        configuredModels: [String] = []
+    ) -> String {
+        if configuredModels.contains(model) { return model }
+        let lowered = model.lowercased()
+        for prefix in providerPrefixes(providerType: providerType, providerId: providerId) where !prefix.isEmpty {
+            let candidate = prefix.lowercased() + "/"
+            if lowered.hasPrefix(candidate) {
+                return String(model.dropFirst(candidate.count))
+            }
+        }
+        return model
     }
 }

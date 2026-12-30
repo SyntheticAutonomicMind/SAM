@@ -140,6 +140,10 @@ public struct ChatWidget: View {
     @State var maxTokens: Int? = 8192
     @State var maxMaxTokens: Int = 16384
     @State var contextWindowSize: Int = 4096
+    /// User-chosen cap on the window (nil = use what the model reports).
+    /// Set only when the Context slider is moved, so a discovered window never
+    /// masquerades as a user preference.
+    @State var contextWindowOverride: Int?
     @State var maxContextWindowSize: Int = 32768
     
     /// Model list management - using shared ModelListManager
@@ -818,7 +822,10 @@ public struct ChatWidget: View {
                 let clampedContext = min(max(minContext, contextWindowSize), effectiveMaxContext)
                 Slider(value: Binding(
                     get: { Double(clampedContext) },
-                    set: { contextWindowSize = Int($0) }
+                    set: {
+                        contextWindowSize = Int($0)
+                        contextWindowOverride = Int($0)
+                    }
                 ), in: Double(minContext)...Double(effectiveMaxContext), step: 1024)
                     .frame(width: 100)
                 Text("\(contextWindowSize/1024)k")
@@ -1413,6 +1420,7 @@ public struct ChatWidget: View {
             maxTokens = nil  // Will use model default or 8192
         }
         contextWindowSize = conversation.settings.contextWindowSize
+        contextWindowOverride = conversation.settings.contextWindowOverride
         enableReasoning = conversation.settings.enableReasoning
         thinkingEffort = conversation.settings.thinkingEffort
         enableTools = conversation.settings.enableTools
@@ -1496,9 +1504,10 @@ public struct ChatWidget: View {
             let currentPromptId = activeConv.settings.selectedSystemPromptId ?? samDefaultId
 
             if currentPromptId == samDefaultId || currentPromptId == samMinimalId {
-                let isLocalModel = newValue.lowercased().contains("gguf") ||
-                                  newValue.lowercased().contains("mlx") ||
-                                  newValue.lowercased().contains("local-llama")
+                /// Ask the provider registry which deployment serves this model.
+                /// Matching "gguf"/"mlx"/"local-llama" as substrings of the id
+                /// flipped a remote `mlx-community/...` model to SAM Minimal.
+                let isLocalModel = endpointManager.deployment(forModel: newValue)?.isLocal ?? false
 
                 var updatedConv = activeConv
                 let targetPromptId = isLocalModel ? samMinimalId : samDefaultId
@@ -1846,6 +1855,7 @@ public struct ChatWidget: View {
         conversation.settings.topP = topP
         conversation.settings.maxTokens = maxTokens
         conversation.settings.contextWindowSize = contextWindowSize
+        conversation.settings.contextWindowOverride = contextWindowOverride
         /// NOTE: Don't override selectedSystemPromptId here - it's managed by prompt picker binding
         /// and auto-select logic in onChange(of: selectedModel)
         conversation.settings.enableReasoning = enableReasoning
@@ -2547,12 +2557,17 @@ public struct ChatWidget: View {
         SAMLog.chatProcessMessage(text)
         let startTime = Date()
 
-        /// Start performance tracking.
+        /// Start performance tracking. The provider is whichever one serves the
+        /// selected model - it used to be hardcoded to "GitHub Copilot" for every
+        /// model, and those metrics are persisted and exported.
         let requestTokens = estimateTokenCount(for: text)
-        let performanceTracker = await MainActor.run {
-            performanceMonitor.startRequest(
+        let performanceTracker: RequestTracker = await MainActor.run {
+            let providerName = endpointManager.provider(forModel: selectedModel)?.config.providerType.displayName
+                ?? selectedModel.split(separator: "/").first.map(String.init)
+                ?? "Unknown"
+            return performanceMonitor.startRequest(
                 model: selectedModel,
-                provider: "GitHub Copilot",
+                provider: providerName,
                 requestTokens: requestTokens
             )
         }

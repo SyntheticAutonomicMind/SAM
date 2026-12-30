@@ -125,6 +125,7 @@ public enum LocalProviderCore {
             maxTokens: request.maxTokens,
             stream: request.stream,
             tools: request.tools,
+            user: request.user,
             samConfig: request.samConfig,
             contextId: request.contextId,
             enableMemory: request.enableMemory,
@@ -133,8 +134,7 @@ public enum LocalProviderCore {
             statefulMarker: request.statefulMarker,
             iterationNumber: request.iterationNumber,
             topic: request.topic,
-            customInstructions: request.customInstructions,
-            personalityId: request.personalityId
+            customInstructions: request.customInstructions
         )
     }
 

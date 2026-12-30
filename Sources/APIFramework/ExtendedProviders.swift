@@ -39,7 +39,7 @@ public class DeepSeekProvider: AIProvider {
         }
 
         // buildOpenAICompatibleRequestBody strips provider prefix automatically.
-        let requestBody = request.buildOpenAICompatibleRequestBody()
+        let requestBody = request.buildOpenAICompatibleRequestBody(provider: config)
 
         let urlRequest = try RemoteProviderHTTP.buildChatCompletionRequest(
             baseURL: baseURL, apiKey: apiKey, requestBody: requestBody,
@@ -151,10 +151,13 @@ public class MiniMaxProvider: AIProvider {
         urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
         urlRequest.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
 
-        /// Strip provider prefix from model name.
-        let modelForAPI = request.model.contains("/")
-            ? request.model.components(separatedBy: "/").last ?? request.model
-            : request.model
+        /// The id on the wire: the provider's own prefix removed, vendor ids kept.
+        let modelForAPI = ModelRouting.apiModelName(
+            for: request.model,
+            providerType: config.providerType,
+            providerId: config.providerId,
+            configuredModels: config.models
+        )
 
         let isM3 = modelForAPI.hasPrefix("MiniMax-M3")
 
@@ -676,10 +679,13 @@ public class MiniMaxProvider: AIProvider {
         urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
         urlRequest.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
 
-        /// Strip provider prefix from model name before sending to API User-facing: "minimax/MiniMax-M2.7" -> API expects: "MiniMax-M2.7".
-        let modelForAPI = request.model.contains("/")
-            ? request.model.components(separatedBy: "/").last ?? request.model
-            : request.model
+        /// The id on the wire: the provider's own prefix removed, vendor ids kept.
+        let modelForAPI = ModelRouting.apiModelName(
+            for: request.model,
+            providerType: config.providerType,
+            providerId: config.providerId,
+            configuredModels: config.models
+        )
 
         let isM3 = modelForAPI.hasPrefix("MiniMax-M3")
 
@@ -1010,7 +1016,7 @@ public class CustomProvider: AIProvider {
 
         // buildOpenAICompatibleRequestBody handles provider prefix stripping,
         // message serialization (with tool_calls and tool_call_id), and cache_control.
-        let requestBody = request.buildOpenAICompatibleRequestBody(cacheControl: true)
+        let requestBody = request.buildOpenAICompatibleRequestBody(cacheControl: true, provider: config)
 
         let urlRequest = try RemoteProviderHTTP.buildChatCompletionRequest(
             baseURL: baseURL,
@@ -1276,11 +1282,14 @@ public class GeminiProvider: AIProvider {
             throw ProviderError.invalidConfiguration("Gemini base URL not configured")
         }
 
-        /// Strip provider prefix from model name before sending to API
-        /// User-facing: "gemini/gemini-2.0-flash-exp" -> API expects: "gemini-2.0-flash-exp"
-        let modelForAPI = request.model.contains("/")
-            ? request.model.components(separatedBy: "/").last ?? request.model
-            : request.model
+        /// The id on the wire: the provider's own prefix removed ("gemini/gemini-2.0-flash-exp"
+        /// -> "gemini-2.0-flash-exp"), vendor ids kept.
+        let modelForAPI = ModelRouting.apiModelName(
+            for: request.model,
+            providerType: config.providerType,
+            providerId: config.providerId,
+            configuredModels: config.models
+        )
 
         /// Gemini uses a different endpoint structure: /models/{model}:generateContent
         guard let url = URL(string: "\(baseURL)/models/\(modelForAPI):generateContent") else {
@@ -1310,7 +1319,7 @@ public class GeminiProvider: AIProvider {
             generationConfig["temperature"] = temperature
         }
         if let maxTokens = request.maxTokens ?? config.maxTokens {
-            generationConfig["maxOutputTokens"] = max(maxTokens, 2048)
+            generationConfig["maxOutputTokens"] = max(maxTokens, ModelDefaults.minimumRequestedOutputTokens)
         } else {
             generationConfig["maxOutputTokens"] = 2048
         }
@@ -1647,9 +1656,8 @@ public class OllamaCloudProvider: AIProvider {
             throw ProviderError.invalidConfiguration("Ollama Cloud base URL not configured")
         }
 
-        let modelForAPI = RemoteProviderHTTP.stripProviderPrefix(from: request.model)
         let requestBody = request.buildOpenAICompatibleRequestBody(
-            modelOverride: modelForAPI, cacheControl: true
+            cacheControl: true, provider: config
         )
 
         let urlRequest = try RemoteProviderHTTP.buildChatCompletionRequest(
@@ -1711,9 +1719,8 @@ public class CheaperInferenceProvider: AIProvider {
             throw ProviderError.invalidConfiguration("Cheaper Inference base URL not configured")
         }
 
-        let modelForAPI = RemoteProviderHTTP.stripProviderPrefix(from: request.model)
         let requestBody = request.buildOpenAICompatibleRequestBody(
-            modelOverride: modelForAPI, cacheControl: true
+            cacheControl: true, provider: config
         )
 
         let urlRequest = try RemoteProviderHTTP.buildChatCompletionRequest(
@@ -1776,9 +1783,8 @@ public class MartLLMProvider: AIProvider {
             throw ProviderError.invalidConfiguration("MartLLM base URL not configured")
         }
 
-        let modelForAPI = RemoteProviderHTTP.stripProviderPrefix(from: request.model)
         let requestBody = request.buildOpenAICompatibleRequestBody(
-            modelOverride: modelForAPI, cacheControl: true
+            cacheControl: true, provider: config
         )
 
         let urlRequest = try RemoteProviderHTTP.buildChatCompletionRequest(
@@ -1856,20 +1862,26 @@ public class ZAIProvider: AIProvider {
             throw ProviderError.invalidConfiguration("Z.AI base URL not configured")
         }
 
-        let modelForAPI = RemoteProviderHTTP.stripProviderPrefix(from: request.model)
+        let modelForAPI = ModelRouting.apiModelName(
+            for: request.model,
+            providerType: config.providerType,
+            providerId: config.providerId,
+            configuredModels: config.models
+        )
 
         // Z.AI uses OpenAI-compatible format with thinking support and max_completion_tokens.
         var requestBody = request.buildOpenAICompatibleRequestBody(
             modelOverride: modelForAPI,
             temperatureOverride: request.temperature ?? config.temperature ?? 1.0,
             extraFields: ["top_p": 0.95],
-            cacheControl: true
+            cacheControl: true,
+            provider: config
         )
 
         // Z.AI uses max_completion_tokens instead of max_tokens.
         requestBody.removeValue(forKey: "max_tokens")
         if let maxTokens = request.maxTokens ?? config.maxTokens {
-            requestBody["max_completion_tokens"] = max(maxTokens, 2048)
+            requestBody["max_completion_tokens"] = max(maxTokens, ModelDefaults.minimumRequestedOutputTokens)
         } else {
             requestBody["max_completion_tokens"] = 4096
         }

@@ -30,7 +30,7 @@ extension AgentOrchestrator {
     /// Build the static system prompt and the dynamic per-turn context block.
     ///
     /// The static system prompt is byte-identical across turns (for KV cache
-    /// stability): user-configured prompt + personality, sanitized for invisible
+    /// stability): user-configured prompt, sanitized for invisible
     /// character injection vectors.
     ///
     /// The dynamic context is NOT byte-identical (changes per turn: working dir,
@@ -65,33 +65,6 @@ extension AgentOrchestrator {
                 workflowModeEnabled: workflowModeEnabled,
                 model: model
             )
-        }
-
-        // Personality merge - inject right after Core Identity, not at the end.
-        // The personality establishes SAM's helpful, approachable character.
-        // Putting it at the end buries it under thousands of words of agent protocol.
-        //
-        // Placement lives in PersonalityManager.mergePersonalityIntoPrompt, which
-        // anchors on the `## Core Identity` heading. The previous inline version
-        // searched for the first `## ` in the prompt, which is `## Current Date
-        // Context` in SAM Default, so the personality landed at the very top -
-        // above the identity it describes and above every operating rule.
-        //
-        // Uses the shared manager rather than a fresh instance: PersonalityManager
-        // is @MainActor and only the shared instance is bound to the preferences
-        // UI, so a throwaway copy could resolve a personality the user has since
-        // changed, and re-reading UserDefaults per request is avoidable work.
-        if let personalityId = conversation.settings.selectedPersonalityId {
-            let personalityManager = PersonalityManager.shared
-            let merged = personalityManager.mergePersonalityIntoPrompt(
-                basePrompt: userSystemPrompt,
-                personalityId: personalityId
-            )
-            if merged != userSystemPrompt {
-                userSystemPrompt = merged
-                let name = personalityManager.getPersonality(id: personalityId)?.name ?? "unknown"
-                logger.info("\(loggerPrefix): Injected personality '\(name)' after Core Identity")
-            }
         }
 
         // SECURITY: Strip invisible Unicode used for prompt injection vectors.
@@ -369,12 +342,27 @@ extension AgentOrchestrator {
         messages: [OpenAIChatMessage],
         conversationId: UUID,
         model: String,
-        loggerPrefix: String
+        loggerPrefix: String,
+        contextWindowOverride: Int? = nil
     ) async -> [OpenAIChatMessage] {
         // Resolve model capabilities + learn ratio/drift for accurate budgeting.
         // Ported from CLIO: uses compute_prompt_budget (ctx - output_reserve - buffer)
         // with tool-calling output reserve optimization (caps at 8K when tools active).
-        let caps = await tokenCounter.resolveCapabilities(model: model)
+        var caps = await tokenCounter.resolveCapabilities(model: model)
+
+        /// The Context slider is a cap on the window, not a claim about what the
+        /// model can hold: honour it only when it is smaller than what the provider
+        /// reports. It was a display-only value before - the slider moved, the trim
+        /// budget never saw it.
+        if let override = contextWindowOverride, override >= ModelDefaults.minimumContextWindow,
+           override < caps.contextWindow {
+            logger.info("\(loggerPrefix): Using user context cap \(override) tokens instead of model's \(caps.contextWindow)")
+            caps = ContextCapabilities(
+                contextWindow: override,
+                maxOutputTokens: caps.maxOutputTokens,
+                supportsTools: caps.supportsTools
+            )
+        }
         let tokenRatio = tokenCounter.learnedRatio
         // Use forcedTrimThreshold if set (reactive trim on 400), otherwise drift-aware.
         let driftThreshold: Int?
@@ -526,7 +514,7 @@ extension AgentOrchestrator {
         statefulMarker: String?,
         streaming: Bool
     ) -> OpenAIChatRequest {
-        let effectiveMaxTokens = max(conversation.settings.maxTokens ?? 8192, 4096)
+        let effectiveMaxTokens = max(conversation.settings.maxTokens ?? 8192, ModelDefaults.minimumRequestedOutputTokens)
         let samplingTemperature = conversation.settings.temperature
         let samplingTopP = conversation.settings.topP
         let samplingRepetitionPenalty: Double? = nil
@@ -559,8 +547,10 @@ extension AgentOrchestrator {
             repetitionPenalty: samplingRepetitionPenalty,
             maxTokens: effectiveMaxTokens,
             stream: streaming,
+            user: conversationId.uuidString,
             samConfig: enhancedSamConfig,
             sessionId: conversationId.uuidString,
+            conversationId: conversationId.uuidString,
             statefulMarker: statefulMarker,
             iterationNumber: iteration
         )
@@ -628,8 +618,12 @@ extension AgentOrchestrator {
             maxTokens: request.maxTokens,
             stream: request.stream,
             tools: request.tools,
+            user: request.user,
             samConfig: request.samConfig,
+            contextId: request.contextId,
+            enableMemory: request.enableMemory,
             sessionId: request.sessionId,
+            conversationId: request.conversationId,
             statefulMarker: request.statefulMarker,
             iterationNumber: request.iterationNumber
         )
@@ -670,8 +664,12 @@ extension AgentOrchestrator {
             maxTokens: requestWithTools.maxTokens,
             stream: requestWithTools.stream,
             tools: requestWithTools.tools,
+            user: requestWithTools.user,
             samConfig: requestWithTools.samConfig,
+            contextId: requestWithTools.contextId,
+            enableMemory: requestWithTools.enableMemory,
             sessionId: requestWithTools.sessionId,
+            conversationId: requestWithTools.conversationId,
             statefulMarker: requestWithTools.statefulMarker,
             iterationNumber: requestWithTools.iterationNumber
         )

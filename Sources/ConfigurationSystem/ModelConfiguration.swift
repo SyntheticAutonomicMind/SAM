@@ -143,7 +143,15 @@ public class ModelConfigurationManager {
             normalizedName = modelName
         }
 
-        /// Try exact match first
+        /// Try the full id first - a config may be keyed on the vendor-qualified id
+        /// (`nvidia/nemotron-3-ultra-550b-a55b:free`), which is how aggregator
+        /// catalogues spell their models.
+        if let config = configData.modelConfigurations[modelName] {
+            logger.debug("Found exact config match for: \(modelName)")
+            return config
+        }
+
+        /// Try exact match on the bare name next
         if let config = configData.modelConfigurations[normalizedName] {
             logger.debug("Found exact config match for: \(normalizedName)")
             return config

@@ -51,7 +51,7 @@ public class OpenRouterProvider: AIProvider {
 
         // Build request using shared builder with deterministic serialization and cache_control
         // This ensures reasoning effort, thinking config, and tools are properly included
-        var requestBody = request.buildOpenAICompatibleRequestBody(streamEnabled: true, cacheControl: true)
+        var requestBody = request.buildOpenAICompatibleRequestBody(streamEnabled: true, cacheControl: true, provider: config)
 
         // Add OpenRouter session_id for sticky prompt-cache affinity.
         // CLIO pattern: OpenRouter uses top-level `session_id` for sticky routing
@@ -219,7 +219,7 @@ public class OpenRouterProvider: AIProvider {
 
         /// Create request body using shared builder (includes tools, tool_calls, tool_call_id).
         /// Enable cache_control for OpenRouter prompt caching support.
-        var requestBody = request.buildOpenAICompatibleRequestBody(cacheControl: true)
+        var requestBody = request.buildOpenAICompatibleRequestBody(cacheControl: true, provider: config)
 
         // Add OpenRouter session_id for sticky prompt-cache affinity (same as streaming path).
         if let sessionId = request.sessionId {

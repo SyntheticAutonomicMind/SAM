@@ -522,20 +522,6 @@ public enum ProviderType: String, CaseIterable, Codable {
     }
 }
 
-// MARK: - Server Configuration
-
-public struct ServerConfiguration: Codable {
-    public let port: Int
-    public let enableSSL: Bool
-    public let logLevel: String
-
-    public init(port: Int = 8080, enableSSL: Bool = false, logLevel: String = "info") {
-        self.port = port
-        self.enableSSL = enableSSL
-        self.logLevel = logLevel
-    }
-}
-
 // MARK: - User Configuration
 
 /// General user preferences and identity information.

@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025 Andrew Wyatt (Fewtaries)
 
 import Foundation
+import ConfigurationSystem
 
 // MARK: - Deterministic JSON Serialization for Prompt Caching
 
@@ -62,21 +63,31 @@ extension OpenAIChatRequest {
         streamEnabled: Bool = false,
         extraFields: [String: Any]? = nil,
         cacheControl: Bool = false,
-        thinking: ThinkingConfig? = nil
+        thinking: ThinkingConfig? = nil,
+        provider: ProviderConfiguration? = nil
     ) -> [String: Any] {
         let modelForAPI: String
         if let override = modelOverride {
             modelForAPI = override
+        } else if let provider {
+            modelForAPI = ModelRouting.apiModelName(
+                for: model,
+                providerType: provider.providerType,
+                providerId: provider.providerId,
+                configuredModels: provider.models
+            )
         } else {
-            modelForAPI = model.contains("/")
-                ? model.components(separatedBy: "/").last ?? model
-                : model
+            // No provider to ask: send the id as-is rather than guessing.
+            // Taking the last path component destroyed vendor ids
+            // (`nvidia/nemotron-3-ultra-550b-a55b:free` -> the bare name) and
+            // local server file paths. Every call site passes `provider:`.
+            modelForAPI = model
         }
 
         var requestBody: [String: Any] = [
             "model": modelForAPI,
             "messages": serializeMessages(cacheControl: cacheControl),
-            "max_tokens": max(maxTokensOverride ?? maxTokens ?? 4096, 2048),
+            "max_tokens": max(maxTokensOverride ?? maxTokens ?? 4096, ModelDefaults.minimumRequestedOutputTokens),
             "temperature": temperatureOverride ?? temperature ?? 0.7,
             "stream": streamEnabled
         ]

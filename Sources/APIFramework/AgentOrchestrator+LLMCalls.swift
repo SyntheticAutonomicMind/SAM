@@ -331,7 +331,8 @@ extension AgentOrchestrator {
             messages: messages,
             conversationId: conversationId,
             model: model,
-            loggerPrefix: "callLLM"
+            loggerPrefix: "callLLM",
+            contextWindowOverride: conversation.settings.contextWindowOverride
         )
 
         /// Determine statefulMarker for session continuity (may have been cleared
@@ -941,7 +942,8 @@ extension AgentOrchestrator {
             messages: messages,
             conversationId: conversationId,
             model: model,
-            loggerPrefix: "callLLMStreaming"
+            loggerPrefix: "callLLMStreaming",
+            contextWindowOverride: conversation.settings.contextWindowOverride
         )
 
         logger.debug("callLLMStreaming: Request has \(messages.count) messages (after MessageValidator)")

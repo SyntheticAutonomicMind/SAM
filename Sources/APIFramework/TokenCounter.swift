@@ -92,48 +92,6 @@ public actor TokenCounter {
 
     // MARK: - Context Management
 
-    /// Calculate current context usage and determine if pruning is needed Returns (current tokens, should prune, context size).
-    public func shouldPruneContext(
-        systemPrompt: String,
-        conversationMessages: [OpenAIChatMessage],
-        currentInput: String,
-        contextSize: Int,
-        model: OpaquePointer?,
-        isLocal: Bool
-    ) -> (currentTokens: Int, shouldPrune: Bool, contextSize: Int) {
-        /// Calculate token counts.
-        var totalTokens = 0
-
-        /// System prompt tokens.
-        if isLocal, let model = model {
-            totalTokens += countTokensLocal(text: systemPrompt, model: model)
-        } else {
-            totalTokens += estimateTokensRemote(text: systemPrompt)
-        }
-
-        /// Conversation history tokens.
-        totalTokens += countTokens(messages: conversationMessages, model: model, isLocal: isLocal)
-
-        /// Current input tokens.
-        if isLocal, let model = model {
-            totalTokens += countTokensLocal(text: currentInput, model: model)
-        } else {
-            totalTokens += estimateTokensRemote(text: currentInput)
-        }
-
-        /// Check if we should prune (70% threshold).
-        let pruningThreshold = Int(Float(contextSize) * 0.7)
-        let shouldPrune = totalTokens >= pruningThreshold
-
-        if shouldPrune {
-            logger.warning("CONTEXT_PRUNING: Token count \(totalTokens) exceeds 70% threshold (\(pruningThreshold)/\(contextSize))")
-        } else {
-            logger.debug("CONTEXT_STATUS: Token count \(totalTokens)/\(contextSize) (\(Int(Float(totalTokens)/Float(contextSize)*100))%)")
-        }
-
-        return (totalTokens, shouldPrune, contextSize)
-    }
-
     /// Get context size for a model First checks API-provided sizes, then model config, then falls back to hardcoded defaults.
     /// Assumed context window for a model nobody can describe.
     ///

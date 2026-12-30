@@ -170,10 +170,7 @@ public struct OpenAIChatRequest: Codable, Sendable {
     /// Custom instruction names to enable for this conversation
     public let customInstructions: [String]?
 
-    /// Personality ID to apply (adds trait-based prompt additions after system prompt)
-    public let personalityId: String?
-
-    public init(model: String, messages: [OpenAIChatMessage], temperature: Double? = nil, topP: Double? = nil, repetitionPenalty: Double? = nil, maxTokens: Int? = nil, stream: Bool? = nil, tools: [OpenAITool]? = nil, user: String? = nil, samConfig: SAMConfig? = nil, contextId: String? = nil, enableMemory: Bool? = nil, sessionId: String? = nil, conversationId: String? = nil, statefulMarker: String? = nil, iterationNumber: Int? = nil, topic: String? = nil, customInstructions: [String]? = nil, personalityId: String? = nil) {
+    public init(model: String, messages: [OpenAIChatMessage], temperature: Double? = nil, topP: Double? = nil, repetitionPenalty: Double? = nil, maxTokens: Int? = nil, stream: Bool? = nil, tools: [OpenAITool]? = nil, user: String? = nil, samConfig: SAMConfig? = nil, contextId: String? = nil, enableMemory: Bool? = nil, sessionId: String? = nil, conversationId: String? = nil, statefulMarker: String? = nil, iterationNumber: Int? = nil, topic: String? = nil, customInstructions: [String]? = nil) {
         self.model = model
         self.messages = messages
         self.temperature = temperature
@@ -192,7 +189,6 @@ public struct OpenAIChatRequest: Codable, Sendable {
         self.iterationNumber = iterationNumber
         self.topic = topic
         self.customInstructions = customInstructions
-        self.personalityId = personalityId
     }
 
     enum CodingKeys: String, CodingKey {
@@ -210,7 +206,6 @@ public struct OpenAIChatRequest: Codable, Sendable {
         case iterationNumber = "iteration_number"
         case topic
         case customInstructions = "custom_instructions"
-        case personalityId = "personality_id"
     }
 }
 

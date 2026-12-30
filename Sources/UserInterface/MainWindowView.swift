@@ -143,7 +143,6 @@ public struct MainWindowView: View {
     @StateObject private var folderManager = FolderManager()
     @State private var showingPreferences = false
     @State private var showingHelp = false
-    @State private var showingAPIReference = false
     @AppStorage("showingSidebar") private var showingSidebar: Bool = false
     @AppStorage("showingMiniPrompts") private var showingMiniPrompts: Bool = false
 
@@ -430,9 +429,6 @@ public struct MainWindowView: View {
         .sheet(isPresented: $showingHelp) {
             HelpView()
         }
-        .sheet(isPresented: $showingAPIReference) {
-            APIReferenceView()
-        }
         .sheet(isPresented: $showingWelcomeScreen) {
             WelcomeView(isPresented: $showingWelcomeScreen)
                 .environmentObject(endpointManager)
@@ -619,7 +615,6 @@ public struct MainWindowView: View {
             conversationManager: conversationManager,
             showingPreferences: $showingPreferences,
             showingHelp: $showingHelp,
-            showingAPIReference: $showingAPIReference,
             showingWelcomeScreen: $showingWelcomeScreen,
             showingRenameDialog: $showingRenameDialog,
             showingDeleteConfirmation: $showingDeleteConfirmation,
@@ -1697,7 +1692,6 @@ extension View {
         conversationManager: ConversationManager,
         showingPreferences: Binding<Bool>,
         showingHelp: Binding<Bool>,
-        showingAPIReference: Binding<Bool>,
         showingWelcomeScreen: Binding<Bool>,
         showingRenameDialog: Binding<Bool>,
         showingDeleteConfirmation: Binding<Bool>,
@@ -1724,9 +1718,6 @@ extension View {
             }
             .onReceive(NotificationCenter.default.publisher(for: .showHelp)) { _ in
                 showingHelp.wrappedValue = true
-            }
-            .onReceive(NotificationCenter.default.publisher(for: .showAPIReference)) { _ in
-                showingAPIReference.wrappedValue = true
             }
             .onReceive(NotificationCenter.default.publisher(for: .showGlobalSearch)) { _ in
                 showingGlobalSearch.wrappedValue = true

@@ -46,6 +46,14 @@ public enum ModelDefaults {
     /// Smallest output reservation we will ever make.
     public static let minimumMaxOutputTokens: Int = 512
 
+    /// The smallest `max_tokens` a request may ask for.
+    ///
+    /// Matches the minimum of the Max Tokens slider in the chat panel. The request
+    /// layer used to floor every request at 4096 (2048 in the shared builder), so a
+    /// user who deliberately chose a shorter response had the setting silently
+    /// raised back up.
+    public static let minimumRequestedOutputTokens: Int = 1_024
+
     // MARK: - Family table
 
     /// One row per model family: context window and output cap together, so the

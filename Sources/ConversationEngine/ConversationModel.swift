@@ -60,10 +60,15 @@ public struct ConversationSettings: Codable, Sendable {
     public var temperature: Double
     public var topP: Double
     public var maxTokens: Int?
+    /// The context window the model reports (or the shared default), kept for display.
     public var contextWindowSize: Int
+    /// A user-chosen cap on the context window, in tokens - set when the user moves
+    /// the Context slider. nil means "use the window the model reports".
+    /// This is the value the trim budget honors; `contextWindowSize` is what the
+    /// slider and header show.
+    public var contextWindowOverride: Int?
     public var selectedSystemPromptId: UUID?
     public var workspacePromptIds: [UUID]
-    public var selectedPersonalityId: UUID?
     public var enableReasoning: Bool
     public var enableTools: Bool
     /// Thinking effort level for models that support reasoning effort control (low/medium/high).
@@ -95,9 +100,9 @@ public struct ConversationSettings: Codable, Sendable {
         topP: Double = 1.0,
         maxTokens: Int? = nil,
         contextWindowSize: Int = 8192,
+        contextWindowOverride: Int? = nil,
         selectedSystemPromptId: UUID? = nil,
         workspacePromptIds: [UUID] = [],
-        selectedPersonalityId: UUID? = nil,
         enableReasoning: Bool = true,
         enableTools: Bool = true,
         thinkingEffort: String = "high",
@@ -115,22 +120,8 @@ public struct ConversationSettings: Codable, Sendable {
         self.topP = topP
         self.maxTokens = maxTokens
         self.contextWindowSize = contextWindowSize
+        self.contextWindowOverride = contextWindowOverride
         self.workspacePromptIds = workspacePromptIds
-        
-        /// Default to user's selected default personality if none specified
-        /// This ensures new conversations inherit the personality preference
-        if let providedPersonalityId = selectedPersonalityId {
-            self.selectedPersonalityId = providedPersonalityId
-        } else {
-            // Get default personality from PersonalityManager
-            // This is synchronous and safe as PersonalityManager is @MainActor
-            if let defaultId = UUID(uuidString: UserDefaults.standard.string(forKey: "defaultPersonalityId") ?? "") {
-                self.selectedPersonalityId = defaultId
-            } else {
-                // Fallback to Assistant (first default personality)
-                self.selectedPersonalityId = UUID(uuidString: "00000000-0000-0000-0000-000000000001")
-            }
-        }
         
         self.enableReasoning = enableReasoning
         self.enableTools = enableTools
@@ -159,8 +150,8 @@ public struct ConversationSettings: Codable, Sendable {
     // MARK: - Custom Decoding for Backward Compatibility
 
     enum CodingKeys: String, CodingKey {
-        case selectedModel, temperature, topP, maxTokens, contextWindowSize
-        case selectedSystemPromptId, workspacePromptIds, selectedPersonalityId
+        case selectedModel, temperature, topP, maxTokens, contextWindowSize, contextWindowOverride
+        case selectedSystemPromptId, workspacePromptIds
         case enableReasoning, enableTools
         case thinkingEffort
         case scrollLockEnabled
@@ -179,13 +170,11 @@ public struct ConversationSettings: Codable, Sendable {
         topP = try container.decode(Double.self, forKey: .topP)
         maxTokens = try container.decodeIfPresent(Int.self, forKey: .maxTokens)
         contextWindowSize = try container.decode(Int.self, forKey: .contextWindowSize)
+        contextWindowOverride = try container.decodeIfPresent(Int.self, forKey: .contextWindowOverride)
         selectedSystemPromptId = try container.decodeIfPresent(UUID.self, forKey: .selectedSystemPromptId)
 
         /// NEW FIELD: Default to empty array if not present (for old conversations).
         workspacePromptIds = try container.decodeIfPresent([UUID].self, forKey: .workspacePromptIds) ?? []
-
-        /// NEW FIELD: Default to nil if not present (for old conversations).
-        selectedPersonalityId = try container.decodeIfPresent(UUID.self, forKey: .selectedPersonalityId)
 
         enableReasoning = try container.decode(Bool.self, forKey: .enableReasoning)
         enableTools = try container.decode(Bool.self, forKey: .enableTools)

@@ -154,9 +154,14 @@ public class ModelListManager: ObservableObject {
     }
     
     /// Get canonical base ID from a model ID (for deduplication)
+    ///
+    /// Keeps the leading segment so `openai/gpt-4o` and `github_copilot/gpt-4o`
+    /// stay separate entries. Dropping it collapsed every provider onto the same
+    /// key, and the dedupe then kept whichever provider iterated first.
     private func canonicalBaseId(from modelId: String) -> String {
-        // Take the last path component (strip provider prefix if present)
         var baseId = modelId.split(separator: "/").last.map(String.init) ?? modelId
+        let leading = modelId.split(separator: "/").dropLast()
+        let scope = leading.joined(separator: "/")
         
         // Remove date patterns like -2024-05-13
         if let range = baseId.range(of: "-\\d{4}-\\d{2}-\\d{2}$", options: .regularExpression) {
@@ -182,6 +187,7 @@ public class ModelListManager: ObservableObject {
             }
         }
         
-        return baseId.lowercased()
+        let normalizedBase = baseId.lowercased()
+        return scope.isEmpty ? normalizedBase : "\(scope.lowercased())/\(normalizedBase)"
     }
 }

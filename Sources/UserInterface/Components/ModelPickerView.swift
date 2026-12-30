@@ -3,6 +3,7 @@
 
 import SwiftUI
 import APIFramework
+import ConfigurationSystem
 
 /// Enhanced model picker showing provider and location inline using native Picker
 struct ModelPickerView: View {
@@ -112,7 +113,18 @@ struct ModelPickerView: View {
         let baseModelId: String
         let provider: String
 
-        if model.contains("/") {
+        /// Who actually serves this id. A vendor segment in the id
+        /// (`nvidia/nemotron-3-ultra-550b-a55b:free`) is the model's vendor, not the
+        /// provider - the provider is whichever configured provider lists it.
+        if let resolved = endpointManager.provider(forModel: model) {
+            provider = resolved.config.providerType.displayName
+            baseModelId = ModelRouting.apiModelName(
+                for: model,
+                providerType: resolved.config.providerType,
+                providerId: resolved.identifier,
+                configuredModels: resolved.config.models
+            )
+        } else if model.contains("/") {
             let parts = model.split(separator: "/")
             provider = parts.first.map { beautifyProviderName(String($0)) } ?? ""
             baseModelId = parts.last.map(String.init) ?? model

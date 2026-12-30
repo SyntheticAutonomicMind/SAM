@@ -19,9 +19,6 @@ public extension Notification.Name {
     /// Show help window.
     static let showHelp = Notification.Name("SAM.UI.showHelp")
 
-    /// Show API reference window.
-    static let showAPIReference = Notification.Name("SAM.UI.showAPIReference")
-
     // MARK: - Conversation Management
 
     /// Create new conversation.

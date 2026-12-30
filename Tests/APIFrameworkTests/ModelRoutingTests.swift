@@ -193,4 +193,128 @@ final class ModelRoutingTests: XCTestCase {
         )
         XCTAssertEqual(resolved, "remote-llama", "exact identifier must beat a prefix match")
     }
+
+    // MARK: - Aggregator catalogues (vendor ids)
+
+    /// OpenRouter's catalogue lists ids that carry a vendor segment
+    /// (`nvidia/nemotron-3-ultra-550b-a55b:free`). Matching only the text after
+    /// the first slash made every such model unresolvable.
+    func testVendorQualifiedModelResolvesToTheProviderThatListsIt() {
+        let openrouter = ProviderRoutingFacts(
+            identifier: "openrouter-1790955231",
+            isEnabled: true,
+            models: ["nvidia/nemotron-3-ultra-550b-a55b:free", "anthropic/claude-sonnet-4.5"],
+            hasBaseURL: true
+        )
+
+        XCTAssertEqual(
+            ModelRouting.resolveProvider(
+                forModel: "nvidia/nemotron-3-ultra-550b-a55b:free",
+                providers: [nimo, openrouter]
+            ),
+            "openrouter-1790955231"
+        )
+    }
+
+    /// When the vendor happens to share a name with a configured provider, the
+    /// hint still wins for that provider's own bare id.
+    func testVendorNameThatMatchesAnotherProviderStillResolvesByHint() {
+        let openai = ProviderRoutingFacts(
+            identifier: "openai", isEnabled: true, models: ["gpt-4o", "gpt-4.1"]
+        )
+        let openrouter = ProviderRoutingFacts(
+            identifier: "openrouter-1", isEnabled: true,
+            models: ["openai/gpt-4o", "openai/gpt-4.1"]
+        )
+
+        XCTAssertEqual(
+            ModelRouting.resolveProvider(
+                forModel: "openai/gpt-4o",
+                providers: [openrouter, openai]
+            ),
+            "openai",
+            "the hint names a configured provider that lists the bare id"
+        )
+        XCTAssertEqual(
+            ModelRouting.resolveProvider(
+                forModel: "openai/gpt-4o",
+                providers: [openrouter],
+                requireUsableEndpoint: true
+            ),
+            "openrouter-1",
+            "the full id is what the aggregator lists"
+        )
+    }
+
+    // MARK: - apiModelName (the id on the wire)
+
+    func testApiModelNameKeepsVendorSegment() {
+        XCTAssertEqual(
+            ModelRouting.apiModelName(
+                for: "nvidia/nemotron-3-ultra-550b-a55b:free",
+                providerType: .openrouter,
+                providerId: "openrouter-1790955231",
+                configuredModels: ["nvidia/nemotron-3-ultra-550b-a55b:free"]
+            ),
+            "nvidia/nemotron-3-ultra-550b-a55b:free"
+        )
+    }
+
+    func testApiModelNameStripsOwnPrefixOnly() {
+        XCTAssertEqual(
+            ModelRouting.apiModelName(
+                for: "openai/gpt-4o",
+                providerType: .openai,
+                providerId: "openai",
+                configuredModels: ["gpt-4o"]
+            ),
+            "gpt-4o"
+        )
+        XCTAssertEqual(
+            ModelRouting.apiModelName(
+                for: "github_copilot/gpt-4.1",
+                providerType: .githubCopilot,
+                providerId: "github-copilot",
+                configuredModels: ["gpt-4.1"]
+            ),
+            "gpt-4.1"
+        )
+        XCTAssertEqual(
+            ModelRouting.apiModelName(
+                for: "remote_llama/Qwen3.8 Flash Next",
+                providerType: .remoteLlama,
+                providerId: "remote-llama-1787420124",
+                configuredModels: ["Qwen3.8 Flash Next"]
+            ),
+            "Qwen3.8 Flash Next"
+        )
+    }
+
+    /// A model id that is a file path (LM Studio and llama-server list those)
+    /// must not be reduced to its last component.
+    func testApiModelNameKeepsFilePathModelIds() {
+        XCTAssertEqual(
+            ModelRouting.apiModelName(
+                for: "/home/deck/llama.cpp/models/llama-2-7b-chat.Q4_K_M.gguf",
+                providerType: .custom,
+                providerId: "2s",
+                configuredModels: ["/home/deck/llama.cpp/models/llama-2-7b-chat.Q4_K_M.gguf"]
+            ),
+            "/home/deck/llama.cpp/models/llama-2-7b-chat.Q4_K_M.gguf"
+        )
+    }
+
+    /// Any id the provider's own configuration lists verbatim wins over stripping,
+    /// even if it looks like a provider prefix.
+    func testConfiguredIdIsNeverEdited() {
+        XCTAssertEqual(
+            ModelRouting.apiModelName(
+                for: "custom/foo",
+                providerType: .custom,
+                providerId: "custom",
+                configuredModels: ["custom/foo"]
+            ),
+            "custom/foo"
+        )
+    }
 }

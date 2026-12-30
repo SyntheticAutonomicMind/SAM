@@ -128,6 +128,7 @@ public class SharedConversationService: ObservableObject {
             maxTokens: request.maxTokens,
             stream: request.stream,
             tools: openAITools,
+            user: request.user,
             samConfig: request.samConfig,
             contextId: request.contextId,
             enableMemory: request.enableMemory,

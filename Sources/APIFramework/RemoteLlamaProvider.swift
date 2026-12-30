@@ -49,7 +49,7 @@ public class RemoteLlamaProvider: AIProvider {
         addAuthHeader(to: &urlRequest)
 
         // Build request using shared builder with deterministic serialization and cache_control
-        let requestBody = request.buildOpenAICompatibleRequestBody(cacheControl: true)
+        let requestBody = request.buildOpenAICompatibleRequestBody(cacheControl: true, provider: config)
 
         do {
             urlRequest.httpBody = try deterministicJSONData(from: requestBody)
@@ -107,7 +107,7 @@ public class RemoteLlamaProvider: AIProvider {
         addAuthHeader(to: &urlRequest)
 
         // Build request with streaming enabled, deterministic serialization, and cache_control
-        let requestBody = request.buildOpenAICompatibleRequestBody(streamEnabled: true, cacheControl: true)
+        let requestBody = request.buildOpenAICompatibleRequestBody(streamEnabled: true, cacheControl: true, provider: config)
 
         do {
             urlRequest.httpBody = try deterministicJSONData(from: requestBody)

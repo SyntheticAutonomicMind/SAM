@@ -24,7 +24,7 @@ public class ApiRouteProvider: AIProvider {
             throw ProviderError.invalidConfiguration("API Route base URL not configured")
         }
 
-        let requestBody = request.buildOpenAICompatibleRequestBody(cacheControl: true)
+        let requestBody = request.buildOpenAICompatibleRequestBody(cacheControl: true, provider: config)
         let urlRequest = try RemoteProviderHTTP.buildChatCompletionRequest(
             baseURL: baseURL,
             apiKey: apiKey.trimmingCharacters(in: .whitespacesAndNewlines),

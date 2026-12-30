@@ -176,11 +176,6 @@ struct SAMCommands: Commands {
                 NotificationCenter.default.post(name: .showHelp, object: nil)
             }
             .keyboardShortcut("/", modifiers: [.command, .shift])
-
-            Button("API Reference") {
-                NotificationCenter.default.post(name: .showAPIReference, object: nil)
-            }
-            .keyboardShortcut("a", modifiers: [.command, .option])
         }
     }
 }

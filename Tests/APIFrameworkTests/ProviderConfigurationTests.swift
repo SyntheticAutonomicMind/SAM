@@ -320,15 +320,40 @@ final class ProviderConfigurationTests: XCTestCase {
         XCTAssertFalse(provider.supportsModel("not-configured-model"))
     }
 
-    func testMartLLMModelIdsAreSentBare() {
-        // The live list returns vendor/model IDs; the request sends the bare model name,
-        // the same as for a bare ID picked from the default list.
-        XCTAssertEqual(RemoteProviderHTTP.stripProviderPrefix(from: "deepseek/deepseek-v4.1-flash"),
-                       "deepseek-v4.1-flash")
-        XCTAssertEqual(RemoteProviderHTTP.stripProviderPrefix(from: "uberllm/gpt-5.4-mini"),
-                       "gpt-5.4-mini")
-        XCTAssertEqual(RemoteProviderHTTP.stripProviderPrefix(from: "gpt-5.4-mini"),
-                       "gpt-5.4-mini")
+    func testMartLLMModelIdsAreSentAsListed() {
+        // MartLLM serves its catalogue as vendor/model ids. Those ids came from the
+        // provider, so they go on the wire verbatim. Only SAM's own `uberllm/`
+        // (providerType.normalizedProviderName) prefix is ours to remove.
+        XCTAssertEqual(
+            ModelRouting.apiModelName(
+                for: "deepseek/deepseek-v4.1-flash",
+                providerType: .martLLM,
+                providerId: "uberllm",
+                configuredModels: ["deepseek/deepseek-v4.1-flash", "gpt-5.4-mini"]
+            ),
+            "deepseek/deepseek-v4.1-flash",
+            "a vendor id the catalogue lists is not ours to edit"
+        )
+        XCTAssertEqual(
+            ModelRouting.apiModelName(
+                for: "uberllm/gpt-5.4-mini",
+                providerType: .martLLM,
+                providerId: "uberllm",
+                configuredModels: ["gpt-5.4-mini"]
+            ),
+            "gpt-5.4-mini",
+            "SAM's own provider prefix is removed"
+        )
+        XCTAssertEqual(
+            ModelRouting.apiModelName(
+                for: "gpt-5.4-mini",
+                providerType: .martLLM,
+                providerId: "uberllm",
+                configuredModels: ["gpt-5.4-mini"]
+            ),
+            "gpt-5.4-mini",
+            "a bare id is already the catalogue spelling"
+        )
     }
 
     // MARK: - Context size fallbacks

@@ -199,13 +199,4 @@ public struct RemoteProviderHTTP {
 
         return (errorMessage, errorType)
     }
-
-    /// Strip the provider prefix from a model identifier.
-    /// Converts `"openai/gpt-4"` -> `"gpt-4"`, `"deepseek/deepseek-chat"` -> `"deepseek-chat"`.
-    /// If there's no `/` prefix, returns the model as-is.
-    public static func stripProviderPrefix(from model: String) -> String {
-        return model.contains("/")
-            ? model.components(separatedBy: "/").last ?? model
-            : model
-    }
 }

@@ -31,7 +31,7 @@ public class OpenAIProvider: AIProvider {
 
         // Enable cache_control for OpenAI prompt caching support.
         // The shared builder handles model prefix stripping automatically.
-        let requestBody = request.buildOpenAICompatibleRequestBody(cacheControl: true)
+        let requestBody = request.buildOpenAICompatibleRequestBody(cacheControl: true, provider: config)
 
         let urlRequest = try RemoteProviderHTTP.buildChatCompletionRequest(
             baseURL: baseURL, apiKey: apiKey, requestBody: requestBody,
@@ -1151,7 +1151,6 @@ public class GitHubCopilotProvider: AIProvider, ObservableObject {
 /// Provider should NEVER re-truncate - trust MessageValidator output as-is.
 /// (MessageValidator's atomic unit grouping and thread_summary compression
 /// own context management. Previous YaRN/force-trim cascade was removed.)
-        let modelWithoutPrefix = request.model.components(separatedBy: "/").last ?? request.model
         
         /// Use messages as-is from MessageValidator processing (no provider-level truncation).
         logger.debug("CHAT_COMPLETIONS: Using MessageValidator-processed messages (\(request.messages.count) messages)")
@@ -1174,16 +1173,20 @@ public class GitHubCopilotProvider: AIProvider, ObservableObject {
             logger.debug("  Message \(index + 1): \(role): \(content)\(content.count >= 100 ? "..." : "")")
         }
 
-        /// Strip provider prefix from model name before sending to API User-facing: "github_copilot/gpt-4" → API expects: "gpt-4".
-        let modelForAPI = request.model.contains("/")
-            ? request.model.components(separatedBy: "/").last ?? request.model
-            : request.model
+        /// The id on the wire: "github_copilot/gpt-4" -> "gpt-4", but a vendor id
+        /// the catalogue lists verbatim is left alone.
+        let modelForAPI = ModelRouting.apiModelName(
+            for: request.model,
+            providerType: config.providerType,
+            providerId: config.providerId,
+            configuredModels: config.models
+        )
 
         var requestBody: [String: Any] = [
             "model": modelForAPI,
             "messages": messages,
             /// CRITICAL: Ensure max_tokens is at least 2048 to prevent truncated responses
-            "max_tokens": max(request.maxTokens ?? config.maxTokens ?? 4096, 2048),
+            "max_tokens": max(request.maxTokens ?? config.maxTokens ?? 4096, ModelDefaults.minimumRequestedOutputTokens),
             "temperature": request.temperature ?? config.temperature ?? 0.7,
             "stream": streaming
         ]
@@ -1481,7 +1484,13 @@ public class GitHubCopilotProvider: AIProvider, ObservableObject {
     /// This correctly routes models like gpt-5.4 that list /responses first,
     /// avoiding max_tokens vs max_completion_tokens parameter mismatches.
     private func useResponsesApi(for model: String) -> Bool {
-        let modelWithoutPrefix = model.components(separatedBy: "/").last ?? model
+        /// The /models API (and therefore `modelEndpointsCache`) keys on the bare id.
+        let modelWithoutPrefix = ModelRouting.apiModelName(
+            for: model,
+            providerType: config.providerType,
+            providerId: config.providerId,
+            configuredModels: config.models
+        )
 
         /// Check cached endpoint data from /models API
         if let endpointsCache = Self.modelEndpointsCache,
@@ -1834,8 +1843,14 @@ public class GitHubCopilotProvider: AIProvider, ObservableObject {
         urlRequest.setValue(initiator, forHTTPHeaderField: "X-Initiator")
         logger.debug("Copilot Responses API headers: initiator=\(initiator), request_id=\(requestId.prefix(8))")
 
-        /// Strip provider prefix from model name for Responses API GitHub Copilot Responses API expects "gpt-4.1" not "github_copilot/gpt-4.1".
-        let modelWithoutPrefix = request.model.components(separatedBy: "/").last ?? request.model
+        /// The id on the wire: GitHub Copilot Responses API expects "gpt-4.1" not
+        /// "github_copilot/gpt-4.1". Vendor ids the catalogue lists verbatim stay intact.
+        let modelWithoutPrefix = ModelRouting.apiModelName(
+            for: request.model,
+            providerType: config.providerType,
+            providerId: config.providerId,
+            configuredModels: config.models
+        )
 
         logger.debug("DEBUG_TRACE: About to convert messages for Responses API [req:\(requestId.prefix(8))] model=\(modelWithoutPrefix) messageCount=\(request.messages.count) hasMarker=\(request.statefulMarker != nil)")
 
