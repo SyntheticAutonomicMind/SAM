@@ -20,10 +20,11 @@ import Logging
 /// - Computes the correct finish reason based on whether tool calls are present
 public struct OpenAIStreamConverter {
 
-    /// Simulated streaming delay in nanoseconds (50ms).
-    /// Providers using the fallback streaming implementation sleep for this
-    /// duration between chunks to simulate real-time token delivery.
-    public static let fallbackStreamDelay: UInt64 = 50_000_000
+    /// Delay between simulated chunks. Zero: the fallback replays a response
+    /// word by word, so any per-word sleep is added to every answer (50ms x a
+    /// 300-word reply was 15 seconds of sleeping after the provider had
+    /// already returned the whole response).
+    public static let fallbackStreamDelay: UInt64 = 0
 
     /// Convert a non-streaming OpenAI-compatible response into an array of
     /// streaming chunks suitable for `AsyncThrowingStream` continuation.

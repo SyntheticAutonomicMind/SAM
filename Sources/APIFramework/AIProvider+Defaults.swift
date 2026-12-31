@@ -111,7 +111,11 @@ public extension AIProvider {
                         }
 
                         continuation.yield(chunk)
-                        try await Task.sleep(nanoseconds: OpenAIStreamConverter.fallbackStreamDelay)
+                        if OpenAIStreamConverter.fallbackStreamDelay > 0 {
+                            try await Task.sleep(nanoseconds: OpenAIStreamConverter.fallbackStreamDelay)
+                        } else {
+                            await Task.yield()
+                        }
                     }
 
                     continuation.finish()
