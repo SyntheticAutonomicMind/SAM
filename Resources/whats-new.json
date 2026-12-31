@@ -1,6 +1,125 @@
 {
   "releases": [
     {
+      "version": "20261231.1",
+      "release_date": "December 31, 2026",
+      "introduction": "SAM no longer runs models itself: it is a client for whatever server you choose - llama.cpp or Splash, oMLX, LM Studio and the other OpenAI-compatible servers on this Mac; llama.cpp, Strata, Gufo or Halogen on another machine on your network; or a cloud provider if that is your preference. The built-in llama.cpp and MLX engines and the model browser are gone. The request path got much slimmer at the same time - the default prompt is about a fifth of its former size, the tool schemas are half as large, providers stream natively, and the prompt no longer loses its cache between tool-loop iterations.",
+      "highlights": [
+        {
+          "id": "sam-is-a-client-for-model-servers",
+          "icon": "server.rack",
+          "title": "SAM Is A Client For Model Servers",
+          "description": "SAM no longer bundles or picks a model runtime - there are more good ways to serve a model than one app should choose between. Its in-process llama.cpp and MLX engines, model downloads and model management are removed. Run whatever you prefer and point SAM at it: llama.cpp or Splash, oMLX, LM Studio and other OpenAI-compatible servers on this Mac; llama.cpp, Strata, Gufo or Halogen hosted on another machine on your network; or a cloud provider. A Remote llama.cpp or Custom provider covers any OpenAI-compatible endpoint. Upgrading from a version that ran models in-process: remove the old Local provider in Preferences and add your server under Remote Providers - models you downloaded earlier are still in ~/Library/Caches/sam/models/ if you want to serve those."
+        },
+        {
+          "id": "a-fifth-of-the-prompt-and-half-the-tools",
+          "icon": "scissors",
+          "title": "A Fifth Of The Prompt, Half The Tools",
+          "description": "SAM Default went from 21 components and 45,852 characters to 7 components and 3,705 characters, and the tool schemas from 39.7 KB to 20.5 KB of JSON: descriptions and parameter text were cut to what a model needs to pick the right tool. The per-turn Available Tools listing is gone because the tools array already carries it. Fixed overhead before the message went from about 15.1k tokens to about 6.1k. SAM Minimal is removed - the default prompt is the minimal one now."
+        },
+        {
+          "id": "the-prompt-keeps-its-cache",
+          "icon": "bolt.fill",
+          "title": "The Prompt Keeps Its Cache",
+          "description": "On a local server every tool-loop iteration used to re-prefill the whole request (9-16 seconds to first token): the per-turn context block moved onto the continuation nudge at the end, and a context-retrieval message appeared at the top of the prompt mid-turn. The dynamic context now stays on the user's own message, retrieved context is appended at the end, saved history is the raw user text, and the recent-window start is sticky. Consecutive requests can reuse the server's prompt cache."
+        },
+        {
+          "id": "providers-stream-for-real",
+          "icon": "arrow.down.circle.fill",
+          "title": "Providers Stream For Real",
+          "description": "OpenAI, DeepSeek, Custom, Ollama Cloud, Cheaper Inference, MartLLM, Z.AI and API Route used to wait for the whole answer and replay it word by word, with a 50 ms pause between words - up to 15 seconds of extra waiting on a 300-word reply. They now use native SSE streaming. Reasoning content (reasoning_content or reasoning) shows as a thinking message, and a server that ignores stream: true still gets replayed."
+        },
+        {
+          "id": "sampling-that-matches-the-model",
+          "icon": "slider.horizontal.3",
+          "title": "Sampling That Matches The Model",
+          "description": "top_k and min_p are sent when set (Top-K and Min-P in the parameters panel), and reasoning_effort now reaches llama.cpp servers - they read the top-level field, not the reasoning object, so thinking used to run at the server's default depth. Qwen-family models get their published defaults when a conversation is on the generic ones: thinking temperature 1.0, top_p 0.95, top_k 20, min_p 0.0; non-thinking 0.7, 0.8, 20. Each provider can also carry its own Sampling Defaults in the provider sheet, which covers models whose server-side name hides the family. Reasoning effort now defaults to low."
+        },
+        {
+          "id": "selectable-markdown",
+          "icon": "text.cursor",
+          "title": "Selectable Markdown",
+          "description": "Completed messages render in a single text view, so a drag selects across paragraphs, headings, lists and code blocks - it had been one block at a time since the native markdown renderer replaced the web view. Links are clickable and copy works as usual. Messages still streaming and messages with a Mermaid diagram keep the block renderer."
+        },
+        {
+          "id": "conversations-save-only-what-changed",
+          "icon": "externaldrive.fill",
+          "title": "Conversations Save Only What Changed",
+          "description": "Selecting, renaming, pinning, filing or changing settings in a large store no longer rewrites every conversation file (about 1,800 in a big store). A change saves just that conversation, debounced, off the main actor, as compact JSON - and nothing is written while a reply is streaming."
+        },
+        {
+          "id": "provider-names-in-the-model-picker",
+          "icon": "tag.fill",
+          "title": "Provider Names In The Model Picker",
+          "description": "A provider can be given a Display Name in the provider sheet, shown as its name in the model picker - two servers of the same type are now told apart. Long model names no longer get cut off in the picker: deepseek-v4.1-flash-1214 used to show as deepseek-v4.1-flash-1, indistinguishable from the other variant."
+        },
+        {
+          "id": "personalities-are-gone",
+          "icon": "minus.circle.fill",
+          "title": "Personalities Are Gone",
+          "description": "The personalities subsystem (trait traits, picker, management view, saved selectedPersonalityId) is removed. The per-conversation system prompt covers the same ground. Old conversations carrying a personality id load without it."
+        }
+      ],
+      "improvements": [
+        {
+          "id": "compact-at-seventy-five-percent",
+          "icon": "chart.pie.fill",
+          "title": "Compact At 75% Of The Window",
+          "description": "Context compaction now triggers at 75% of the model's window (it was 90% nominal, and lower in practice on small windows because of fixed output and buffer reservations). Per-turn projection only runs when the conversation actually pressures the budget, so with headroom the message array is sent unchanged and the provider's cached prefix stays warm."
+        },
+        {
+          "id": "tokens-per-second-is-decode-speed",
+          "icon": "speedometer",
+          "title": "Tokens Per Second Is Decode Speed",
+          "description": "The speed in the message footer divided response tokens by total latency, which includes prefill (time to first token) and, on a tool turn, every iteration and tool run - a reply decoding at 40 t/s read as about 6. It now divides by the decode phase only, matching what the server reports. ChatWidget measures each message's own decode window."
+        },
+        {
+          "id": "settings-that-never-reached-the-wire",
+          "icon": "wrench.and.screwdriver",
+          "title": "Settings That Never Reached The Wire",
+          "description": "The Context slider is now a real cap on the trim budget, the Max Tokens floor no longer raises a user's chosen value (1024 minimum), performance metrics record the actual provider instead of GitHub Copilot, and each request carries its user and conversation id through every wrapper."
+        },
+        {
+          "id": "faster-rendering",
+          "icon": "gauge.with.dots.needle.67percent",
+          "title": "Faster Rendering",
+          "description": "The markdown view tree is built once per parse instead of once per render, the message status-marker patterns are compiled once instead of per chunk, and per-chunk debug logging is mostly gone (one log line per token was about 1,800 lines per reply)."
+        },
+        {
+          "id": "faster-tool-injection",
+          "icon": "shippingbox.fill",
+          "title": "Smaller Requests, Fewer Stalls",
+          "description": "Tool descriptions, parameter descriptions and the prompt were trimmed; the workspace AI-instruction scan runs every 60 s instead of every 5 s and logs at debug; the folder list is a shared instance instead of one read from disk per view init; the tool-card paint delay is one frame instead of three."
+        }
+      ],
+      "bugfixes": [
+        {
+          "id": "model-ids-and-provider-routing",
+          "icon": "point.topleft.down.curvedto.point.bottomright.up",
+          "title": "Model Ids And Provider Routing",
+          "description": "Vendor-qualified model ids (nvidia/nemotron-..., deepseek/deepseek-...) are no longer reduced to their last path segment, and provider resolution has one implementation: a hint is matched against provider ids in both spellings, then by configured model, with a deterministic order instead of an unordered dictionary."
+        },
+        {
+          "id": "provider-settings-survive-edits",
+          "icon": "gearshape.2.fill",
+          "title": "Provider Settings Survive Edits",
+          "description": "Editing a provider rebuilt it from id, type, enabled, base URL, models and key only - wiping max tokens, temperature, custom headers, timeout and retry count. It now keeps the saved settings. Custom headers reach every remote provider (they were ignored by OpenAI, DeepSeek, Gemini, MiniMax, Z.AI, API Route and MartLLM), the retry count is actually used, a provider save reloads just that provider instead of replacing all of them and dropping in-flight requests, and deleting a provider removes its saved id."
+        },
+        {
+          "id": "dead-repetition-penalty-removed",
+          "icon": "trash.fill",
+          "title": "Dead Repetition Penalty Removed",
+          "description": "The repetition-penalty control persisted a value no request ever sent; it is gone."
+        },
+        {
+          "id": "stale-streaming-flag",
+          "icon": "arrow.clockwise.circle.fill",
+          "title": "Stale Streaming Flags On Load",
+          "description": "A conversation saved in mid-stream came back marked as streaming; a reply or stream failure could leave it stuck. Stale isStreaming flags cleared on load."
+        }
+      ]
+    },
+    {
       "version": "20261219.1",
       "release_date": "December 19, 2026",
       "introduction": "Web search is rebuilt around one preferences pane and a smaller set of providers that still answer. Google's Custom Search JSON API shuts down on 1 January 2027 and Microsoft retired the Bing Search APIs in August 2025, so both providers were removed; SerpAPI is the replacement and now answers web_search and research alongside the other providers. Keenable and WebRouter joined as opt-in providers, every optional provider has its own on/off switch in Preferences > Web Search, and search keys moved from environment variables into the macOS Keychain. Separately, the UberLLM provider is now MartLLM; existing setups keep working.",
