@@ -11,46 +11,10 @@ public class DocumentOperationsTool: ConsolidatedMCP, ToolDisplayInfoProvider, @
     public let description = """
     Import documents, create formatted files, and get document info.
 
-    OPERATIONS (pass via 'operation' parameter):
-    • document_import - Import PDF/DOCX/TXT/MD into conversation memory. Returns extracted styles.
-    • document_create - Create formatted DOCX/PDF/PPTX/TXT/Markdown files with explicit style parameters
-    • get_doc_info - List imported documents in current conversation
-
-    WORKFLOW FOR PRESERVING STYLES:
-    1. Import document → get extracted styles in response
-    2. Use those style values as parameters in document_create
-    3. Modify any styles you want to change
-
-    WHEN TO USE:
-    - Extract content AND formatting from PDFs, Word docs
-    - Generate formatted reports with explicit styling
-    - Create presentations (PPTX) from markdown
-    - Track what documents were imported
-
-    WHEN NOT TO USE:
-    - Plain text file reading (use file_operations)
-    - Web content (use web_operations)
-    - Simple text creation (use file_operations write)
-
-    KEY PARAMETERS:
-    • operation: REQUIRED - operation type (see above)
-    • path: File path to import (document_import)
-    • content: Document content (document_create)
-    • format: docx/pdf/pptx/txt/markdown (document_create)
-    • font_family, font_size, text_color: Explicit styling (document_create)
-    • heading1_size, heading2_size, heading3_size: Heading sizes (document_create)
-    • heading_color: Color for headings (document_create)
-    • margin_top, margin_bottom, margin_left, margin_right: Page margins (document_create)
-    • page_width, page_height: Page dimensions (document_create)
-    • template: Template name for PPTX generation (document_create)
-
-    EXAMPLES:
-    Import and get styles: {"operation": "document_import", "path": "/docs/report.pdf"}
-    Response includes: font_family, font_size, colors, margins, etc.
-
-    Create with extracted styles: {"operation": "document_create", "content": "...", "format": "docx", "font_family": "Calibri", "font_size": 11, "heading1_size": 16}
-
-    Create presentation: {"operation": "document_create", "content": "# Slide 1...", "format": "pptx", "template": "Modern Blue"}
+    Operations: document_import (PDF/DOCX/TXT/MD into conversation memory; returns the extracted styles), document_create (DOCX/PDF/PPTX/TXT/Markdown with explicit style parameters), get_doc_info (list imported documents).
+    Import first, then pass the extracted style values to document_create to preserve formatting.
+    For plain text files use file_operations.
+    
     """
 
     public var supportedOperations: [String] {

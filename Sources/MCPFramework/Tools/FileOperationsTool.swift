@@ -10,59 +10,11 @@ public class FileOperationsTool: ConsolidatedMCP, @unchecked Sendable {
     public let description = """
     File operations: read, search, write, and manage workspace files.
 
-    AUTHORIZATION:
-    -  Inside session directory: AUTO-APPROVED
-    -  Outside session directory: Requires authorization (path security policy)
+    Pass `operation` (see the enum) and that operation's parameters from the schema.
+    Inside the session directory operations are auto-approved; outside it they require authorization.
 
-    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ READ (5 operations) ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-    -  read_file - Read file content with optional line range
-       Parameters: path (required), start_line (optional), end_line (optional)
-    -  list_dir - List directory contents
-       Parameters: path (required), recursive (optional, default: false)
-    -  file_exists - Check if file or directory exists
-       Parameters: path (required)
-    -  get_file_info - Get file metadata (size, type, modified time)
-       Parameters: path (required)
-    -  get_errors - Get compilation/lint errors for file (Perl-specific)
-       Parameters: path (required), paths (optional, array of paths)
-
-    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ SEARCH (4 operations) ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-    -  file_search - Find files matching pattern
-       Parameters: pattern (required), directory (optional, default: .)
-    -  grep_search - Search file contents with regex
-       Parameters: query (required), pattern (optional), is_regex (optional)
-    -  semantic_search - Hybrid keyword + symbol search across codebase
-       Parameters: query (required), scope (optional)
-       Note: Extracts keywords from query, searches code files, ranks by relevance.
-             Boosts files containing matching function/class definitions.
-             Good for finding "where is X implemented?" or "files about Y"
-    -  read_tool_result - Read persisted large tool results in chunks
-       Use when tool response contains [TOOL_RESULT_STORED] marker.
-       Parameters: toolCallId (required), offset (optional, default: 0), length (optional, default: dynamic based on model context, max: 32768)
-
-    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ WRITE (9 operations) ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-    -  create_file - Create new file with content
-       Parameters: filePath (required), content (required)
-    -  write_file - Overwrite existing file
-       Parameters: filePath (required), content (required)
-    -  append_file - Append content to file
-       Parameters: filePath (required), content (required)
-    -  replace_string - Find and replace text in file
-       Parameters: filePath (required), oldString (required), newString (required)
-    -  multi_replace_string - Batch replace operations across multiple files
-       Parameters: replacements (required, array of {path, old_string, new_string})
-    -  insert_at_line - Insert content at specific line number
-       Parameters: filePath (required), lineNumber (required), newText (required), insertOperation (optional, "insert" or "replace")
-    -  delete_file - Delete file or directory
-       Parameters: filePath (required), recursive (optional, for directories)
-    -  rename_file - Rename or move file
-       Parameters: oldPath (required), newPath (required)
-    -  create_directory - Create a directory structure (like mkdir -p)
-       Parameters: dirPath (required)
-
-    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-    IMPORTANT: When a tool returns [TOOL_RESULT_STORED], use read_tool_result to access the full content.
-    Example: file_operations(operation: "read_tool_result", toolCallId: "call_abc123", offset: 0, length: 8192)
+    When a tool result starts with [TOOL_RESULT_STORED], use read_tool_result with its toolCallId to page through the full content.
+    
     """
 
     public var supportedOperations: [String] {

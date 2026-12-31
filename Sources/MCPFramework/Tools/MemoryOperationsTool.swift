@@ -16,53 +16,17 @@ public class MemoryOperationsTool: ConsolidatedMCP, @unchecked Sendable {
     private let storage = ToolResultStorage()
 
     public let description = """
-    Memory and Long-Term Memory (LTM) operations.
+    Memory operations: per-conversation memory and long-term memory (LTM).
 
-    SESSION MEMORY (per-conversation semantic search and storage):
-    - search_memory: Semantic search memories (query, similarity_threshold)
-    - store_memory: Save to memory (content, content_type, tags)
-    - recall_history: Recall archived conversation context after trimming (query)
-    - list_collections: View memory statistics
+    Operations (pass `operation`):
+    - Session memory: search_memory (query, similarity_threshold 0.0-1.0, default 0.3), store_memory (content, content_type, tags), recall_history (query; archived context after trimming), list_collections
+    - Key-value store (persists per conversation): store (key, content), retrieve (key), search_kv, list_keys, delete_key
+    - Long-term (shared across the topic): add_discovery (fact, confidence), add_solution (error, solution, examples), add_pattern (pattern, confidence, examples), ltm_stats, prune_ltm
 
-    SESSION KEY-VALUE STORE (persistent per-conversation working notes):
-    - store: Store key-value pair (key, content) - persists across app restarts
-    - retrieve: Get stored value by key (key)
-    - search_kv: Search key-value store (query)
-    - list_keys: List all stored keys
-    - delete_key: Remove a stored key (key)
-
-    LONG-TERM MEMORY (persists across conversations in same topic):
-    - add_discovery: Store a discovered fact (fact, confidence)
-    - add_solution: Store problem-solution pair (error, solution, examples)
-    - add_pattern: Store code/workflow pattern (pattern, confidence, examples)
-    - ltm_stats: Get LTM statistics
-    - prune_ltm: Remove old/low-confidence entries (max_age_days, min_confidence)
-
-    HOW TO USE:
-    1. Use store/retrieve for temporary per-conversation notes and working state
-    2. Use recall_history to recover context after the conversation is trimmed
-    3. Use add_discovery/add_solution/add_pattern for important facts to persist
-    4. LTM data is automatically injected into future conversations for context
-    5. Check ltm_stats before adding to avoid duplication
-
-    WHEN TO USE recall_history:
-    - After context trimming (you notice gaps in your knowledge of the conversation)
-    - When you see a thread_summary but lack details about earlier work
-    - Before re-investigating something that may have been discussed earlier
-
-    SIMILARITY_THRESHOLD: 0.0-1.0 (default 0.3)
-    - Document/RAG: 0.15-0.25 (lower scores typical)
-    - Conversation: 0.3-0.5
-    - No results? Lower threshold: 0.3 -> 0.2 -> 0.15
-
-    NOTE: For todo list management, use the 'todo_operations' tool instead.
-
-    LARGE RESULTS: When search_memory returns results larger than 8KB, the content is
-    automatically persisted and a [TOOL_RESULT_STORED] marker is returned with a preview.
-    To access the full content, use:
-    file_operations(operation: "read_tool_result", toolCallId: "call_abc123", offset: 0, length: 8192)
-    Always check the first chunk for a complete answer before reading more.
-    NOTE: For todo list management, use the 'todo_operations' tool instead.
+    Use recall_history after context trimming or when a thread_summary lacks detail.
+    Large results are persisted: read them with file_operations read_tool_result (toolCallId from the [TOOL_RESULT_STORED] marker).
+    For todo lists use todo_operations.
+    
     """
 
     public var supportedOperations: [String] {

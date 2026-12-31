@@ -15,57 +15,16 @@ private struct MathError: Error {
 public class MathOperationsTool: ConsolidatedMCP, @unchecked Sendable {
     public let name = "math_operations"
     public let description = """
-    Mathematical calculations, unit conversions, and formulas.
+    Mathematical calculations, unit conversions, and named formulas.
 
-    IMPORTANT: ALWAYS use this tool for ANY mathematical computation. NEVER perform math mentally.
-    Even simple arithmetic (2+2) should go through this tool for accuracy.
+    ALWAYS use this tool for any mathematical computation - never compute mentally.
 
-    OPERATIONS:
-    • calculate - Evaluate any mathematical expression (arithmetic, algebra, trigonometry, statistics)
-    • compute - Run Python code for complex multi-step calculations. Use this when no formula fits your needs. Write Python that prints results. Has access to math, statistics, itertools, decimal, fractions, collections, datetime, json, csv, re, and io modules.
-    • convert - Unit conversions (length, weight, temperature, volume, area, speed, data, time)
-    • formula - Named formulas with parameters (see list below)
-
-    FORMULAS (Everyday):
-    • tip - Calculate tip and split (bill, tip_percent, split)
-    • sales_tax - Tax calculator (price, tax_rate, quantity)
-    • discount - Discount price (original_price, discount_percent)
-    • fuel_cost / gas_cost / trip_cost - Fuel cost (distance, mpg, price_per_gallon)
-    • cooking / recipe_scale - Scale recipe (original_servings, target_servings, amounts)
-    • grade / gpa - Grade calculator (scores array, optional: weights, total)
-    • bmi - Body Mass Index (weight_lbs, height_inches OR weight_kg, height_m)
-    • speed_distance_time - Solve for missing variable (provide any 2 of 3)
-
-    FORMULAS (Financial Planning):
-    • retirement / retirement_savings - Retirement projection (current_age, retire_age, current_savings, monthly_contribution, annual_return, withdrawal_rate)
-    • debt_payoff / debt_snowball - Single debt payoff timeline (balance, rate, monthly_payment, extra_payment)
-    • debt_strategy / multi_debt - Multi-debt payoff strategy (debts array, monthly_budget, optional lump_sum) - returns BOTH avalanche AND snowball comparison in a single call. Shows payment priority (where extra money goes) AND elimination timeline (when each debt reaches $0) separately. Only needs: debts (array of {name, balance, rate, minimum_payment}), monthly_budget, and optionally lump_sum (one-time extra payment). Do NOT call multiple times for different strategies.
-    • budget / fifty_thirty_twenty - 50/30/20 budget analysis (monthly_income, needs, wants, savings)
-    • loan_comparison / compare_loans - Compare loan options (principal, rates array, terms array)
-    • savings_goal - Time/amount to reach a goal (goal, current_savings, monthly_contribution, months)
-    • net_worth - Net worth calculator (home_value, investments, cash, vehicles, mortgage, student_loans, etc.)
-    • paycheck / take_home / salary - Paycheck estimator (annual_salary, pay_frequency, filing_status, state_tax_rate)
-    • inflation / future_value - Inflation impact over time (amount, years, inflation_rate)
-
-    FORMULAS (Math/Science):
-    • mortgage / loan_payment - Monthly payment (principal, rate, years)
-    • compound_interest - Compound interest (principal, rate, years, compounds_per_year)
-    • percentage - Percentage of value (value, percentage)
-    • markup - Markup/margin (cost, markup_percent)
-    • area_circle, area_rectangle, volume_cylinder - Geometry
-
-    EXAMPLES:
-    {"operation": "calculate", "expression": "sqrt(144) + 3**2"}
-    {"operation": "compute", "code": "# Calculate compound growth with monthly contributions\\nmonthly = 500\\nrate = 0.07\\nbalance = 10000\\nfor year in range(1, 11):\\n    balance = balance * (1 + rate) + monthly * 12\\n    print(f'Year {year}: ${balance:,.2f}')"}
-    {"operation": "convert", "value": 72, "from": "fahrenheit", "to": "celsius"}
-    {"operation": "formula", "formula": "tip", "parameters": {"bill": 85.50, "tip_percent": 20, "split": 3}}
-    {"operation": "formula", "formula": "retirement", "parameters": {"current_age": 35, "retire_age": 65, "current_savings": 50000, "monthly_contribution": 1000}}
-    {"operation": "formula", "formula": "debt_payoff", "parameters": {"balance": 15000, "rate": 22.99, "monthly_payment": 400}}
-    {"operation": "formula", "formula": "debt_strategy", "parameters": {"debts": [{"name": "Visa", "balance": 5000, "rate": 22.99, "minimum_payment": 100}, {"name": "Amex", "balance": 8000, "rate": 18.99, "minimum_payment": 150}], "monthly_budget": 500, "lump_sum": 3000}}
-    {"operation": "formula", "formula": "budget", "parameters": {"monthly_income": 5500, "needs": 2800, "wants": 1200, "savings": 800}}
-    {"operation": "formula", "formula": "paycheck", "parameters": {"annual_salary": 85000, "filing_status": "married", "state_tax_rate": 5.75}}
-    {"operation": "formula", "formula": "loan_comparison", "parameters": {"principal": 350000, "rates": [6.0, 6.5, 7.0], "terms": [15, 30]}}
-    {"operation": "formula", "formula": "savings_goal", "parameters": {"goal": 25000, "current_savings": 5000, "monthly_contribution": 800}}
+    Operations (pass `operation`):
+    - calculate: evaluate a math expression (arithmetic, algebra, trigonometry, statistics)
+    - compute: run Python for multi-step calculations; print() the result. Available: math, statistics, itertools, decimal, fractions, collections, datetime, json, csv, re, io. Max 100 lines, 10-second timeout.
+    - convert: unit conversions (length, weight, temperature, volume, area, speed, data, time)
+    - formula: named formulas - names are listed in the `formula` parameter; pass the formula's inputs in `parameters`
+    
     """
 
     public var supportedOperations: [String] {
@@ -112,7 +71,7 @@ public class MathOperationsTool: ConsolidatedMCP, @unchecked Sendable {
             ),
             "parameters": MCPToolParameter(
                 type: .object(properties: [:]),
-                description: "Formula-specific parameters as key-value pairs (for formula operation). See examples in tool description.",
+                description: "Formula inputs as key-value pairs (for formula operation), e.g. {\"bill\": 85.5, \"tip_percent\": 20}.",
                 required: false
             )
         ]

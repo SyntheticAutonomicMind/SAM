@@ -8,39 +8,14 @@ import Logging
 public class UserCollaborationTool: MCPTool, @unchecked Sendable {
     public let name = "user_collaboration"
     public let description = """
-        Ask user for input, clarification, or decisions during task execution.
+    Ask the user for input, a decision, or confirmation, and wait for their reply.
 
-        CRITICAL - Ask Questions Here, Not in Chat:
-        - If you have a question, call this tool - don't respond to user with questions
-        - Don't say "Do you want me to...?" or "Should I...?" in chat
-        - Use this tool to ask, wait for response, then continue working
-
-        WORKFLOW:
-        1. Output your question with full context to the user
-        2. Call this tool to pause and wait for user response
-        3. Continue with user's input in same execution
-
-        WHEN TO USE:
-        - Ambiguous requests needing clarification
-        - Multiple valid approaches - user should choose
-        - Confirmation before destructive operations
-        - Information only user knows (API keys, credentials, paths, configuration)
-
-        WHEN NOT TO USE:
-        - Questions answerable with tools (use memory_operations, file_operations instead)
-        - Optional confirmations (just proceed unless destructive)
-        - Information already in context
-
-        EXAMPLES:
-        SUCCESS: "Found 500 files. Rename all?" (destructive confirmation)
-        SUCCESS: "Use approach A (fast) or B (thorough)?" (user preference)
-        SUCCESS: "What's your API key?" (user-only information)
-        "Should I search the codebase?" (just do it)
-        "Is this okay?" (unnecessary confirmation)
-
-        Tool blocks execution indefinitely until user responds (no timeout).
-        User is in full control - workflow waits as long as needed.
-        """
+    Use when: the request is ambiguous; several approaches are valid and the user should choose;
+    before a destructive operation; or for information only the user has (keys, paths, credentials).
+    Do not use for things a tool can answer, optional confirmations, or "should I proceed?".
+    The tool blocks until the user responds.
+    
+    """
 
     public var parameters: [String: MCPToolParameter] {
         return [

@@ -14,64 +14,13 @@ public class TodoOperationsTool: ConsolidatedMCP, @unchecked Sendable {
     public var requiresSerial: Bool { true }
 
     public let description = """
-    Manage a structured todo list to track progress and plan tasks. Use this tool VERY frequently to ensure task visibility and proper planning.
+    Manage a structured todo list to plan and track multi-step work.
 
-    OPERATIONS:
-    • read - Get current todo list
-    • write - Create/replace todo list (requires todoList array)
-    • update - Partial update (requires todoUpdates array)
-    • add - Add new todos to existing list (requires newTodos array)
+    Operations: read (get the list), write (create/replace the whole list), update (partial), add (append).
 
-    ═══════════════════════════════════════════════════════════════
-    WORKFLOW - READ THIS CAREFULLY, FOLLOW EXACTLY:
-    ═══════════════════════════════════════════════════════════════
-
-    STEP 1 - CREATE THE LIST (First time only):
-    When user asks for multi-step work and NO todo list exists yet:
-    → Call: {"operation": "write", "todoList": [{"id": 1, "title": "...", "description": "...", "status": "not-started"}]}
-    → This creates the list with all todos marked "not-started"
+    Use for multi-step work that benefits from visible progress, not for one-step tasks.
+    Workflow: create the list with `write` first; then for each todo deliver the content and the `update` that marks it completed (and the next in-progress) in the same response.
     
-    ❌ CRITICAL ERROR TO AVOID:
-    Do NOT try to mark a todo as "in-progress" if the list doesn't exist yet!
-    Always create the list FIRST with 'write', then update status with 'update'.
-
-    STEP 2 - DELIVER CONTENT + UPDATE TODO (one response per todo):
-    For each todo, output your deliverable AND call this tool in the SAME response:
-    → Write the content (story, code, analysis, etc.) in your message text
-    → ALSO call: {"operation": "update", "todoUpdates": [{"id": 1, "status": "completed"}, {"id": 2, "status": "in-progress"}]}
-    → Content + tool call = one complete todo cycle
-    → NEVER update todos without delivering content alongside them
-    → NEVER deliver all content at the end after updating all todos
-
-    STEP 3 - REPEAT:
-    Go back to STEP 2 for next todo until all complete
-
-    ═══════════════════════════════════════════════════════════════
-
-    WHEN TO USE THIS TOOL:
-    - Complex multi-step work requiring planning and tracking
-    - User provides multiple tasks or requests (numbered/comma-separated)
-    - After receiving new instructions requiring multiple steps
-    - When breaking down larger tasks into smaller actionable steps
-    - To give users visibility into your progress and planning
-
-    WHEN NOT TO USE:
-    - Single, trivial tasks completable in one step
-    - Purely conversational/informational requests
-    - Simple code samples or explanations
-
-    ADDING NEW TASKS (when list already exists):
-    Use 'add' operation to append new todos:
-    • Automatically preserves completed todos
-    • Auto-assigns IDs starting after highest existing ID
-    • Example: {"operation": "add", "newTodos": [{"title": "New task", "description": "Details"}]}
-
-    PROGRESS RULES:
-    • Describing progress in your response is NOT the same as updating - you MUST call this tool
-    • Before ending your turn: call update to mark any completed work
-    • ALWAYS pair content delivery with todo status updates in the same response
-
-    STATUS: not-started | in-progress (max 1) | completed | blocked
     """
 
     public var supportedOperations: [String] {
