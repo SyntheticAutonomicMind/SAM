@@ -27,6 +27,15 @@ struct MarkdownAttributedRenderer {
 
     let fontSizeScale: Double
 
+    /// Paragraph alignment for the message body. User messages right-align
+    /// (the row is trailing-aligned and the bubble hugs the right edge).
+    let textAlignment: NSTextAlignment
+
+    init(fontSizeScale: Double, textAlignment: NSTextAlignment = .left) {
+        self.fontSizeScale = fontSizeScale
+        self.textAlignment = textAlignment
+    }
+
     private var scale: CGFloat { CGFloat(fontSizeScale) }
 
     private func bodyFont(_ weight: NSFont.Weight = .regular) -> NSFont {
@@ -178,6 +187,7 @@ struct MarkdownAttributedRenderer {
 
     private func baseParagraph(spacingAfter: CGFloat, indent: CGFloat, quoteDepth: Int) -> NSMutableParagraphStyle {
         let ps = NSMutableParagraphStyle()
+        ps.alignment = textAlignment
         ps.paragraphSpacing = spacingAfter
         ps.lineSpacing = 4
         let quoteIndent = CGFloat(quoteDepth) * 16
@@ -265,6 +275,7 @@ struct MarkdownAttributedRenderer {
             /// One paragraph per list item: marker + inline content of its
             /// children (a list item's children are usually a single paragraph).
             let ps = NSMutableParagraphStyle()
+            ps.alignment = textAlignment
             ps.lineSpacing = 4
             ps.paragraphSpacing = 4
             ps.firstLineHeadIndent = itemIndent

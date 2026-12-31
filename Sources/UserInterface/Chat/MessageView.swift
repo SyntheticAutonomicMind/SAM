@@ -252,8 +252,12 @@ struct MessageRow: View {
             // renderer emits one Text per block, and SwiftUI's text selection
             // cannot span two Text views - dragging selected one paragraph at
             // a time. The attributed-string path selects the whole message.
-            SelectableMarkdownView(content: rawContent, fontSizeScale: fontSizeScale)
-                .fixedSize(horizontal: false, vertical: true)
+            SelectableMarkdownView(
+                content: rawContent,
+                fontSizeScale: fontSizeScale,
+                textAlignment: isFromUser ? .right : .left
+            )
+            .fixedSize(horizontal: false, vertical: true)
         }
     }    // MARK: - Metadata Gutter
 

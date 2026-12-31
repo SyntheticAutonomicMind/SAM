@@ -18,12 +18,15 @@ import AppKit
 struct SelectableMarkdownView: NSViewRepresentable {
     let content: String
     let fontSizeScale: Double
+    /// Body alignment: user messages hug the right edge of their row.
+    var textAlignment: NSTextAlignment = .left
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     final class Coordinator: NSObject, NSTextViewDelegate {
         var lastContent: String?
         var lastScale: Double?
+        var lastAlignment: NSTextAlignment = .left
 
         func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
             if let url = link as? URL {
@@ -61,16 +64,20 @@ struct SelectableMarkdownView: NSViewRepresentable {
     }
 
     func updateNSView(_ textView: NSTextView, context: Context) {
-        if context.coordinator.lastContent == content, context.coordinator.lastScale == fontSizeScale {
+        if context.coordinator.lastContent == content,
+           context.coordinator.lastScale == fontSizeScale,
+           context.coordinator.lastAlignment == textAlignment {
             return
         }
         let attributed = MarkdownAttributedStringCache.shared.attributed(
             for: content,
-            fontSizeScale: fontSizeScale
+            fontSizeScale: fontSizeScale,
+            alignment: textAlignment
         )
         textView.textStorage?.setAttributedString(attributed)
         context.coordinator.lastContent = content
         context.coordinator.lastScale = fontSizeScale
+        context.coordinator.lastAlignment = textAlignment
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSTextView, context: Context) -> CGSize? {
@@ -78,7 +85,8 @@ struct SelectableMarkdownView: NSViewRepresentable {
         let height = MarkdownAttributedStringCache.shared.height(
             for: content,
             fontSizeScale: fontSizeScale,
-            width: width
+            width: width,
+            alignment: textAlignment
         )
         return CGSize(width: width, height: height)
     }
@@ -103,16 +111,16 @@ final class MarkdownAttributedStringCache {
     private var entries: [Entry] = []
     private let maxEntries = 60
 
-    private func key(for content: String, fontSizeScale: Double) -> String {
-        "\(content.count)|\(fontSizeScale)|\(content.hashValue)"
+    private func key(for content: String, fontSizeScale: Double, alignment: NSTextAlignment) -> String {
+        "\(content.count)|\(fontSizeScale)|\(alignment.rawValue)|\(content.hashValue)"
     }
 
     private func entryIndex(for key: String) -> Int? {
         entries.firstIndex { $0.key == key }
     }
 
-    func attributed(for content: String, fontSizeScale: Double) -> NSAttributedString {
-        let cacheKey = key(for: content, fontSizeScale: fontSizeScale)
+    func attributed(for content: String, fontSizeScale: Double, alignment: NSTextAlignment = .left) -> NSAttributedString {
+        let cacheKey = key(for: content, fontSizeScale: fontSizeScale, alignment: alignment)
         if let index = entryIndex(for: cacheKey) {
             return entries[index].attributed
         }
@@ -121,7 +129,7 @@ final class MarkdownAttributedStringCache {
         let ast = parser.parse(content)
         /// On-screen renderer: same sizes/spacing as the SwiftUI block renderer
         /// that drew the message while it streamed, scaled by fontSizeScale.
-        let result = MarkdownAttributedRenderer(fontSizeScale: fontSizeScale).render(ast)
+        let result = MarkdownAttributedRenderer(fontSizeScale: fontSizeScale, textAlignment: alignment).render(ast)
 
         entries.append(Entry(key: cacheKey, attributed: result, heights: [:]))
         if entries.count > maxEntries {
@@ -130,9 +138,9 @@ final class MarkdownAttributedStringCache {
         return result
     }
 
-    func height(for content: String, fontSizeScale: Double, width: CGFloat) -> CGFloat {
-        let cacheKey = key(for: content, fontSizeScale: fontSizeScale)
-        let attributed = attributed(for: content, fontSizeScale: fontSizeScale)
+    func height(for content: String, fontSizeScale: Double, width: CGFloat, alignment: NSTextAlignment = .left) -> CGFloat {
+        let cacheKey = key(for: content, fontSizeScale: fontSizeScale, alignment: alignment)
+        let attributed = attributed(for: content, fontSizeScale: fontSizeScale, alignment: alignment)
         if let index = entryIndex(for: cacheKey), let cached = entries[index].heights[Int(width.rounded())] {
             return cached
         }
