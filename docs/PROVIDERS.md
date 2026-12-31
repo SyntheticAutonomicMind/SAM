@@ -279,9 +279,19 @@ Formerly UberLLM. Setups made before the rename keep working: the provider keeps
 
 ## Local Model Servers
 
-SAM is a client: it does not host a model engine. For private, offline use, run a
-model server yourself - on this Mac or on another machine on your network - and
-point SAM at it. Nothing leaves your network.
+SAM is a client: it does not host a model engine, bundle one, or pick one for you.
+There are many good ways to serve a model, so choose what you prefer and point
+SAM at it:
+
+- **On this Mac** - llama.cpp (`llama-server`), Splash, oMLX, LM Studio, vLLM,
+  text-generation-webui, or any other server that speaks the OpenAI chat
+  completions API.
+- **On another machine on your network** - llama.cpp, Strata, Gufo, Halogen, or
+  the same list as above hosted elsewhere.
+- **A cloud provider** - if that is your preference; the provider types in this
+  document cover them.
+
+For private, offline use run the server yourself - nothing leaves your network.
 
 **Upgrading from a version that ran models in-process:** the Local MLX and Local
 llama.cpp provider types and the model browser are gone. Remove that provider in
