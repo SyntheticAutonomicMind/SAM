@@ -10,6 +10,11 @@ import SwiftUI
 public struct ProviderConfiguration: Codable, Identifiable {
     public var id: String { providerId }
     public let providerId: String
+    /// User-given name for this provider - shown in the model picker (and the
+    /// provider list) instead of the generic type name. Several providers of the
+    /// same type (two llama.cpp servers, an OpenRouter key) are indistinguishable
+    /// without it.
+    public var displayName: String?
     public let providerType: ProviderType
     public var isEnabled: Bool
     public var apiKey: String?
@@ -23,6 +28,7 @@ public struct ProviderConfiguration: Codable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case providerId
+        case displayName
         case providerType
         case isEnabled
         case apiKey
@@ -46,9 +52,11 @@ public struct ProviderConfiguration: Codable, Identifiable {
         temperature: Double? = nil,
         customHeaders: [String: String]? = nil,
         timeoutSeconds: Int? = 300,
-        retryCount: Int? = 2
+        retryCount: Int? = 2,
+        displayName: String? = nil
     ) {
         self.providerId = providerId
+        self.displayName = displayName
         self.providerType = providerType
         self.isEnabled = isEnabled
         self.apiKey = apiKey

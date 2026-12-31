@@ -374,8 +374,16 @@ struct ProviderRowView: View {
             /// Provider info.
             VStack(alignment: .leading, spacing: 2) {
                 HStack {
-                    Text(provider.providerType.displayName)
-                        .font(.headline)
+                    if let customName = provider.displayName, !customName.isEmpty {
+                        Text(customName)
+                            .font(.headline)
+                        Text(provider.providerType.displayName)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    } else {
+                        Text(provider.providerType.displayName)
+                            .font(.headline)
+                    }
 
                     if !isEnabled {
                         Text("DISABLED")
@@ -485,6 +493,7 @@ struct ProviderConfigurationSheet: View {
 
     @State private var providerType: ProviderType = .openai
     @State private var providerId: String = "openai"
+    @State private var displayName: String = ""
     @State private var isEnabled: Bool = true
     @State private var apiKey: String = ""
     @State private var baseURL: String = ""
@@ -553,6 +562,16 @@ struct ProviderConfigurationSheet: View {
                                 TextField("Unique identifier", text: $providerId)
                                     .textFieldStyle(.roundedBorder)
                                     .disabled(isEditing)
+                            }
+
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Display Name")
+                                    .font(.headline)
+                                TextField("Shown in the model picker (default: \(providerType.displayName))", text: $displayName)
+                                    .textFieldStyle(.roundedBorder)
+                                Text("A name for this provider. Useful when you configure several servers or accounts of the same type.")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
                             }
 
                             Toggle("Enabled", isOn: $isEnabled)
@@ -778,6 +797,7 @@ struct ProviderConfigurationSheet: View {
         if let provider = provider {
             providerType = provider.providerType
             providerId = provider.providerId
+            displayName = provider.displayName ?? ""
             isEnabled = provider.isEnabled
             apiKey = provider.apiKey ?? ""
             baseURL = provider.baseURL ?? ""
@@ -1074,6 +1094,7 @@ struct ProviderConfigurationSheet: View {
     }
 
     private func saveProvider() {
+        let trimmedDisplayName = displayName.trimmingCharacters(in: .whitespaces)
         let modelList = models
             .split(separator: ",")
             .map { $0.trimmingCharacters(in: .whitespaces) }
@@ -1096,7 +1117,8 @@ struct ProviderConfigurationSheet: View {
                 temperature: existing.temperature,
                 customHeaders: existing.customHeaders,
                 timeoutSeconds: timeoutSeconds,
-                retryCount: retryCount
+                retryCount: retryCount,
+                displayName: trimmedDisplayName
             )
         } else {
             config = ProviderConfiguration(
@@ -1106,7 +1128,8 @@ struct ProviderConfigurationSheet: View {
                 baseURL: baseURL.isEmpty ? nil : baseURL,
                 models: modelList,
                 timeoutSeconds: timeoutSeconds,
-                retryCount: retryCount
+                retryCount: retryCount,
+                displayName: trimmedDisplayName
             )
         }
 

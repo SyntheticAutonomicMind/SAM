@@ -523,4 +523,31 @@ final class ProviderConfigurationTests: XCTestCase {
         XCTAssertEqual(decoded.providerType, .remoteLlama)
         XCTAssertNil(decoded.baseURL)
     }
+
+    // MARK: - Provider identity (displayName)
+
+    /// A provider's user-configured display name round-trips.
+    func testProviderDisplayNameRoundTrips() throws {
+        let config = ProviderConfiguration(
+            providerId: "remote-llama-1",
+            providerType: .remoteLlama,
+            displayName: "Studio Mac"
+        )
+
+        let data = try JSONEncoder().encode(config)
+        let decoded = try JSONDecoder().decode(ProviderConfiguration.self, from: data)
+
+        XCTAssertEqual(decoded.displayName, "Studio Mac")
+    }
+
+    /// Configs saved before displayName existed decode with none set - the
+    /// picker falls back to the provider type name.
+    func testLegacyProviderConfigDecodesWithoutDisplayName() throws {
+        let legacy = """
+        {"providerId": "openrouter", "providerType": "openrouter", "isEnabled": true, "models": []}
+        """
+        let decoded = try JSONDecoder().decode(ProviderConfiguration.self, from: Data(legacy.utf8))
+        XCTAssertNil(decoded.displayName)
+        XCTAssertEqual(decoded.providerType, .openrouter)
+    }
 }

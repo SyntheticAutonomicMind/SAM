@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025 Andrew Wyatt (Fewtarius)
 
 import SwiftUI
+import AppKit
 import APIFramework
 import ConfigurationSystem
 
@@ -21,17 +22,18 @@ struct ModelPickerView: View {
     }
 
     var body: some View {
+        let nameWidth = modelNameColumnWidth()
         Menu {
             Section {
                 /// Column header
-                Text(formatColumnHeader())
+                Text(formatColumnHeader(nameWidth: nameWidth))
                     .font(.system(.caption2, design: .monospaced))
                     .foregroundColor(.secondary)
                     .disabled(true)
 
                 ForEach(sortedModels, id: \.self) { model in
                     Button(action: { selectedModel = model }) {
-                        Text(formatModelDisplayName(model))
+                        Text(formatModelDisplayName(model, nameWidth: nameWidth))
                             .font(.system(.caption, design: .monospaced))
                     }
                 }
@@ -48,6 +50,8 @@ struct ModelPickerView: View {
                     Text(beautifyModelName(extractBaseModelId(from: selectedModel)))
                         .font(.system(.caption, design: .monospaced))
                         .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .help(selectedModel)
                 }
                 Spacer()
                 Image(systemName: "chevron.down")
@@ -78,18 +82,57 @@ struct ModelPickerView: View {
         }
     }
 
-    /// Calculate minimum width based on longest model name
+    /// Minimum width for the collapsed picker: the widest model name measured
+    /// with the font it is drawn in, plus room for the chevron and the padding.
+    /// The old count * 7 estimate under-measured and `lineLimit(1)` then cut the
+    /// tail off the longest ids (deepseek-v4.1-flash-1214 -> ...flash-1).
     private func calculateMinWidth() -> CGFloat {
         let longestName = modelListManager.availableModels
             .map { beautifyModelName(extractBaseModelId(from: $0)) }
             .max(by: { $0.count < $1.count }) ?? ""
 
-        /// Approximate character width in monospaced caption font
-        /// Each character is roughly 7 points wide
-        let estimatedWidth = CGFloat(longestName.count) * 7.0
+        /// The label is `.caption` monospaced; smallSystemFontSize is the
+        /// closest NSFont to it - measuring with it (and rounding up) gives a
+        /// width that never truncates.
+        let font = NSFont.monospacedSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
+        let textWidth = (longestName as NSString).size(withAttributes: [.font: font]).width
 
-        /// Add padding for chevron icon and margins
-        return max(estimatedWidth + 30, 150)
+        /// chevron (~12) + HStack spacing (6) + horizontal padding (16) + slack
+        return max(ceil(textWidth) + 44, 150)
+    }
+
+    /// Widest rendered model name, for menu column alignment. `padding(toLength:)`
+    /// truncates to the given length, so the column must fit the longest name.
+    private func modelNameColumnWidth() -> Int {
+        let longest = sortedModels.map { renderedModelName(for: $0).count }.max() ?? 30
+        return max(30, longest)
+    }
+
+    /// Beautified model name (without provider or location) for display.
+    private func renderedModelName(for model: String) -> String {
+        let baseModelId: String
+        if let resolved = endpointManager.provider(forModel: model) {
+            baseModelId = ModelRouting.apiModelName(
+                for: model,
+                providerType: resolved.config.providerType,
+                providerId: resolved.identifier,
+                configuredModels: resolved.config.models
+            )
+        } else if model.contains("/") {
+            baseModelId = model.split(separator: "/").last.map(String.init) ?? model
+        } else {
+            baseModelId = model
+        }
+        return beautifyModelName(baseModelId)
+    }
+
+    /// Provider identity shown in the picker's Provider column: the name the
+    /// user configured for the provider when set, otherwise the type name.
+    private func providerIdentity(for config: ProviderConfiguration) -> String {
+        if let configured = config.displayName, !configured.isEmpty {
+            return configured
+        }
+        return config.providerType.displayName
     }
 
     /// Extract base model ID from full model path
@@ -101,15 +144,15 @@ struct ModelPickerView: View {
     }
 
     /// Format column header with same spacing as data rows
-    private func formatColumnHeader() -> String {
-        let paddedName = "Model Name".padding(toLength: 30, withPad: " ", startingAt: 0)
+    private func formatColumnHeader(nameWidth: Int = 30) -> String {
+        let paddedName = "Model Name".padding(toLength: nameWidth, withPad: " ", startingAt: 0)
         let paddedProvider = "Provider".padding(toLength: 18, withPad: " ", startingAt: 0)
         let paddedLocation = "Location".padding(toLength: 8, withPad: " ", startingAt: 0)
         return "\(paddedName)  \(paddedProvider)  \(paddedLocation)"
     }
 
     /// Format model display name with provider and location
-    private func formatModelDisplayName(_ model: String) -> String {
+    private func formatModelDisplayName(_ model: String, nameWidth: Int = 30) -> String {
         let baseModelId: String
         let provider: String
 
@@ -117,7 +160,7 @@ struct ModelPickerView: View {
         /// (`nvidia/nemotron-3-ultra-550b-a55b:free`) is the model's vendor, not the
         /// provider - the provider is whichever configured provider lists it.
         if let resolved = endpointManager.provider(forModel: model) {
-            provider = resolved.config.providerType.displayName
+            provider = providerIdentity(for: resolved.config)
             baseModelId = ModelRouting.apiModelName(
                 for: model,
                 providerType: resolved.config.providerType,
@@ -140,8 +183,8 @@ struct ModelPickerView: View {
 
         /// Use fixed-width spacing for uniform column alignment
         /// Format: "ModelName (padded to 30) | Provider (padded to 18) | Location (padded to 8)"
-        let paddedName = displayName.padding(toLength: 30, withPad: " ", startingAt: 0)
-        let paddedProvider = (provider.isEmpty ? "-" : provider).padding(toLength: 18, withPad: " ", startingAt: 0)
+        let paddedName = displayName.padding(toLength: nameWidth, withPad: " ", startingAt: 0)
+        let paddedProvider = (provider.isEmpty ? "-" : provider).padding(toLength: max(18, provider.count + 2), withPad: " ", startingAt: 0)
         let paddedLocation = location.padding(toLength: 8, withPad: " ", startingAt: 0)
 
         return "\(paddedName)  \(paddedProvider)  \(paddedLocation)"
