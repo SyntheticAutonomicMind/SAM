@@ -298,4 +298,92 @@ final class ProjectionBuilderTests: XCTestCase {
         XCTAssertEqual(assembled.last?.content, "CURRENT QUESTION — this must reach the model")
         XCTAssertEqual(assembled.last?.role, "user")
     }
+
+    // MARK: - Sticky window (cache-stable prefix, CLIO parity)
+
+    private func makeStickyTurns(_ count: Int, filler: Int = 200) -> [[OpenAIChatMessage]] {
+        (0..<count).map { i in
+            [
+                OpenAIChatMessage(role: "user", content: "Question \(i) " + String(repeating: "x", count: filler)),
+                OpenAIChatMessage(role: "assistant", content: "Answer \(i) " + String(repeating: "y", count: filler))
+            ]
+        }
+    }
+
+    /// Once a window start is chosen, the next turn must not slide it: the
+    /// window grows at the end instead. (CLIO's `_remembered_window_start`.)
+    func testStickyWindow_KeepsStartFixedWhileWindowFits() {
+        ProjectionBuilder.resetWindowStarts()
+        let conversationId = UUID()
+        let turns = makeStickyTurns(10)
+        let perTurn = MessageValidator.estimateTokens(turns[0], tokenRatio: 4.0)
+        // Choose a budget whose fill watermark fits ~6 turns.
+        let available = Int(Double(perTurn * 6) / ProjectionBuilder.stickyFillFraction)
+
+        var firstTurns = turns
+        let first = ProjectionBuilder.selectTurns(&firstTurns, conversationId: conversationId, availableTokens: available, tokenRatio: 4.0)
+        XCTAssertGreaterThan(first.dropped.count, 0, "fixture must drop some turns")
+        let start = first.dropped.count
+        XCTAssertEqual(ProjectionBuilder.rememberedWindowStart(for: conversationId), start)
+
+        // One more completed turn arrives, same budget.
+        var secondTurns = makeStickyTurns(11)
+        let second = ProjectionBuilder.selectTurns(&secondTurns, conversationId: conversationId, availableTokens: available, tokenRatio: 4.0)
+        XCTAssertEqual(second.dropped.count, start, "the window start must not slide while the kept turns fit the fill watermark")
+        XCTAssertEqual(second.recent.count, first.recent.count + 1, "the window grows at the end instead")
+    }
+
+    /// Over the fill watermark the start advances to the low watermark and is
+    /// remembered; it does not jump to the newest end.
+    func testStickyWindow_AdvancesToLowWatermarkWhenOverFill() {
+        ProjectionBuilder.resetWindowStarts()
+        let conversationId = UUID()
+        let turns = makeStickyTurns(10)
+        let perTurn = MessageValidator.estimateTokens(turns[0], tokenRatio: 4.0)
+        let available = Int(Double(perTurn * 6) / ProjectionBuilder.stickyFillFraction)
+
+        var firstTurns = turns
+        _ = ProjectionBuilder.selectTurns(&firstTurns, conversationId: conversationId, availableTokens: available, tokenRatio: 4.0)
+        let start = ProjectionBuilder.rememberedWindowStart(for: conversationId)!
+
+        var manyTurns = makeStickyTurns(20)
+        let over = ProjectionBuilder.selectTurns(&manyTurns, conversationId: conversationId, availableTokens: available, tokenRatio: 4.0)
+        XCTAssertGreaterThan(over.dropped.count, start, "over the fill watermark the window start advances")
+        XCTAssertEqual(ProjectionBuilder.rememberedWindowStart(for: conversationId), over.dropped.count)
+
+        let keptTokens = over.recent.reduce(0) { $0 + MessageValidator.estimateTokens($1, tokenRatio: 4.0) }
+        XCTAssertLessThanOrEqual(
+            keptTokens,
+            Int(Double(available) * ProjectionBuilder.stickyLowFraction),
+            "the advanced window must fit the low watermark"
+        )
+    }
+
+    /// Window starts are per conversation.
+    func testStickyWindow_IsPerConversation() {
+        ProjectionBuilder.resetWindowStarts()
+        let a = UUID()
+        let b = UUID()
+        let perTurn = MessageValidator.estimateTokens(makeStickyTurns(1)[0], tokenRatio: 4.0)
+        let available = Int(Double(perTurn * 6) / ProjectionBuilder.stickyFillFraction)
+
+        var turnsA = makeStickyTurns(12)
+        let sa = ProjectionBuilder.selectTurns(&turnsA, conversationId: a, availableTokens: available, tokenRatio: 4.0)
+        var turnsB = makeStickyTurns(6)
+        let sb = ProjectionBuilder.selectTurns(&turnsB, conversationId: b, availableTokens: available, tokenRatio: 4.0)
+
+        XCTAssertNotNil(ProjectionBuilder.rememberedWindowStart(for: a))
+        XCTAssertNotNil(ProjectionBuilder.rememberedWindowStart(for: b))
+        XCTAssertGreaterThan(sa.dropped.count, sb.dropped.count, "independent conversations keep independent starts")
+    }
+
+    /// Without a conversation id the band-based selection is unchanged (the
+    /// old behaviour tests above pin).
+    func testStickyWindow_NotUsedWithoutConversationId() {
+        ProjectionBuilder.resetWindowStarts()
+        var turns = makeStickyTurns(10)
+        let result = ProjectionBuilder.selectTurns(&turns, availableTokens: Int.max, tokenRatio: 4.0)
+        // No conversation id -> band logic: short band (10 turns) -> 3 recent.
+        XCTAssertEqual(result.recent.count, 3)
+    }
 }

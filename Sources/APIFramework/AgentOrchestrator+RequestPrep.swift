@@ -419,7 +419,9 @@ extension AgentOrchestrator {
             let projection = ProjectionBuilder.project(
                 messages: messages,
                 caps: caps,
-                tokenRatio: tokenRatio
+                tokenRatio: tokenRatio,
+                conversationId: conversationId,
+                budgetTokens: config.effectiveBudget
             )
             projectedMessages = projection.messages
 

@@ -37,6 +37,49 @@ public struct ProjectionBuilder {
     /// min_recent=3. Short sessions don't get starved of context.
     public static let minRecentTurns: Int = 3
 
+    // MARK: - Sticky window (cache-stable prefix)
+
+    /// Watermarks for the sticky recent window, ported from CLIO's
+    /// `$RECENT_FILL_FRACTION` / `$RECENT_LOW_FRACTION`.
+    ///
+    /// The window start stays where it is until the kept turns outgrow the fill
+    /// watermark; then it advances from the old end until the remainder is under
+    /// the low watermark. Hysteresis is what keeps the start from slipping one
+    /// turn per request: a start that moves every turn re-prefills the whole
+    /// conversation.
+    public static let stickyFillFraction: Double = 0.70
+    public static let stickyLowFraction: Double = 0.55
+    public static let stickyMinTurns: Int = 2
+
+    /// Remembered window starts by conversation id.
+    ///
+    /// Rendering state, not conversation state: in-memory only, like CLIO's
+    /// `_cb_window_start` on the session. A resumed conversation rebuilds it on
+    /// its first request. Guarded by `windowStartsLock`.
+    private nonisolated(unsafe) static var windowStarts: [UUID: Int] = [:]
+    private static let windowStartsLock = NSLock()
+
+    /// The remembered window start for a conversation, if any.
+    static func rememberedWindowStart(for conversationId: UUID) -> Int? {
+        windowStartsLock.lock()
+        defer { windowStartsLock.unlock() }
+        return windowStarts[conversationId]
+    }
+
+    /// Remember a window start for a conversation.
+    static func rememberWindowStart(_ start: Int, for conversationId: UUID) {
+        windowStartsLock.lock()
+        defer { windowStartsLock.unlock() }
+        windowStarts[conversationId] = start
+    }
+
+    /// Drop every remembered window start. Tests only.
+    static func resetWindowStarts() {
+        windowStartsLock.lock()
+        defer { windowStartsLock.unlock() }
+        windowStarts.removeAll()
+    }
+
     // MARK: - Turn Splitting
 
     /// Split messages into turns. A turn starts at a user message and includes
@@ -208,7 +251,18 @@ public struct ProjectionBuilder {
     ///   caller can append it as the last message in the projected output
     /// - Preserves turns with tool_calls in the recent window
     /// - Selects the last N recent turns
-    public static func selectTurns(_ turns: inout [[OpenAIChatMessage]]) -> (recent: [[OpenAIChatMessage]], dropped: [[OpenAIChatMessage]], current: [OpenAIChatMessage]?) {
+    ///
+    /// When `conversationId` and `availableTokens` are supplied, the window is
+    /// chosen with the sticky algorithm (CLIO's `_recent_count_for_budget`) so
+    /// the window start does not move on every request. Without them, the
+    /// band-based `recentCount(for:)` is used (tests, and callers without a
+    /// budget).
+    public static func selectTurns(
+        _ turns: inout [[OpenAIChatMessage]],
+        conversationId: UUID? = nil,
+        availableTokens: Int? = nil,
+        tokenRatio: Double = 4.0
+    ) -> (recent: [[OpenAIChatMessage]], dropped: [[OpenAIChatMessage]], current: [OpenAIChatMessage]?) {
         guard !turns.isEmpty else { return ([], [], nil) }
 
         var work = turns
@@ -232,8 +286,18 @@ public struct ProjectionBuilder {
         let totalTurns = work.count
         guard totalTurns > 0 else { return ([], [], currentTurn) }
 
-        let recentTarget = recentCount(for: totalTurns)
-        var recentCount = min(recentTarget, totalTurns)
+        var recentCount: Int
+        if let conversationId, let availableTokens, availableTokens > 0 {
+            recentCount = stickyRecentCount(
+                turns: work,
+                conversationId: conversationId,
+                availableTokens: availableTokens,
+                tokenRatio: tokenRatio
+            )
+        } else {
+            recentCount = min(ProjectionBuilder.recentCount(for: totalTurns), totalTurns)
+        }
+        recentCount = min(recentCount, totalTurns)
 
         // Tool-turn preservation: if the most recent turn(s) contain
         // assistant messages with tool_calls, always include them.
@@ -259,6 +323,76 @@ public struct ProjectionBuilder {
         let dropped = Array(work[0..<startIndex])
 
         return (recent, dropped, currentTurn)
+    }
+
+    /// Sticky recent-turn selection.
+    ///
+    /// Ported from CLIO's `_recent_count_for_budget`. The window start is
+    /// remembered per conversation and only moves when the kept turns outgrow
+    /// `stickyFillFraction` of the available budget; it then advances to the
+    /// `stickyLowFraction` watermark instead of being recomputed from the newest
+    /// end every request. That keeps the projected prefix byte-stable across
+    /// turns so a provider's prompt cache stays warm.
+    ///
+    /// - Parameters:
+    ///   - turns: the completed turns (the current incomplete turn already removed).
+    ///   - conversationId: remembers the window start for this conversation.
+    ///   - availableTokens: budget the turns can occupy (prompt budget minus system prompt / tools).
+    ///   - tokenRatio: chars-per-token ratio used for the per-turn estimate.
+    static func stickyRecentCount(
+        turns: [[OpenAIChatMessage]],
+        conversationId: UUID,
+        availableTokens: Int,
+        tokenRatio: Double
+    ) -> Int {
+        let total = turns.count
+        guard total > 0 else { return 0 }
+
+        let minTurns = min(stickyMinTurns, total)
+        if availableTokens < 200 { return minTurns }
+
+        let costs = turns.map { MessageValidator.estimateTokens($0, tokenRatio: tokenRatio) }
+        let totalCost = costs.reduce(0, +)
+        let fill = Int(Double(availableTokens) * stickyFillFraction)
+        let low = Int(Double(availableTokens) * stickyLowFraction)
+
+        if let sticky = rememberedWindowStart(for: conversationId), sticky < total {
+            let used = costs[sticky..<total].reduce(0, +)
+            if used <= fill {
+                // The window still fits: keep the start fixed.
+                return total - sticky
+            }
+
+            // Over the fill watermark: drop from the old end until the remainder
+            // is under the low watermark, then remember the new start.
+            var start = sticky
+            var acc = used
+            while start < total && acc > low {
+                acc -= costs[start]
+                start += 1
+            }
+            let floorStart = total - minTurns
+            if start > floorStart { start = floorStart }
+            rememberWindowStart(start, for: conversationId)
+            logger.debug("Projection: sticky window advanced to turn \(start)/\(total)")
+            return total - start
+        }
+
+        if totalCost <= fill {
+            rememberWindowStart(0, for: conversationId)
+            return total
+        }
+
+        // First selection: accumulate from the newest turn backwards.
+        var keep = 0
+        var acc = 0
+        for index in stride(from: total - 1, through: 0, by: -1) {
+            if keep >= minTurns && acc + costs[index] > low { break }
+            acc += costs[index]
+            keep += 1
+        }
+        rememberWindowStart(total - keep, for: conversationId)
+        return keep
     }
 
     // MARK: - Public API
@@ -301,7 +435,9 @@ public struct ProjectionBuilder {
     public static func project(
         messages: [OpenAIChatMessage],
         caps: ContextCapabilities,
-        tokenRatio: Double
+        tokenRatio: Double,
+        conversationId: UUID? = nil,
+        budgetTokens: Int? = nil
     ) -> ProjectionResult {
         guard messages.count > 4 else {
             // Too few messages to benefit from projection — return as-is.
@@ -326,6 +462,12 @@ public struct ProjectionBuilder {
 
         let conversationMessages = Array(messages[restStartIdx...])
 
+        /// Budget the turns can occupy: the caller's prompt budget less what the
+        /// leading system messages already spend. Used by the sticky window so
+        /// the recent-window start holds still between requests (CLIO parity).
+        let systemTokens = MessageValidator.estimateTokens(systemMessages, tokenRatio: tokenRatio)
+        let availableTurnTokens = budgetTokens.map { max(0, $0 - systemTokens) }
+
         // Split into turns.
         var turns = splitIntoTurns(conversationMessages)
         guard turns.count > 0 else {
@@ -336,7 +478,12 @@ public struct ProjectionBuilder {
         // Select recent vs. dropped turns. The incomplete (current user) turn
         // is returned separately so it can be appended as the last message.
         var droppedTurnMessages: [OpenAIChatMessage] = []
-        let (recentTurns, droppedTurns, currentTurn) = selectTurns(&turns)
+        let (recentTurns, droppedTurns, currentTurn) = selectTurns(
+            &turns,
+            conversationId: conversationId,
+            availableTokens: availableTurnTokens,
+            tokenRatio: tokenRatio
+        )
 
         for turn in droppedTurns {
             droppedTurnMessages.append(contentsOf: turn)
