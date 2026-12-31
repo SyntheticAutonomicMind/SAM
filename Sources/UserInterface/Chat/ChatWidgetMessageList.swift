@@ -335,7 +335,7 @@ extension ChatWidget {
                 .padding(.top)
                 /// Centred reading column: a line of text should not run the
                 /// full width of a wide window. Matches the composer column.
-                .frame(maxWidth: ChatWidget.readingColumnMaxWidth)
+                .frame(maxWidth: ChatWidget.readingColumnMaxWidth, alignment: .leading)
                 .frame(maxWidth: .infinity)
     }
 

@@ -282,6 +282,16 @@ extension ChatWidget {
                 Divider()
                     .frame(height: 14)
 
+                /// Context usage: messages in the window vs the window size.
+                if let conversation = activeConversation {
+                    let usage = ContextUsage.from(
+                        messages: messageBus.messages,
+                        window: max(contextWindowSize, conversation.settings.contextWindowSize)
+                    )
+                    ContextUsageIndicator(usage: usage)
+                        .padding(.trailing, 4)
+                }
+
                 /// Send/Stop button.
                 Button(action: {
                     if isAwaitingUserInput {
