@@ -12,14 +12,18 @@ import AppKit
 /// by the converted attributed string gives native, continuous selection over
 /// the whole message (and standard ⌘A / ⌘C behaviour).
 ///
-/// Used for completed messages. Streaming messages keep the SwiftUI renderer
-/// (they change on every line, and an NSTextView re-laid-out per line is not
-/// cheaper than the SwiftUI diff).
+/// Used for every chat message, streaming or completed - one renderer for the
+/// whole life of a message, so nothing re-flows or restyles when the stream
+/// ends. While streaming the complete lines are rendered and cached by prefix,
+/// and only the trailing partial line is appended as plain text; a newline is
+/// the only thing that triggers a re-parse.
 struct SelectableMarkdownView: NSViewRepresentable {
     let content: String
     let fontSizeScale: Double
     /// Body alignment: user messages hug the right edge of their row.
     var textAlignment: NSTextAlignment = .left
+    /// While true the message is still receiving deltas.
+    var isStreaming: Bool = false
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -27,6 +31,7 @@ struct SelectableMarkdownView: NSViewRepresentable {
         var lastContent: String?
         var lastScale: Double?
         var lastAlignment: NSTextAlignment = .left
+        var lastStreaming: Bool = false
 
         func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
             let url: URL?
@@ -82,18 +87,21 @@ struct SelectableMarkdownView: NSViewRepresentable {
     func updateNSView(_ textView: NSTextView, context: Context) {
         if context.coordinator.lastContent == content,
            context.coordinator.lastScale == fontSizeScale,
-           context.coordinator.lastAlignment == textAlignment {
+           context.coordinator.lastAlignment == textAlignment,
+           context.coordinator.lastStreaming == isStreaming {
             return
         }
         let attributed = MarkdownAttributedStringCache.shared.attributed(
             for: content,
             fontSizeScale: fontSizeScale,
-            alignment: textAlignment
+            alignment: textAlignment,
+            streaming: isStreaming
         )
         textView.textStorage?.setAttributedString(attributed)
         context.coordinator.lastContent = content
         context.coordinator.lastScale = fontSizeScale
         context.coordinator.lastAlignment = textAlignment
+        context.coordinator.lastStreaming = isStreaming
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSTextView, context: Context) -> CGSize? {
@@ -102,7 +110,8 @@ struct SelectableMarkdownView: NSViewRepresentable {
             for: content,
             fontSizeScale: fontSizeScale,
             width: width,
-            alignment: textAlignment
+            alignment: textAlignment,
+            streaming: isStreaming
         )
         return CGSize(width: width, height: height)
     }
@@ -142,7 +151,31 @@ final class MarkdownAttributedStringCache {
         codeSources[id]
     }
 
-    func attributed(for content: String, fontSizeScale: Double, alignment: NSTextAlignment = .left) -> NSAttributedString {
+    /// Render `content` for display.
+    ///
+    /// While `streaming`, only the complete lines are parsed and rendered (and
+    /// that render is cached by its text, so chunks that only extend the
+    /// trailing partial line reuse it); the partial line is appended as plain
+    /// text until a newline arrives.
+    func attributed(
+        for content: String,
+        fontSizeScale: Double,
+        alignment: NSTextAlignment = .left,
+        streaming: Bool = false
+    ) -> NSAttributedString {
+        if streaming {
+            guard let lastNewline = content.lastIndex(of: "\n") else {
+                return Self.plainTail(content, fontSizeScale: fontSizeScale)
+            }
+            let complete = String(content[..<lastNewline])
+            let tail = String(content[content.index(after: lastNewline)...])
+            let base = attributed(for: complete, fontSizeScale: fontSizeScale, alignment: alignment)
+            if tail.isEmpty { return base }
+            let result = NSMutableAttributedString(attributedString: base)
+            result.append(Self.plainTail(tail, fontSizeScale: fontSizeScale))
+            return result
+        }
+
         let cacheKey = key(for: content, fontSizeScale: fontSizeScale, alignment: alignment)
         if let index = entryIndex(for: cacheKey) {
             return entries[index].attributed
@@ -150,8 +183,6 @@ final class MarkdownAttributedStringCache {
 
         let parser = MarkdownASTParser()
         let ast = parser.parse(content)
-        /// On-screen renderer: same sizes/spacing as the SwiftUI block renderer
-        /// that drew the message while it streamed, scaled by fontSizeScale.
         let renderer = MarkdownAttributedRenderer(fontSizeScale: fontSizeScale, textAlignment: alignment)
         let result = renderer.render(ast)
         for (id, source) in renderer.codeBlockSources {
@@ -165,10 +196,25 @@ final class MarkdownAttributedStringCache {
         return result
     }
 
-    func height(for content: String, fontSizeScale: Double, width: CGFloat, alignment: NSTextAlignment = .left) -> CGFloat {
+    /// The trailing partial line while streaming: plain text in the body font.
+    private static func plainTail(_ text: String, fontSizeScale: Double) -> NSAttributedString {
+        NSAttributedString(string: text, attributes: [
+            .font: NSFont.systemFont(ofSize: 17 * CGFloat(fontSizeScale))
+        ])
+    }
+
+    func height(
+        for content: String,
+        fontSizeScale: Double,
+        width: CGFloat,
+        alignment: NSTextAlignment = .left,
+        streaming: Bool = false
+    ) -> CGFloat {
         let cacheKey = key(for: content, fontSizeScale: fontSizeScale, alignment: alignment)
-        let attributed = attributed(for: content, fontSizeScale: fontSizeScale, alignment: alignment)
-        if let index = entryIndex(for: cacheKey), let cached = entries[index].heights[Int(width.rounded())] {
+        let attributed = attributed(for: content, fontSizeScale: fontSizeScale, alignment: alignment, streaming: streaming)
+        if !streaming,
+           let index = entryIndex(for: cacheKey),
+           let cached = entries[index].heights[Int(width.rounded())] {
             return cached
         }
 
@@ -182,7 +228,7 @@ final class MarkdownAttributedStringCache {
         let used = layoutManager.usedRect(for: container)
         let measured = max(ceil(used.height) + 6, 1)
 
-        if let index = entryIndex(for: cacheKey) {
+        if !streaming, let index = entryIndex(for: cacheKey) {
             entries[index].heights[Int(width.rounded())] = measured
         }
         return measured

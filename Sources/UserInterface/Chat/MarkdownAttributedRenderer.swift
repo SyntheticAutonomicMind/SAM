@@ -7,13 +7,16 @@ import ConfigurationSystem
 
 /// Renders a markdown AST to an NSAttributedString styled for the chat window.
 ///
-/// This is the on-screen counterpart of `MarkdownViewRenderer` (the SwiftUI
-/// block renderer used while a message streams). Completed messages render in
-/// a single `NSTextView` (see `SelectableMarkdownView`) so a drag can select
-/// across blocks; the string it shows has to match what the streaming renderer
-/// looked like - body 17pt scaled, the same heading steps, rounded code blocks
-/// with their language label, lists with hanging indents, and a real grid for
-/// tables.
+/// This is the only renderer the chat message uses: the same output is shown
+/// while a message streams and after it completes, so the transcript never
+/// re-flows or restyles when the stream ends (it used to swap from the SwiftUI
+/// block renderer to this one at completion).
+///
+/// Its look mirrors what `MarkdownViewRenderer` (the SwiftUI block renderer,
+/// still used for Mermaid diagrams and tool-card output) draws: body 17pt
+/// scaled, the same heading steps, SF-symbol bullets and task boxes, code
+/// blocks with a language label and copy control, lists with hanging indents,
+/// a real grid for tables.
 ///
 /// (`MarkdownASTToNSAttributedString` is the PDF/export variant: 12pt, ASCII
 /// tables - fine for a document, not for the chat column.)
@@ -54,19 +57,21 @@ final class MarkdownAttributedRenderer {
         NSFont.monospacedSystemFont(ofSize: Self.codeSize * scale, weight: weight)
     }
 
-    /// Heading sizes, matching FontManager: largeTitle 34, title 28, title2 24,
-    /// title3 20, headline 17, subheadline 15.
+    /// Heading sizes from FontManager: largeTitle 34, title 28, title2 24,
+    /// title3 20, headline 17, subheadline 15. SwiftUI's renderHeading applies
+    /// `.fontWeight(.semibold)` after the size, so every level is semibold.
     private func headingFont(level: Int) -> NSFont {
         switch level {
-        case 1: return NSFont.systemFont(ofSize: 34 * scale, weight: .bold)
-        case 2: return NSFont.systemFont(ofSize: 28 * scale, weight: .bold)
-        case 3: return NSFont.systemFont(ofSize: 24 * scale, weight: .bold)
+        case 1: return NSFont.systemFont(ofSize: 34 * scale, weight: .semibold)
+        case 2: return NSFont.systemFont(ofSize: 28 * scale, weight: .semibold)
+        case 3: return NSFont.systemFont(ofSize: 24 * scale, weight: .semibold)
         case 4: return NSFont.systemFont(ofSize: 20 * scale, weight: .semibold)
         case 5: return NSFont.systemFont(ofSize: 17 * scale, weight: .semibold)
-        default: return NSFont.systemFont(ofSize: 15 * scale, weight: .medium)
+        default: return NSFont.systemFont(ofSize: 15 * scale, weight: .semibold)
         }
     }
 
+    /// Vertical padding the SwiftUI heading view carries (`paddingForHeading`).
     private func headingSpacing(level: Int) -> CGFloat {
         switch level {
         case 1: return 8
@@ -75,6 +80,9 @@ final class MarkdownAttributedRenderer {
         default: return 4
         }
     }
+
+    /// Block-to-block gap - the SwiftUI document VStack's spacing (12pt).
+    private static let blockSpacing: CGFloat = 12
 
     // MARK: - Style state for inline nodes
 
@@ -97,8 +105,6 @@ final class MarkdownAttributedRenderer {
 
     // MARK: - Blocks
 
-    /// Appends a block node. Every block ends with a blank line separator so
-    /// paragraphs keep the SwiftUI renderer's 12pt-ish block rhythm.
     private func append(
         _ node: MarkdownASTNode,
         to out: NSMutableAttributedString,
@@ -112,22 +118,20 @@ final class MarkdownAttributedRenderer {
             }
 
         case .heading(let level, let children):
-            let style = InlineStyle(color: NSColor.labelColor)
+            let style = inlineStyle(quoteDepth: quoteDepth)
             let text = inlineAttributed(children, style: style, fontOverride: headingFont(level: level))
-            let ps = baseParagraph(spacingAfter: headingSpacing(level: level), indent: indent, quoteDepth: quoteDepth)
+            let ps = baseParagraph(spacingAfter: 0, indent: indent, quoteDepth: quoteDepth)
             out.append(prefixed(text, paragraph: ps, quoteDepth: quoteDepth))
-            appendSeparator(to: out, size: headingSpacing(level: level) + 2)
+            appendSeparator(to: out, size: Self.blockSpacing + headingSpacing(level: level))
 
         case .paragraph(let children):
-            let style = InlineStyle(color: NSColor.labelColor)
+            let style = inlineStyle(quoteDepth: quoteDepth)
             let text = inlineAttributed(children, style: style)
             let ps = baseParagraph(spacingAfter: 0, indent: indent, quoteDepth: quoteDepth)
             out.append(prefixed(text, paragraph: ps, quoteDepth: quoteDepth))
-            appendSeparator(to: out, size: 10)
+            appendSeparator(to: out, size: Self.blockSpacing)
 
         case .blockquote(let depth, let children):
-            /// Nested blockquotes recurse; the bar is drawn per paragraph in
-            /// `prefixed(_:paragraph:quoteDepth:)`.
             for child in children {
                 append(child, to: out, indent: indent, quoteDepth: quoteDepth + max(1, depth))
             }
@@ -140,20 +144,11 @@ final class MarkdownAttributedRenderer {
 
         case .table(let headers, let alignments, let rows):
             appendTable(headers: headers, alignments: alignments, rows: rows, to: out)
-            appendSeparator(to: out, size: 10)
+            appendSeparator(to: out, size: Self.blockSpacing)
 
         case .horizontalRule:
-            let ps = baseParagraph(spacingAfter: 8, indent: indent, quoteDepth: quoteDepth)
-            let line = NSAttributedString(
-                string: String(repeating: "─", count: 64) + "\n",
-                attributes: [
-                    .font: bodyFont(),
-                    .foregroundColor: NSColor.tertiaryLabelColor,
-                    .paragraphStyle: ps
-                ]
-            )
-            out.append(line)
-            appendSeparator(to: out, size: 6)
+            out.append(ruleLine(indent: indent))
+            appendSeparator(to: out, size: Self.blockSpacing)
 
         case .image(let altText, let url):
             let ps = baseParagraph(spacingAfter: 0, indent: indent, quoteDepth: quoteDepth)
@@ -167,16 +162,24 @@ final class MarkdownAttributedRenderer {
                 attrs[.foregroundColor] = NSColor.linkColor
             }
             out.append(NSAttributedString(string: "[Image: \(altText.isEmpty ? url : altText)]\n", attributes: attrs))
-            appendSeparator(to: out, size: 10)
+            appendSeparator(to: out, size: Self.blockSpacing)
 
         default:
-            /// Inline node in block position - render it as a paragraph.
-            let style = InlineStyle(color: NSColor.labelColor)
+            let style = inlineStyle(quoteDepth: quoteDepth)
             let text = inlineAttributed([node], style: style)
             let ps = baseParagraph(spacingAfter: 0, indent: indent, quoteDepth: quoteDepth)
             out.append(prefixed(text, paragraph: ps, quoteDepth: quoteDepth))
-            appendSeparator(to: out, size: 10)
+            appendSeparator(to: out, size: Self.blockSpacing)
         }
+    }
+
+    /// Inline style for a block: a blockquote's text is grey and italic (the
+    /// SwiftUI quote applies `.foregroundColor(.secondary).italic()`).
+    private func inlineStyle(quoteDepth: Int) -> InlineStyle {
+        if quoteDepth > 0 {
+            return InlineStyle(italic: true, color: NSColor.secondaryLabelColor)
+        }
+        return InlineStyle(color: NSColor.labelColor)
     }
 
     private func appendSeparator(to out: NSMutableAttributedString, size: CGFloat) {
@@ -198,29 +201,53 @@ final class MarkdownAttributedRenderer {
         ps.alignment = textAlignment
         ps.paragraphSpacing = spacingAfter
         ps.lineSpacing = 4
-        let quoteIndent = CGFloat(quoteDepth) * 16
-        ps.firstLineHeadIndent = indent + quoteIndent
-        ps.headIndent = indent + quoteIndent
+        ps.firstLineHeadIndent = indent
+        ps.headIndent = indent
+        if quoteDepth > 0 {
+            /// The quote bar is a text block border on the leading edge; the
+            /// block's padding replaces the SwiftUI HStack's bar + spacing.
+            ps.textBlocks = [quoteBlock(depth: quoteDepth)]
+        }
         return ps
     }
 
-    /// Prefixes every line with the blockquote bar when inside a quote.
+    /// A blockquote bar: a 4pt blue rule on the leading edge, with padding
+    /// between the bar and the text - SwiftUI's `Rectangle().fill(.blue.opacity(0.7))
+    /// .frame(width: 4)` beside the quote content.
+    private func quoteBlock(depth: Int) -> NSTextBlock {
+        let block = NSTextBlock()
+        block.setWidth(4, type: .absoluteValueType, for: .border, edge: .minX)
+        block.setBorderColor(NSColor.systemBlue.withAlphaComponent(0.7), for: .minX)
+        block.setWidth(0, type: .absoluteValueType, for: .border, edge: .maxX)
+        block.setWidth(0, type: .absoluteValueType, for: .border, edge: .minY)
+        block.setWidth(0, type: .absoluteValueType, for: .border, edge: .maxY)
+        block.setWidth(10 + CGFloat(depth - 1) * 16, type: .absoluteValueType, for: .padding, edge: .minX)
+        block.setValue(100, type: .percentageValueType, for: .width)
+        return block
+    }
+
     private func prefixed(_ text: NSAttributedString, paragraph: NSParagraphStyle, quoteDepth: Int) -> NSAttributedString {
-        guard quoteDepth > 0 else {
-            let result = NSMutableAttributedString(attributedString: text)
-            result.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: result.length))
-            return result
-        }
-        let bar = String(repeating: "│ ", count: quoteDepth)
-        let result = NSMutableAttributedString()
-        result.append(NSAttributedString(string: bar, attributes: [
-            .font: bodyFont(),
-            .foregroundColor: NSColor.systemBlue.withAlphaComponent(0.7),
-            .paragraphStyle: paragraph
-        ]))
-        result.append(text)
+        let result = NSMutableAttributedString(attributedString: text)
         result.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: result.length))
         return result
+    }
+
+    /// A horizontal rule: a 1pt full-width line, like SwiftUI's
+    /// `Rectangle().fill(.secondary.opacity(0.3)).frame(height: 1)`.
+    /// Previously 64 `─` characters, which wrapped onto a second line.
+    private func ruleLine(indent: CGFloat) -> NSAttributedString {
+        let ps = NSMutableParagraphStyle()
+        ps.alignment = textAlignment
+        ps.firstLineHeadIndent = indent
+        ps.headIndent = indent
+        ps.minimumLineHeight = 1
+        ps.maximumLineHeight = 1
+        let attachment = NSTextAttachment()
+        attachment.attachmentCell = RuleAttachmentCell(color: NSColor.secondaryLabelColor.withAlphaComponent(0.3))
+        let line = NSMutableAttributedString(attachment: attachment)
+        line.append(NSAttributedString(string: "\n", attributes: [.font: NSFont.systemFont(ofSize: 2), .paragraphStyle: ps]))
+        line.addAttribute(.paragraphStyle, value: ps, range: NSRange(location: 0, length: line.length))
+        return line
     }
 
     // MARK: - Code block
@@ -246,7 +273,17 @@ final class MarkdownAttributedRenderer {
 
         let headerBackground = NSColor.secondaryLabelColor.withAlphaComponent(0.10)
         let bodyBackground = SAMTheme.surfaceColor
-        let headerFont = NSFont.systemFont(ofSize: max(10 * scale, 8), weight: .medium)
+        let borderColor = NSColor.secondaryLabelColor.withAlphaComponent(0.12)
+        let headerFont = NSFont.systemFont(ofSize: 12 * scale, weight: .regular)
+        let corner: CGFloat = 8
+
+        /// SwiftUI wraps the whole block in `RoundedRectangle(cornerRadius: 8)`
+        /// with a `secondary.opacity(0.3)` stroke; a text block only does
+        /// straight borders, so the best a text view offers is that outline.
+        func border(_ block: NSTextTableBlock) {
+            block.setWidth(1, type: .absoluteValueType, for: .border)
+            block.setBorderColor(borderColor)
+        }
 
         func headerBlock(column: Int) -> NSTextTableBlock {
             let block = NSTextTableBlock(
@@ -254,9 +291,10 @@ final class MarkdownAttributedRenderer {
                 startingColumn: column, columnSpan: 1
             )
             block.backgroundColor = headerBackground
-            block.setWidth(6, type: .absoluteValueType, for: .padding, edge: .minY)
-            block.setWidth(6, type: .absoluteValueType, for: .padding, edge: .maxY)
-            block.setWidth(column == 0 ? 8 + indent : 4, type: .absoluteValueType,
+            border(block)
+            block.setWidth(6 * scale, type: .absoluteValueType, for: .padding, edge: .minY)
+            block.setWidth(6 * scale, type: .absoluteValueType, for: .padding, edge: .maxY)
+            block.setWidth(column == 0 ? 12 * scale + indent : 8 * scale, type: .absoluteValueType,
                            for: .padding, edge: column == 0 ? .minX : .maxX)
             block.verticalAlignment = .middle
             return block
@@ -294,10 +332,11 @@ final class MarkdownAttributedRenderer {
             startingColumn: 0, columnSpan: 2
         )
         bodyBlock.backgroundColor = bodyBackground
-        bodyBlock.setWidth(8 + indent, type: .absoluteValueType, for: .padding, edge: .minX)
-        bodyBlock.setWidth(8, type: .absoluteValueType, for: .padding, edge: .maxX)
-        bodyBlock.setWidth(6, type: .absoluteValueType, for: .padding, edge: .minY)
-        bodyBlock.setWidth(6, type: .absoluteValueType, for: .padding, edge: .maxY)
+        border(bodyBlock)
+        bodyBlock.setWidth(12 * scale + indent, type: .absoluteValueType, for: .padding, edge: .minX)
+        bodyBlock.setWidth(12 * scale, type: .absoluteValueType, for: .padding, edge: .maxX)
+        bodyBlock.setWidth(12 * scale, type: .absoluteValueType, for: .padding, edge: .minY)
+        bodyBlock.setWidth(12 * scale, type: .absoluteValueType, for: .padding, edge: .maxY)
         bodyBlock.verticalAlignment = .top
 
         let bodyPS = NSMutableParagraphStyle()
@@ -315,10 +354,7 @@ final class MarkdownAttributedRenderer {
         ))
 
         /// A spacer line outside the table so the next block has room.
-        let spacer = NSMutableParagraphStyle()
-        spacer.minimumLineHeight = 6
-        spacer.maximumLineHeight = 6
-        out.append(NSAttributedString(string: "\n", attributes: [.font: NSFont.systemFont(ofSize: 2), .paragraphStyle: spacer]))
+        appendSeparator(to: out, size: Self.blockSpacing)
     }
 
     /// The copy glyph for a code block header: a template image, tinted by the
@@ -345,39 +381,52 @@ final class MarkdownAttributedRenderer {
     ) {
         for (index, item) in items.enumerated() {
             let itemIndent = indent + CGFloat(item.indentLevel) * 24
-            let marker: String
+
+            /// Marker column width, matching the SwiftUI marker frames:
+            /// bullets 12pt, task boxes 16pt, ordered numbers the digit width.
+            let markerWidth: CGFloat
             switch type {
-            case .unordered: marker = "•\t"
-            case .ordered: marker = "\(item.number ?? (index + 1)).\t"
-            case .task: marker = (item.isChecked ?? false) ? "☑\t" : "☐\t"
+            case .unordered: markerWidth = 12
+            case .task: markerWidth = 16
+            case .ordered:
+                let numberString = "\(item.number ?? (index + 1))."
+                markerWidth = max(CGFloat(numberString.count) * 9.0 + 4.0, 16)
             }
 
-            /// One paragraph per list item: marker + inline content of its
-            /// children (a list item's children are usually a single paragraph).
+            /// The SwiftUI row is HStack(spacing: 8) { marker ; content }, so
+            /// the content starts 8pt after the marker frame.
+            let contentStart = itemIndent + markerWidth + 8
+
             let ps = NSMutableParagraphStyle()
             ps.alignment = textAlignment
             ps.lineSpacing = 4
             ps.paragraphSpacing = 4
             ps.firstLineHeadIndent = itemIndent
-            ps.headIndent = itemIndent + 22
-            let quoteIndent = CGFloat(quoteDepth) * 16
-            ps.firstLineHeadIndent += quoteIndent
-            ps.headIndent += quoteIndent
-            ps.tabStops = [NSTextTab(textAlignment: .left, location: itemIndent + quoteIndent + 22, options: [:])]
+            ps.headIndent = contentStart
+            ps.tabStops = [NSTextTab(textAlignment: .left, location: contentStart, options: [:])]
+            if quoteDepth > 0 {
+                ps.textBlocks = [quoteBlock(depth: quoteDepth)]
+            }
 
             let line = NSMutableAttributedString()
-            if quoteDepth > 0 {
-                line.append(NSAttributedString(string: String(repeating: "│ ", count: quoteDepth), attributes: [
+
+            /// Marker cell.
+            switch type {
+            case .unordered:
+                line.append(bulletAttachment(for: item.indentLevel))
+                line.append(NSAttributedString(string: "\t", attributes: [.font: bodyFont(), .paragraphStyle: ps]))
+            case .task:
+                line.append(taskAttachment(checked: item.isChecked ?? false))
+                line.append(NSAttributedString(string: "\t", attributes: [.font: bodyFont(), .paragraphStyle: ps]))
+            case .ordered:
+                let numberString = "\(item.number ?? (index + 1))."
+                line.append(NSAttributedString(string: numberString + "\t", attributes: [
                     .font: bodyFont(),
-                    .foregroundColor: NSColor.systemBlue.withAlphaComponent(0.7),
+                    .foregroundColor: NSColor.secondaryLabelColor,
                     .paragraphStyle: ps
                 ]))
             }
-            line.append(NSAttributedString(string: marker, attributes: [
-                .font: bodyFont(),
-                .foregroundColor: NSColor.secondaryLabelColor,
-                .paragraphStyle: ps
-            ]))
+
             /// Nested lists are emitted AFTER this item's own line - not while
             /// walking the children (that put the sub-bullets above the parent
             /// item's text).
@@ -385,11 +434,11 @@ final class MarkdownAttributedRenderer {
             for child in item.children {
                 switch child {
                 case .paragraph(let inlineChildren):
-                    line.append(inlineAttributed(inlineChildren, style: InlineStyle(color: NSColor.labelColor)))
+                    line.append(inlineAttributed(inlineChildren, style: inlineStyle(quoteDepth: quoteDepth)))
                 case .list(let nestedType, let nestedItems):
                     nestedLists.append((nestedType, nestedItems))
                 default:
-                    line.append(inlineAttributed([child], style: InlineStyle(color: NSColor.labelColor)))
+                    line.append(inlineAttributed([child], style: inlineStyle(quoteDepth: quoteDepth)))
                 }
             }
             /// Trim the trailing newline a child paragraph may add.
@@ -400,10 +449,45 @@ final class MarkdownAttributedRenderer {
             line.addAttribute(.paragraphStyle, value: ps, range: NSRange(location: 0, length: line.length))
             out.append(line)
             for (nestedType, nestedItems) in nestedLists {
-                appendList(type: nestedType, items: nestedItems, to: out, indent: itemIndent + 22, quoteDepth: quoteDepth)
+                appendList(type: nestedType, items: nestedItems, to: out, indent: contentStart, quoteDepth: quoteDepth)
             }
         }
-        appendSeparator(to: out, size: 10)
+        appendSeparator(to: out, size: Self.blockSpacing)
+    }
+
+    /// Bullet glyph by nesting level, mirroring `bulletImage(for:)`:
+    /// filled circle (level 0), circle (1), square (2), repeating.
+    private func bulletAttachment(for level: Int) -> NSAttributedString {
+        let symbol: String
+        switch level % 3 {
+        case 0: symbol = "circle.fill"
+        case 1: symbol = "circle"
+        default: symbol = "square.fill"
+        }
+        return attachment(symbol: symbol, pointSize: 8 * scale, color: NSColor.secondaryLabelColor,
+                          baselineOffset: -4 * scale)
+    }
+
+    /// Task-list box: `checkmark.square.fill` in blue when checked, `square`
+    /// in secondary otherwise.
+    private func taskAttachment(checked: Bool) -> NSAttributedString {
+        attachment(
+            symbol: checked ? "checkmark.square.fill" : "square",
+            pointSize: 17 * scale,
+            color: checked ? NSColor.systemBlue : NSColor.secondaryLabelColor,
+            baselineOffset: -2 * scale
+        )
+    }
+
+    private func attachment(symbol: String, pointSize: CGFloat, color: NSColor, baselineOffset: CGFloat) -> NSAttributedString {
+        let attachment = NSTextAttachment()
+        let config = NSImage.SymbolConfiguration(pointSize: pointSize, weight: .regular)
+            .applying(NSImage.SymbolConfiguration(paletteColors: [color]))
+        if let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(config) {
+            attachment.image = image
+            attachment.bounds = CGRect(x: 0, y: baselineOffset, width: image.size.width, height: image.size.height)
+        }
+        return NSAttributedString(attachment: attachment)
     }
 
     // MARK: - Tables
@@ -420,7 +504,8 @@ final class MarkdownAttributedRenderer {
     }
 
     /// A real grid: NSTextTable with a bold header row and alternating row
-    /// shading, matching the SwiftUI Grid renderer.
+    /// shading - the SwiftUI `Grid` renderer's cell padding (12pt horizontal,
+    /// 10pt header / 8pt body vertical), header band and hairlines.
     private func appendTable(
         headers: [String],
         alignments: [MarkdownASTNode.TableAlignment],
@@ -436,10 +521,10 @@ final class MarkdownAttributedRenderer {
         table.collapsesBorders = true
         table.hidesEmptyCells = false
 
-        let cellPad: CGFloat = 6
-        let borderWidth: CGFloat = 0.5
+        let headerBorder = NSColor.secondaryLabelColor.withAlphaComponent(0.30)
+        let bodyBorder = NSColor.secondaryLabelColor.withAlphaComponent(0.20)
 
-        func cellBlock(row: Int, col: Int) -> NSTextTableBlock {
+        func cellBlock(row: Int, col: Int, isHeader: Bool) -> NSTextTableBlock {
             let block = NSTextTableBlock(
                 table: table,
                 startingRow: row,
@@ -447,12 +532,12 @@ final class MarkdownAttributedRenderer {
                 startingColumn: col,
                 columnSpan: 1
             )
-            block.setWidth(cellPad, type: .absoluteValueType, for: .padding)
-            block.setWidth(borderWidth, type: .absoluteValueType, for: .border)
-            block.setWidth(0.2, type: .absoluteValueType, for: .border, edge: .minY)
-            block.setWidth(0.2, type: .absoluteValueType, for: .border, edge: .maxY)
-            block.setWidth(0.2, type: .absoluteValueType, for: .border, edge: .minX)
-            block.setWidth(0.2, type: .absoluteValueType, for: .border, edge: .maxX)
+            block.setWidth(12, type: .absoluteValueType, for: .padding, edge: .minX)
+            block.setWidth(12, type: .absoluteValueType, for: .padding, edge: .maxX)
+            block.setWidth(isHeader ? 10 : 8, type: .absoluteValueType, for: .padding, edge: .minY)
+            block.setWidth(isHeader ? 10 : 8, type: .absoluteValueType, for: .padding, edge: .maxY)
+            block.setWidth(0.5, type: .absoluteValueType, for: .border)
+            block.setBorderColor(isHeader ? headerBorder : bodyBorder)
             block.verticalAlignment = .top
             return block
         }
@@ -460,10 +545,10 @@ final class MarkdownAttributedRenderer {
         func appendRow(_ cells: [String], isHeader: Bool, rowIndex: Int) {
             for col in 0..<columns {
                 let text = col < cells.count ? cells[col] : ""
-                let block = cellBlock(row: rowIndex, col: col)
+                let block = cellBlock(row: rowIndex, col: col, isHeader: isHeader)
                 if isHeader {
                     block.backgroundColor = NSColor.secondaryLabelColor.withAlphaComponent(0.15)
-                } else if rowIndex % 2 == 1 {
+                } else if rowIndex % 2 == 0 {
                     block.backgroundColor = NSColor.secondaryLabelColor.withAlphaComponent(0.05)
                 }
 
@@ -496,7 +581,6 @@ final class MarkdownAttributedRenderer {
         for (i, row) in rows.enumerated() {
             appendRow(row, isHeader: false, rowIndex: i + 1)
         }
-        out.append(NSAttributedString(string: "\n"))
     }
 
     /// Table cells arrive as plain strings from the parser; run the inline
@@ -566,10 +650,10 @@ final class MarkdownAttributedRenderer {
 
         default:
             /// Nested block inside an inline context - render its plain text.
-            let sub = NSMutableAttributedString()
             if case .paragraph(let children) = node {
                 return inlineAttributed(children, style: style, fontOverride: fontOverride)
             }
+            let sub = NSMutableAttributedString()
             sub.append(inlineAttributed([node], style: style, fontOverride: fontOverride))
             return sub
         }
@@ -593,7 +677,6 @@ final class MarkdownAttributedRenderer {
                 }
             }
             if style.bold && fontOverride != nil {
-                /// ADJUST: headings already bold by size; force the weight.
                 font = NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask)
             }
             attrs[.font] = font
@@ -607,5 +690,44 @@ final class MarkdownAttributedRenderer {
             attrs[.link] = link
         }
         return NSAttributedString(string: text, attributes: attrs)
+    }
+}
+
+/// Draws a single full-width hairline - the horizontal-rule attachment.
+///
+/// An `NSTextAttachment`'s size comes from its cell; reporting a width wider
+/// than the container is what makes the rule span the text column instead of
+/// being clipped at an arbitrary size.
+private final class RuleAttachmentCell: NSTextAttachmentCell {
+    private let color: NSColor
+    private let height: CGFloat = 1
+
+    init(color: NSColor) {
+        self.color = color
+        super.init()
+    }
+
+    @available(*, unavailable)
+    required init(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    private let reportedWidth: CGFloat = 20_000
+
+    override func cellSize() -> NSSize {
+        NSSize(width: reportedWidth, height: height)
+    }
+
+    override func cellSize(forBounds rect: NSRect) -> NSSize {
+        NSSize(width: max(rect.width, reportedWidth), height: height)
+    }
+
+    override func draw(withFrame cellFrame: NSRect, in controlView: NSView?) {
+        color.setFill()
+        NSRect(x: cellFrame.minX, y: cellFrame.midY, width: cellFrame.width, height: height).fill()
+    }
+
+    override func draw(withFrame cellFrame: NSRect, in controlView: NSView?, characterIndex charIndex: Int) {
+        draw(withFrame: cellFrame, in: controlView)
     }
 }

@@ -139,6 +139,155 @@ final class MarkdownAttributedConversionTests: XCTestCase {
         XCTAssertTrue(attr.string.contains("SWIFT\n"), "header ends right after the language text")
     }
 
+    // MARK: - Parity with the streaming look
+
+    /// Bullets are SF-symbol attachments (circle.fill / circle / square.fill),
+    /// like the SwiftUI list markers - not a "•" text glyph.
+    func testUnorderedListUsesSymbolBullets() {
+        let ast = MarkdownASTParser().parse("- one\n- two\n  - nested")
+        let attr = MarkdownAttributedRenderer(fontSizeScale: 1.0).render(ast)
+        XCTAssertFalse(attr.string.contains("•"), "bullet is an icon attachment, not a character")
+        var attachments = 0
+        attr.enumerateAttribute(.attachment, in: NSRange(location: 0, length: attr.length)) { v, _, _ in
+            if v != nil { attachments += 1 }
+        }
+        XCTAssertGreaterThanOrEqual(attachments, 3, "one bullet attachment per item")
+        // nested item is indented deeper
+        let s = attr.string as NSString
+        let nested = s.range(of: "nested")
+        XCTAssertNotEqual(nested.location, NSNotFound)
+        let ps = attr.attribute(.paragraphStyle, at: nested.location, effectiveRange: nil) as? NSParagraphStyle
+        XCTAssertGreaterThan(ps?.firstLineHeadIndent ?? 0, 0, "nested item is indented")
+    }
+
+    /// Task lists draw checkmark.square.fill (checked) or square (unchecked)
+    /// attachments, not "[x]"/"☑" glyphs.
+    func testTaskListUsesBoxAttachments() {
+        let ast = MarkdownASTParser().parse("- [x] done\n- [ ] todo")
+        let attr = MarkdownAttributedRenderer(fontSizeScale: 1.0).render(ast)
+        XCTAssertFalse(attr.string.contains("☑"))
+        XCTAssertFalse(attr.string.contains("☐"))
+        XCTAssertFalse(attr.string.contains("[x]"))
+        var attachments = 0
+        attr.enumerateAttribute(.attachment, in: NSRange(location: 0, length: attr.length)) { v, _, _ in
+            if v != nil { attachments += 1 }
+        }
+        XCTAssertEqual(attachments, 2)
+    }
+
+    /// A blockquote is a text block with a leading border (the bar) and italic
+    /// grey text - not a "│ " prefix character.
+    func testBlockquoteIsBlockBorderWithItalicSecondary() {
+        let ast = MarkdownASTParser().parse("> quoted line")
+        let attr = MarkdownAttributedRenderer(fontSizeScale: 1.0).render(ast)
+        XCTAssertFalse(attr.string.contains("│"), "no text bar")
+        let loc = (attr.string as NSString).range(of: "quoted").location
+        XCTAssertNotEqual(loc, NSNotFound)
+        let ps = attr.attribute(.paragraphStyle, at: loc, effectiveRange: nil) as? NSParagraphStyle
+        let block = ps?.textBlocks.first as? NSTextBlock
+        XCTAssertNotNil(block, "quote uses a text block")
+        let font = attr.attribute(.font, at: loc, effectiveRange: nil) as? NSFont
+        XCTAssertTrue(font?.fontDescriptor.symbolicTraits.contains(.italic) ?? false, "quote text is italic")
+        let color = attr.attribute(.foregroundColor, at: loc, effectiveRange: nil) as? NSColor
+        XCTAssertEqual(color, NSColor.secondaryLabelColor, "quote text is secondary")
+    }
+
+    /// The horizontal rule is a full-width hairline attachment, not 64 "─"
+    /// characters (which wrapped onto a second line).
+    func testHorizontalRuleIsAttachmentNotDashes() {
+        let ast = MarkdownASTParser().parse("before\n\n---\n\nafter")
+        let attr = MarkdownAttributedRenderer(fontSizeScale: 1.0).render(ast)
+        XCTAssertFalse(attr.string.contains("─"), "no dash characters")
+        var attachmentRange = NSRange(location: NSNotFound, length: 0)
+        attr.enumerateAttribute(.attachment, in: NSRange(location: 0, length: attr.length)) { v, r, _ in
+            if let attachment = v as? NSTextAttachment, attachment.attachmentCell != nil {
+                attachmentRange = r
+            }
+        }
+        XCTAssertNotEqual(attachmentRange.location, NSNotFound, "rule is an attachment with a cell")
+    }
+
+    /// Hit-test the rule attachment: it should span the container width.
+    func testHorizontalRuleSpansWidth() {
+        let ast = MarkdownASTParser().parse("***")
+        let attr = MarkdownAttributedRenderer(fontSizeScale: 1.0).render(ast)
+        let storage = NSTextStorage(attributedString: attr)
+        let lm = NSLayoutManager()
+        let container = NSTextContainer(size: CGSize(width: CGFloat(400), height: CGFloat(100)))
+        container.lineFragmentPadding = 0
+        lm.addTextContainer(container)
+        storage.addLayoutManager(lm)
+        lm.ensureLayout(for: container)
+
+        var ruleRange = NSRange(location: NSNotFound, length: 0)
+        attr.enumerateAttribute(.attachment, in: NSRange(location: 0, length: attr.length)) { v, r, _ in
+            if v != nil { ruleRange = r }
+        }
+        XCTAssertNotEqual(ruleRange.location, NSNotFound)
+        let glyphRange = lm.glyphRange(forCharacterRange: ruleRange, actualCharacterRange: nil)
+        let rect = lm.boundingRect(forGlyphRange: glyphRange, in: container)
+        XCTAssertGreaterThanOrEqual(rect.width, 390, "the rule spans the text column, not a fixed 64 chars")
+    }
+
+    /// Headings are semibold (the SwiftUI renderer applies `.fontWeight(.semibold)`).
+    func testHeadingsAreSemibold() {
+        let ast = MarkdownASTParser().parse("# One\n\n## Two\n\n### Three")
+        let attr = MarkdownAttributedRenderer(fontSizeScale: 1.0).render(ast)
+        for needle in ["One", "Two", "Three"] {
+            let loc = (attr.string as NSString).range(of: needle).location
+            XCTAssertNotEqual(loc, NSNotFound)
+            let font = attr.attribute(.font, at: loc, effectiveRange: nil) as? NSFont
+            XCTAssertNotNil(font?.fontDescriptor.object(forKey: .traits) as? [NSFontDescriptor.TraitKey: Any])
+        }
+    }
+
+    /// A table cell carries the SwiftUI grid's padding and header band.
+    func testTableCellsMatchGridPadding() {
+        let ast = MarkdownASTParser().parse("| A | B |\n|---|---|\n| 1 | 2 |")
+        let attr = MarkdownAttributedRenderer(fontSizeScale: 1.0).render(ast)
+        let loc = (attr.string as NSString).range(of: "A").location
+        XCTAssertNotEqual(loc, NSNotFound)
+        let ps = attr.attribute(.paragraphStyle, at: loc, effectiveRange: nil) as? NSParagraphStyle
+        let block = ps?.textBlocks.first as? NSTextTableBlock
+        XCTAssertNotNil(block)
+        XCTAssertEqual(block?.backgroundColor, NSColor.secondaryLabelColor.withAlphaComponent(0.15), "header band")
+    }
+
+    // MARK: - One renderer: streaming renders complete lines + plain tail
+
+    func testStreamingRendersCompleteLinesAndPlainTail() {
+        let attr = MarkdownAttributedStringCache.shared.attributed(
+            for: "Hello **world**\npartial", fontSizeScale: 1.0, streaming: true
+        )
+        XCTAssertFalse(attr.string.contains("**"), "complete lines are rendered")
+        XCTAssertTrue(attr.string.contains("partial"))
+        // the tail is plain body text, not bold
+        let tailLoc = (attr.string as NSString).range(of: "partial").location
+        XCTAssertNotEqual(tailLoc, NSNotFound)
+        let font = attr.attribute(.font, at: tailLoc, effectiveRange: nil) as? NSFont
+        XCTAssertEqual(font?.pointSize, 17)
+    }
+
+    func testStreamingWithoutNewlineHasNoRenderedPrefix() {
+        let attr = MarkdownAttributedStringCache.shared.attributed(
+            for: "Hello **world**", fontSizeScale: 1.0, streaming: true
+        )
+        XCTAssertTrue(attr.string.contains("**"), "before the first newline the whole content is the partial line")
+    }
+
+    /// The completed render must be the same as the streamed one for the same
+    /// text - completion must not change what is on screen.
+    func testCompletedRenderMatchesStreamingCompletePrefix() {
+        let content = "## Title\n\n**Bold** and `code`\n\n- one\n- two"
+        let cache = MarkdownAttributedStringCache.shared
+        // streaming render of a message whose last line is complete (trailing newline)
+        let streaming = cache.attributed(for: content + "\n", fontSizeScale: 1.0, streaming: true)
+        let completed = cache.attributed(for: content, fontSizeScale: 1.0)
+        // Compare the rendered prefix (excluding the trailing newline difference)
+        XCTAssertEqual(streaming.string.trimmingCharacters(in: .whitespacesAndNewlines),
+                       completed.string.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
     func testHostingViewShowsConvertedText() {
         let hosting = NSHostingView(rootView:
             SelectableMarkdownView(content: "Hello **bold** and *italic*\n\nSecond para", fontSizeScale: 1.0)

@@ -183,54 +183,22 @@ struct MessageRow: View {
 
     // MARK: - Content Rendering
 
-    /// During streaming: parse complete lines as markdown, render partials as plain Text.
-    /// After streaming: full MarkdownText rendering.
+    /// One renderer for the whole life of a message.
     ///
-    /// Line-by-line approach: split content at the last complete line boundary.
-    /// Complete lines get parsed and rendered as markdown. The trailing partial
-    /// line (being typed) renders as plain Text. This gives incremental markdown
-    /// rendering (headings, bold, lists, code) without re-parsing the entire
-    /// content on every single-character delta — only complete lines trigger
-    /// a new AST parse.
+    /// While streaming and after it completes the message is drawn by the same
+    /// attributed-string renderer (`SelectableMarkdownView`), so finishing a
+    /// stream does not re-flow or restyle what is already on screen. Streaming
+    /// passes `isStreaming` so the trailing partial line stays plain text until
+    /// its newline arrives.
+    ///
+    /// Mermaid blocks stay on the SwiftUI renderer because the diagram is a
+    /// view, not text.
     @ViewBuilder
     private var contentView: some View {
         let effectiveContent = displayedContent.isEmpty ? message.content : displayedContent
         let rawContent = isFromUser ? userDisplayContent : effectiveContent
 
-        if message.isStreaming {
-            // Split at the last newline — everything before is complete lines.
-            let lastNewlineIdx = rawContent.lastIndex(of: "\n")
-
-            if let splitIdx = lastNewlineIdx {
-                let completeLines = String(rawContent[..<splitIdx])
-                let partialLine = String(rawContent[splitIdx...].dropFirst()) // skip newline
-
-                VStack(alignment: isFromUser ? .trailing : .leading, spacing: 0) {
-                    if !completeLines.isEmpty {
-                        MarkdownText(completeLines)
-                            .textSelection(.enabled)
-                            .environment(\.openURL, OpenURLAction { url in
-                                #if os(macOS)
-                                NSWorkspace.shared.open(url)
-                                #else
-                                UIApplication.shared.open(url)
-                                #endif
-                                return .handled
-                            })
-                    }
-                    if !partialLine.isEmpty {
-                        Text(partialLine)
-                            .foregroundColor(.primary)
-                            .font(FontManager.shared.body(fontSizeScale))
-                    }
-                }
-            } else {
-                // Single line still being typed — render as plain text.
-                Text(rawContent)
-                    .foregroundColor(.primary)
-            }
-        } else if rawContent.range(of: "```mermaid", options: .caseInsensitive) != nil {
-            // Mermaid diagrams are SwiftUI views - keep the block renderer here.
+        if rawContent.range(of: "```mermaid", options: .caseInsensitive) != nil {
             MarkdownText(rawContent)
                 .textSelection(.enabled)
                 .environment(\.openURL, OpenURLAction { url in
@@ -242,14 +210,11 @@ struct MessageRow: View {
                     return .handled
                 })
         } else {
-            // Completed message: a single selectable NSTextView. The SwiftUI
-            // renderer emits one Text per block, and SwiftUI's text selection
-            // cannot span two Text views - dragging selected one paragraph at
-            // a time. The attributed-string path selects the whole message.
             SelectableMarkdownView(
                 content: rawContent,
                 fontSizeScale: fontSizeScale,
-                textAlignment: isFromUser ? .right : .left
+                textAlignment: isFromUser ? .right : .left,
+                isStreaming: message.isStreaming
             )
             .fixedSize(horizontal: false, vertical: true)
         }
