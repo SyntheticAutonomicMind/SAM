@@ -147,21 +147,22 @@ struct MessageRow: View {
     // MARK: - Content Filtering
 
     /// Strip workflow-control status markers and session-naming markers.
+    /// Precompiled status-marker patterns (compiled once, not per call).
+    private static let statusRegexes: [NSRegularExpression] = [
+        #"\{\s*"status"\s*:\s*"continue"\s*\}"#,
+        #"\{\s*"status"\s*:\s*"complete"\s*\}"#,
+        #"\{\s*"status"\s*:\s*"stop"\s*\}"#,
+        #"\s*<!--[^>]*session:[^>]*-->\s*"#
+    ].compactMap { try? NSRegularExpression(pattern: $0, options: [.caseInsensitive, .dotMatchesLineSeparators]) }
+
     private func filterContent(_ content: String) -> String {
         var filtered = content
 
-        // Remove status JSON markers.
-        let statusPatterns = [
-            #"\{\s*"status"\s*:\s*"continue"\s*\}"#,
-            #"\{\s*"status"\s*:\s*"complete"\s*\}"#,
-            #"\{\s*"status"\s*:\s*"stop"\s*\}"#,
-            #"\s*<!--[^>]*session:[^>]*-->\s*"#
-        ]
-        for pattern in statusPatterns {
-            if let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive, .dotMatchesLineSeparators]) {
-                let range = NSRange(filtered.startIndex..., in: filtered)
-                filtered = regex.stringByReplacingMatches(in: filtered, range: range, withTemplate: "")
-            }
+        // Remove status JSON markers. These used to be compiled on every
+        // call, and this runs on every streaming chunk.
+        for regex in Self.statusRegexes {
+            let range = NSRange(filtered.startIndex..., in: filtered)
+            filtered = regex.stringByReplacingMatches(in: filtered, range: range, withTemplate: "")
         }
 
         filtered = filtered.replacingOccurrences(of: "\n\n\n+", with: "\n\n", options: .regularExpression)

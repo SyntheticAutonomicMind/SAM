@@ -549,8 +549,30 @@ extension AgentOrchestrator {
         streaming: Bool
     ) -> OpenAIChatRequest {
         let effectiveMaxTokens = max(conversation.settings.maxTokens ?? 8192, ModelDefaults.minimumRequestedOutputTokens)
-        let samplingTemperature = conversation.settings.temperature
-        let samplingTopP = conversation.settings.topP
+
+        /// Sampling parameters: the conversation's own values win. When the
+        /// conversation is still on the app's generic defaults (temperature
+        /// 0.7, top_p 1.0, no top_k/min_p) a model family that publishes its
+        /// own recommended setup (Qwen: thinking 1.0/0.95/20, non-thinking
+        /// 0.7/0.8/20) supplies them instead - the generic defaults actively
+        /// degrade the reasoning of a hybrid thinking model.
+        var samplingTemperature = conversation.settings.temperature
+        var samplingTopP = conversation.settings.topP
+        var samplingTopK = conversation.settings.topK
+        var samplingMinP = conversation.settings.minP
+
+        let onGenericDefaults = abs(samplingTemperature - 0.7) < 0.001
+            && abs(samplingTopP - 1.0) < 0.001
+            && samplingTopK == nil
+            && samplingMinP == nil
+        if onGenericDefaults,
+           let preset = ModelDefaults.samplingDefaults(forModel: model, thinking: conversation.settings.enableReasoning) {
+            samplingTemperature = preset.temperature
+            samplingTopP = preset.topP
+            samplingTopK = preset.topK
+            samplingMinP = preset.minP
+            logger.debug("SAMPLING: using \(ModelDefaults.bareModelName(model)) recommendations (thinking=\(conversation.settings.enableReasoning)): temperature=\(preset.temperature), top_p=\(preset.topP), top_k=\(preset.topK.map(String.init) ?? "-"), min_p=\(preset.minP.map { String($0) } ?? "-")")
+        }
 
         let enhancedSamConfig: SAMConfig?
         if let samConfig = samConfig {
@@ -577,6 +599,8 @@ extension AgentOrchestrator {
             messages: messages,
             temperature: samplingTemperature,
             topP: samplingTopP,
+            topK: samplingTopK,
+            minP: samplingMinP,
             maxTokens: effectiveMaxTokens,
             stream: streaming,
             user: conversationId.uuidString,
@@ -646,6 +670,8 @@ extension AgentOrchestrator {
             messages: messages,
             temperature: request.temperature,
             topP: request.topP,
+            topK: request.topK,
+            minP: request.minP,
             maxTokens: request.maxTokens,
             stream: request.stream,
             tools: request.tools,
@@ -691,6 +717,8 @@ extension AgentOrchestrator {
             messages: messages,
             temperature: requestWithTools.temperature,
             topP: requestWithTools.topP,
+            topK: requestWithTools.topK,
+            minP: requestWithTools.minP,
             maxTokens: requestWithTools.maxTokens,
             stream: requestWithTools.stream,
             tools: requestWithTools.tools,

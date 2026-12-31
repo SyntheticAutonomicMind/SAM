@@ -138,6 +138,11 @@ public struct OpenAIChatRequest: Codable, Sendable {
     public let messages: [OpenAIChatMessage]
     public let temperature: Double?
     public let topP: Double?
+    /// Top-k sampling. Standard llama.cpp/OpenAI-compatible extra field;
+    /// ignored by providers that don't support it.
+    public let topK: Int?
+    /// Min-p sampling (0.0 disables). Standard llama.cpp extra field.
+    public let minP: Double?
     public let maxTokens: Int?
     public let stream: Bool?
     public let tools: [OpenAITool]?
@@ -169,11 +174,13 @@ public struct OpenAIChatRequest: Codable, Sendable {
     /// Custom instruction names to enable for this conversation
     public let customInstructions: [String]?
 
-    public init(model: String, messages: [OpenAIChatMessage], temperature: Double? = nil, topP: Double? = nil, maxTokens: Int? = nil, stream: Bool? = nil, tools: [OpenAITool]? = nil, user: String? = nil, samConfig: SAMConfig? = nil, contextId: String? = nil, enableMemory: Bool? = nil, sessionId: String? = nil, conversationId: String? = nil, statefulMarker: String? = nil, iterationNumber: Int? = nil, topic: String? = nil, customInstructions: [String]? = nil) {
+    public init(model: String, messages: [OpenAIChatMessage], temperature: Double? = nil, topP: Double? = nil, topK: Int? = nil, minP: Double? = nil, maxTokens: Int? = nil, stream: Bool? = nil, tools: [OpenAITool]? = nil, user: String? = nil, samConfig: SAMConfig? = nil, contextId: String? = nil, enableMemory: Bool? = nil, sessionId: String? = nil, conversationId: String? = nil, statefulMarker: String? = nil, iterationNumber: Int? = nil, topic: String? = nil, customInstructions: [String]? = nil) {
         self.model = model
         self.messages = messages
         self.temperature = temperature
         self.topP = topP
+        self.topK = topK
+        self.minP = minP
         self.maxTokens = maxTokens
         self.stream = stream
         self.tools = tools
@@ -193,6 +200,8 @@ public struct OpenAIChatRequest: Codable, Sendable {
         case model, messages, temperature, stream, tools
         case user
         case topP = "top_p"
+        case topK = "top_k"
+        case minP = "min_p"
         case maxTokens = "max_tokens"
         case samConfig = "sam_config"
         case contextId = "context_id"

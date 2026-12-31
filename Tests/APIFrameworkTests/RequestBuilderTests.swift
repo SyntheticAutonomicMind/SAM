@@ -95,6 +95,36 @@ final class RequestBuilderTests: XCTestCase {
         XCTAssertEqual(body["model"] as? String, "gpt-4o")
     }
 
+    // MARK: - Sampling fields (top_k / min_p)
+
+    func testBuilderEmitsTopKAndMinP() {
+        let provider = self.provider(type: .openai, id: "openai", models: ["gpt-4o"])
+        let request = OpenAIChatRequest(
+            model: "openai/gpt-4o",
+            messages: [OpenAIChatMessage(role: "user", content: "hi")],
+            temperature: 1.0,
+            topP: 0.95,
+            topK: 20,
+            minP: 0.05
+        )
+        let body = request.buildOpenAICompatibleRequestBody(streamEnabled: false, provider: provider)
+        XCTAssertEqual(body["temperature"] as? Double, 1.0)
+        XCTAssertEqual(body["top_p"] as? Double, 0.95)
+        XCTAssertEqual(body["top_k"] as? Int, 20)
+        XCTAssertEqual(body["min_p"] as? Double, 0.05)
+    }
+
+    func testBuilderOmitsUnsetSampling() {
+        let provider = self.provider(type: .openai, id: "openai", models: ["gpt-4o"])
+        let request = OpenAIChatRequest(
+            model: "openai/gpt-4o",
+            messages: [OpenAIChatMessage(role: "user", content: "hi")]
+        )
+        let body = request.buildOpenAICompatibleRequestBody(streamEnabled: false, provider: provider)
+        XCTAssertNil(body["top_k"], "top_k must not be sent when unset")
+        XCTAssertNil(body["min_p"], "min_p must not be sent when unset")
+    }
+
     func testBuilderWithoutProviderSendsModelAsIs() {
         let request = OpenAIChatRequest(
             model: "vendor/model",

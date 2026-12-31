@@ -19,7 +19,24 @@ public struct APIPerformanceMetrics: Identifiable, Codable, Sendable {
     public let errorMessage: String?
 
     public var totalTokens: Int { requestTokens + responseTokens }
+
+    /// Generation speed: output tokens per second over the decode phase only.
+    ///
+    /// This used to divide by `totalLatency`, which includes the time to first
+    /// token (prefill). For a response with a long prompt that reported e.g.
+    /// 58 tokens / 16.5 s = 3.5 t/s while the model was actually decoding at
+    /// 40 t/s - and on a multi-iteration tool turn the number also picked up
+    /// the whole turn's wall clock. The decode phase is `totalLatency -
+    /// timeToFirstToken`; that is the figure the provider reports (Splash's
+    /// "tok/s", llama.cpp's eval speed) and what other clients show.
     public var tokensPerSecond: Double {
+        let decodeSeconds = totalLatency - timeToFirstToken
+        guard decodeSeconds > 0.001 else { return 0 }
+        return Double(responseTokens) / decodeSeconds
+    }
+
+    /// End-to-end rate including prefill. Useful for throughput comparisons.
+    public var endToEndTokensPerSecond: Double {
         guard totalLatency > 0 else { return 0 }
         return Double(responseTokens) / totalLatency
     }

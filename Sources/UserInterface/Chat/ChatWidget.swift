@@ -124,6 +124,10 @@ public struct ChatWidget: View {
 
     @State var temperature: Double = 0.7
     @State var topP: Double = 1.0
+    /// Top-k sampling. 0 = off (not sent; provider default applies).
+    @State var topK: Int = 0
+    /// Min-p sampling. 0 = off (not sent; provider default applies).
+    @State var minP: Double = 0
     @State var maxTokens: Int? = 8192
     @State var maxMaxTokens: Int = 16384
     @State var contextWindowSize: Int = 4096
@@ -329,6 +333,14 @@ public struct ChatWidget: View {
             syncSettingsToConversation()
         }
         .onChange(of: topP) { _, _ in
+            guard !isLoadingConversationSettings else { return }
+            syncSettingsToConversation()
+        }
+        .onChange(of: topK) { _, _ in
+            guard !isLoadingConversationSettings else { return }
+            syncSettingsToConversation()
+        }
+        .onChange(of: minP) { _, _ in
             guard !isLoadingConversationSettings else { return }
             syncSettingsToConversation()
         }
@@ -708,6 +720,31 @@ public struct ChatWidget: View {
                 Slider(value: $topP, in: 0.0...1.0, step: 0.05)
                     .frame(width: 100)
                 Text("\(topP, specifier: "%.2f")")
+                    .font(.system(.caption, design: .monospaced))
+                    .frame(width: 30)
+            }
+
+            HStack(spacing: 8) {
+                Text("Top-K")
+                    .font(.caption)
+                    .frame(width: 80, alignment: .leading)
+                Slider(value: Binding(
+                    get: { Double(topK) },
+                    set: { topK = Int($0) }
+                ), in: 0...100, step: 1)
+                    .frame(width: 100)
+                Text(topK > 0 ? "\(topK)" : "off")
+                    .font(.system(.caption, design: .monospaced))
+                    .frame(width: 30)
+            }
+
+            HStack(spacing: 8) {
+                Text("Min-P")
+                    .font(.caption)
+                    .frame(width: 80, alignment: .leading)
+                Slider(value: $minP, in: 0.0...0.5, step: 0.01)
+                    .frame(width: 100)
+                Text(minP > 0 ? "\(minP, specifier: "%.2f")" : "off")
                     .font(.system(.caption, design: .monospaced))
                     .frame(width: 30)
             }
@@ -1285,6 +1322,11 @@ public struct ChatWidget: View {
         let loadedTopP = conversation.settings.topP
         topP = (loadedTopP.isNaN || loadedTopP.isInfinite || loadedTopP < 0.0 || loadedTopP > 1.0) ? 1.0 : loadedTopP
 
+        /// top_k/min_p: nil means "not set" (provider default applies).
+        topK = conversation.settings.topK ?? 0
+        let loadedMinP = conversation.settings.minP ?? 0
+        minP = (loadedMinP.isNaN || loadedMinP.isInfinite || loadedMinP < 0.0 || loadedMinP > 1.0) ? 0 : loadedMinP
+
         /// Validate maxTokens - treat nil, 0, or values below 1024 as "use default" (nil)
         /// This prevents broken responses when maxTokens is erroneously set to 0 or very low values
         let loadedMaxTokens = conversation.settings.maxTokens
@@ -1555,6 +1597,8 @@ public struct ChatWidget: View {
         conversation.settings.selectedModel = selectedModel
         conversation.settings.temperature = temperature
         conversation.settings.topP = topP
+        conversation.settings.topK = topK > 0 ? topK : nil
+        conversation.settings.minP = minP > 0 ? minP : nil
         conversation.settings.maxTokens = maxTokens
         conversation.settings.contextWindowSize = contextWindowSize
         conversation.settings.contextWindowOverride = contextWindowOverride
@@ -2240,6 +2284,14 @@ public struct ChatWidget: View {
             var firstTokenReceived = false
             var currentMessageContent = ""
             var chunkCountForLog = 0
+            /// Decode-phase timing for the message being streamed: when its
+            /// first delta arrived and when the latest one did. The decode
+            /// speed shown in the message gutter is message tokens over this
+            /// window - not tokens over the whole turn (which includes every
+            /// iteration's prefill and tool execution and reads ~6 t/s for a
+            /// model decoding at 40 t/s).
+            var messageDecodeFirstAt: Date?
+            var messageDecodeLastAt: Date?
 
             /// STREAMING TTS: Accumulate text until we have a complete sentence, then queue it
             var sentenceAccumulator = ""
@@ -2256,6 +2308,8 @@ public struct ChatWidget: View {
                             logger.debug("MESSAGE_ID_CHANGED: Switching from \(assistantMessageId!.uuidString.prefix(8)) to \(msgId.uuidString.prefix(8))")
                             /// Reset content accumulator for new message
                             currentMessageContent = ""
+                            messageDecodeFirstAt = nil
+                            messageDecodeLastAt = nil
                         } else {
                             logger.debug("STREAMING_START: Captured messageId=\(msgId.uuidString.prefix(8)) from chunk")
                         }
@@ -2415,6 +2469,8 @@ public struct ChatWidget: View {
                         /// Message finalization handled by AgentOrchestrator
                         /// ChatWidget just resets local tracker
                         currentMessageContent = ""
+                        messageDecodeFirstAt = nil
+                        messageDecodeLastAt = nil
 
                         logger.info("MESSAGE_TRANSITION: New message started due to type change (tool=\(lastToolProcessorMessage) → tool=\(isToolMessage))")
                     }
@@ -2453,6 +2509,13 @@ public struct ChatWidget: View {
                     }
 
                     fullResponse += content
+
+                    /// Decode window for this message (first delta .. latest delta).
+                    if !content.isEmpty {
+                        let now = Date()
+                        if messageDecodeFirstAt == nil { messageDecodeFirstAt = now }
+                        messageDecodeLastAt = now
+                    }
 
                     /// STREAMING TTS: Accumulate content and detect sentence boundaries
                     /// Queue complete sentences for immediate TTS while continuing to stream
@@ -2538,10 +2601,22 @@ public struct ChatWidget: View {
                     /// Create performance metrics for the message.
                     let messageMetrics: ConfigurationSystem.MessagePerformanceMetrics?
                     if let apiMetrics = metrics {
+                        /// Decode-phase speed for the message that was just
+                        /// streamed: its own tokens over the window from its
+                        /// first delta to its last. Falls back to the
+                        /// request-level figure when the window is unknown.
+                        let messageTokens = estimateTokenCount(for: currentMessageContent)
+                        var decodeTokensPerSecond = apiMetrics.tokensPerSecond
+                        if let firstAt = messageDecodeFirstAt, let lastAt = messageDecodeLastAt {
+                            let window = lastAt.timeIntervalSince(firstAt)
+                            if window > 0.05, messageTokens > 0 {
+                                decodeTokensPerSecond = Double(max(messageTokens - 1, 1)) / window
+                            }
+                        }
                         messageMetrics = ConfigurationSystem.MessagePerformanceMetrics(
-                            tokenCount: apiMetrics.responseTokens,
+                            tokenCount: messageTokens > 0 ? messageTokens : apiMetrics.responseTokens,
                             timeToFirstToken: apiMetrics.timeToFirstToken,
-                            tokensPerSecond: apiMetrics.tokensPerSecond,
+                            tokensPerSecond: decodeTokensPerSecond,
                             processingTime: processingTime
                         )
                     } else {

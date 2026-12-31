@@ -141,6 +141,16 @@ extension OpenAIChatRequest {
             requestBody["top_p"] = topP
         }
 
+        /// top_k / min_p: llama.cpp (and the OpenAI-compatible servers built
+        /// on it) read these from the request body. Other providers ignore
+        /// unknown fields, so sending them when set is safe.
+        if let topK = topK, topK > 0 {
+            requestBody["top_k"] = topK
+        }
+        if let minP = minP, minP > 0 {
+            requestBody["min_p"] = minP
+        }
+
         // Add thinking/reasoning configuration for providers that support it
         if let thinkingConfig = thinking ?? samConfig?.thinking {
             // Anthropic-style: thinking object with type and budget_tokens

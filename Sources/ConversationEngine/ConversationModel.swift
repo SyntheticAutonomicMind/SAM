@@ -59,6 +59,10 @@ public struct ConversationSettings: Codable, Sendable {
     public var selectedModel: String
     public var temperature: Double
     public var topP: Double
+    /// Top-k sampling (nil = not set, provider default applies).
+    public var topK: Int?
+    /// Min-p sampling (nil = not set, provider default applies).
+    public var minP: Double?
     public var maxTokens: Int?
     /// The context window the model reports (or the shared default), kept for display.
     public var contextWindowSize: Int
@@ -99,6 +103,8 @@ public struct ConversationSettings: Codable, Sendable {
         selectedModel: String = getDefaultModel(),
         temperature: Double = 0.7,
         topP: Double = 1.0,
+        topK: Int? = nil,
+        minP: Double? = nil,
         maxTokens: Int? = nil,
         contextWindowSize: Int = 8192,
         contextWindowOverride: Int? = nil,
@@ -119,6 +125,8 @@ public struct ConversationSettings: Codable, Sendable {
         self.selectedModel = selectedModel
         self.temperature = temperature
         self.topP = topP
+        self.topK = topK
+        self.minP = minP
         self.maxTokens = maxTokens
         self.contextWindowSize = contextWindowSize
         self.contextWindowOverride = contextWindowOverride
@@ -151,7 +159,7 @@ public struct ConversationSettings: Codable, Sendable {
     // MARK: - Custom Decoding for Backward Compatibility
 
     enum CodingKeys: String, CodingKey {
-        case selectedModel, temperature, topP, maxTokens, contextWindowSize, contextWindowOverride
+        case selectedModel, temperature, topP, topK, minP, maxTokens, contextWindowSize, contextWindowOverride
         case selectedSystemPromptId, workspacePromptIds
         case enableReasoning, enableTools
         case thinkingEffort
@@ -169,6 +177,8 @@ public struct ConversationSettings: Codable, Sendable {
         selectedModel = try container.decode(String.self, forKey: .selectedModel)
         temperature = try container.decode(Double.self, forKey: .temperature)
         topP = try container.decode(Double.self, forKey: .topP)
+        topK = try container.decodeIfPresent(Int.self, forKey: .topK)
+        minP = try container.decodeIfPresent(Double.self, forKey: .minP)
         maxTokens = try container.decodeIfPresent(Int.self, forKey: .maxTokens)
         contextWindowSize = try container.decode(Int.self, forKey: .contextWindowSize)
         contextWindowOverride = try container.decodeIfPresent(Int.self, forKey: .contextWindowOverride)

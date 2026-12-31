@@ -150,6 +150,62 @@ public enum ModelDefaults {
         family(forModel: model)?.maxOutputTokens
     }
 
+    // MARK: - Sampling recommendations
+
+    /// The sampling setup a model family publishes for its own recommended use.
+    public struct SamplingDefaults: Sendable, Equatable {
+        public let temperature: Double
+        public let topP: Double
+        public let topK: Int?
+        public let minP: Double?
+
+        public init(temperature: Double, topP: Double, topK: Int? = nil, minP: Double? = nil) {
+            self.temperature = temperature
+            self.topP = topP
+            self.topK = topK
+            self.minP = minP
+        }
+    }
+
+    /// A model family's sampling defaults, which differ between thinking and
+    /// non-thinking modes for hybrid-reasoning models.
+    public struct SamplingFamily: Sendable {
+        let patterns: [String]
+        public let thinking: SamplingDefaults
+        public let nonThinking: SamplingDefaults
+
+        init(_ patterns: [String], thinking: SamplingDefaults, nonThinking: SamplingDefaults) {
+            self.patterns = patterns
+            self.thinking = thinking
+            self.nonThinking = nonThinking
+        }
+    }
+
+    /// Families that publish recommended sampling parameters.
+    ///
+    /// Qwen's published recommendations (Qwen docs / HuggingFace / the
+    /// inference-engine guides): thinking mode temperature 1.0, top_p 0.95,
+    /// top_k 20, min_p 0.0; non-thinking temperature 0.7, top_p 0.8, top_k 20.
+    /// Lowering the temperature in thinking mode degrades reasoning quality.
+    public static let samplingFamilies: [SamplingFamily] = [
+        SamplingFamily(
+            ["qwen"],
+            thinking: SamplingDefaults(temperature: 1.0, topP: 0.95, topK: 20, minP: 0.0),
+            nonThinking: SamplingDefaults(temperature: 0.7, topP: 0.8, topK: 20, minP: 0.0)
+        )
+    ]
+
+    /// Recommended sampling defaults for `model` in its current mode, or nil
+    /// when the family has not published any.
+    public static func samplingDefaults(forModel model: String, thinking: Bool) -> SamplingDefaults? {
+        let name = bareModelName(model).lowercased()
+        guard !name.isEmpty else { return nil }
+        guard let family = samplingFamilies.first(where: { family in
+            family.patterns.contains { name.contains($0) }
+        }) else { return nil }
+        return thinking ? family.thinking : family.nonThinking
+    }
+
     /// Model id with any provider prefix removed.
     ///
     /// `github_copilot/gpt-4.1` -> `gpt-4.1`. Handles both the underscore and
