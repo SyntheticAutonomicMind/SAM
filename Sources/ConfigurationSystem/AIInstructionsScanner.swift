@@ -11,7 +11,12 @@ public class AIInstructionsScanner {
     /// Cache to avoid repeated file system scans
     private var cachedResults: [String: [DetectedAIInstructions]] = [:]
     private var cacheTimestamps: [String: Date] = [:]
-    private let cacheExpirationSeconds: TimeInterval = 5.0
+    /// Results are cached per workspace path. This used to be 5s, and the
+    /// prompt picker re-scans on every view render - so a session did a
+    /// filesystem scan (and two INFO log lines) every five seconds while
+    /// streaming, on the main thread. The instruction files change rarely;
+    /// a minute of staleness is fine.
+    private let cacheExpirationSeconds: TimeInterval = 60.0
 
     /// Known AI instruction file patterns.
     private let instructionFilePatterns: [(name: String, paths: [String])] = [
@@ -36,7 +41,7 @@ public class AIInstructionsScanner {
 
         var detected: [DetectedAIInstructions] = []
 
-        logger.info("Scanning workspace for AI instruction files: \(workspacePath.path)")
+        logger.debug("Scanning workspace for AI instruction files: \(workspacePath.path)")
 
         for pattern in instructionFilePatterns {
             for relativePath in pattern.paths {

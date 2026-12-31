@@ -8,6 +8,11 @@ import Logging
 /// Manages folders for conversation organization
 @MainActor
 public class FolderManager: ObservableObject {
+    /// Shared instance. Views that only read the folder list (the chat
+    /// toolbar) should reuse this instead of constructing a FolderManager per
+    /// view init - the initializer reads folders.json from disk.
+    public static let shared = FolderManager()
+
     @Published public private(set) var folders: [Folder] = []
     private let storageURL: URL
     private let logger = Logger(label: "com.sam.folders")

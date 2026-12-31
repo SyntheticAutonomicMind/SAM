@@ -112,16 +112,6 @@ extension AgentOrchestrator {
             loggerPrefix: "callLLM"
         )
 
-        /// AUTOMATIC CONTEXT RETRIEVAL (pinned + semantic search).
-        await appendContextRetrieval(
-            to: &messages,
-            conversation: conversation,
-            currentUserMessage: message,
-            iteration: iteration,
-            retrievedMessageIds: &retrievedMessageIds,
-            caller: "callLLM",
-            loggerPrefix: "callLLM"
-        )
 
         /// REMINDER INJECTION: Deferred to right before user message for better salience
         /// (VS Code Copilot pattern: inject todo context immediately before user query)
@@ -308,6 +298,25 @@ extension AgentOrchestrator {
 
         logger.debug("callLLM: Request has \(messages.count) messages (\(messagesToSend.count) conversation + \(internalMessages.count) internal)")
         logger.debug("callLLM: User sees \(conversation.messages.count) messages, LLM context uses \(messagesToSend.count) messages")
+
+        /// AUTOMATIC CONTEXT RETRIEVAL (pinned + semantic search), at the END
+        /// of the messages (tail churn only). A system message inserted after
+        /// the system prompt changes the prefix on every iteration that produces
+        /// retrieval, which costs a full re-prefill. Pinned messages already in
+        /// the transcript are not repeated.
+        let retrievedContext = await retrieveContextForPrompt(
+            conversation: conversation,
+            currentUserMessage: message,
+            iteration: iteration,
+            retrievedMessageIds: &retrievedMessageIds,
+            caller: "callLLM",
+            loggerPrefix: "callLLM",
+            sentContents: Set(messages.compactMap { $0.content })
+        )
+        if let retrievedContext {
+            messages.append(createSystemReminder(content: retrievedContext, model: model))
+            logger.debug("callLLM: Injected automatic context retrieval at END of messages (\(retrievedContext.count) chars)")
+        }
 
         /// CUSTOM INSTRUCTION INJECTION + ONE-TIME PERSIST
         /// Uses shared helper - models act on user-message content, ignore system prompt tail.
@@ -651,16 +660,6 @@ extension AgentOrchestrator {
             loggerPrefix: "callLLMStreaming"
         )
 
-        /// AUTOMATIC CONTEXT RETRIEVAL (pinned + semantic search).
-        await appendContextRetrieval(
-            to: &messages,
-            conversation: conversation,
-            currentUserMessage: message,
-            iteration: iteration,
-            retrievedMessageIds: &retrievedMessageIds,
-            caller: "callLLMStreaming",
-            loggerPrefix: "callLLMStreaming"
-        )
 
         /// Document import + memory reminders (shared with non-streaming path).
         appendImportAndMemoryReminders(
@@ -893,6 +892,24 @@ extension AgentOrchestrator {
 
         /// Claude models via GitHub Copilot/OpenRouter don't need tool result batching -
         /// those proxies handle Claude conversion internally and expect OpenAI format.
+
+        /// AUTOMATIC CONTEXT RETRIEVAL (pinned + semantic search), at the END
+        /// of the messages (tail churn only - a head insertion changes the
+        /// prefix every iteration and costs a full re-prefill). Pinned messages
+        /// already in the transcript are not repeated.
+        let retrievedContext = await retrieveContextForPrompt(
+            conversation: conversation,
+            currentUserMessage: message,
+            iteration: iteration,
+            retrievedMessageIds: &retrievedMessageIds,
+            caller: "callLLMStreaming",
+            loggerPrefix: "callLLMStreaming",
+            sentContents: Set(messages.compactMap { $0.content })
+        )
+        if let retrievedContext {
+            messages.append(createSystemReminder(content: retrievedContext, model: model))
+            logger.debug("callLLMStreaming: Injected automatic context retrieval at END of messages (\(retrievedContext.count) chars)")
+        }
 
         /// CUSTOM INSTRUCTION INJECTION + ONE-TIME PERSIST
         /// Uses shared helper - models act on user-message content, ignore system prompt tail.
@@ -1161,13 +1178,6 @@ extension AgentOrchestrator {
             /// Yield chunk with appropriate messageId to continuation for real-time UI update.
             continuation.yield(chunkWithMessageId)
 
-            /// DEBUG: Log chunk structure
-            if let delta = chunk.choices.first?.delta {
-                logger.debug("CHUNK_DEBUG: HAS delta, content=\(delta.content ?? "nil")")
-            } else {
-                logger.debug("CHUNK_DEBUG: NO delta, choices=\(chunk.choices.count)")
-            }
-
             /// Accumulate content.
             if let delta = chunk.choices.first?.delta {
                 if let content = delta.content {
@@ -1176,9 +1186,6 @@ extension AgentOrchestrator {
                     /// Get current accumulated content for this message
                     let currentAccumulated = accumulatedContentByMessageId[targetMessageId] ?? ""
                     let prevLength = currentAccumulated.count
-
-                    /// DEBUG: Check if targetMessageId is stable
-                    logger.debug("ACCUMULATE_DEBUG: msgId=\(targetMessageId.uuidString.prefix(8)) prevAcc=\(prevLength) newChunk=\(content.count)")
 
                     /// CRITICAL FIX: Claude sends cumulative deltas (full message so far), GPT sends incremental
                     let newAccumulated: String
@@ -1230,10 +1237,6 @@ extension AgentOrchestrator {
                     /// Store updated accumulated content for this message
                     accumulatedContentByMessageId[targetMessageId] = newAccumulated
 
-                    /// DEBUG: Always log accumulation to verify it's working
-                    let msgIdStr = String(targetMessageId.uuidString.prefix(8))
-                    logger.debug("ACCUMULATE: num=\(chunkCount) msgId=\(msgIdStr) chunkLen=\(content.count) accLen=\(newAccumulated.count)")
-
                     /// CRITICAL: Strip system-reminder tags DURING streaming (not just at end)
                     /// Apply to FULL accumulated content, then send full cleaned version to UI
                     var cleanedAccumulated = stripSystemReminders(from: newAccumulated)
@@ -1245,7 +1248,10 @@ extension AgentOrchestrator {
                     /// We handle both the standard <!--session:{"title":"..."}--> format and
                     /// the chunkId-prefixed variant.
                     let sessionCommentPattern = #"<!--[^>]*session:[^>]*-->"#
-                    if cleanedAccumulated.range(of: sessionCommentPattern, options: .regularExpression) != nil {
+                    /// Cheap substring guard: the regex ran over the whole
+                    /// accumulated text on every chunk.
+                    if cleanedAccumulated.contains("session:"),
+                       cleanedAccumulated.range(of: sessionCommentPattern, options: .regularExpression) != nil {
                         extractAndApplySessionName(from: cleanedAccumulated, conversationId: conversationId)
 
                         /// Strip all session-naming HTML comments so they don't flash in UI.

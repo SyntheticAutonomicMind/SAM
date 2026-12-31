@@ -18,15 +18,20 @@ extension AgentOrchestrator {
         currentUserMessage: String,
         iteration: Int = 0,
         caller: String = "UNKNOWN",
-        retrievedMessageIds: inout Set<UUID>
+        retrievedMessageIds: inout Set<UUID>,
+        sentContents: Set<String> = []
     ) async -> String? {
         logger.debug("AUTO_RETRIEVAL: Starting automatic context retrieval for conversation \(conversation.id) iteration \(iteration) - CALLED FROM: \(caller)")
 
         var contextParts: [String] = []
 
         /// Extract all pinned messages (guaranteed critical context) CRITICAL FIX Exclude messages that match the CURRENT user request ROOT CAUSE: For new conversations, current user message gets auto-pinned (first 3 messages) PROBLEM: Phase 1 retrieves current message as "past context" → LLM sees it twice → thinks already addressed SOLUTION: Only retrieve pinned messages that are NOT the current request.
+        /// Also skip pinned messages that are already in the transcript being
+        /// sent - re-sending a copy of a message the model can already see is
+        /// pure token duplication (the block fired on every iteration after the
+        /// user message was auto-pinned).
         let pinnedMessages = conversation.messages.filter {
-            $0.isPinned && $0.content != currentUserMessage
+            $0.isPinned && $0.content != currentUserMessage && !sentContents.contains($0.content)
         }
         if !pinnedMessages.isEmpty {
             logger.debug("AUTO_RETRIEVAL: Found \(pinnedMessages.count) pinned messages (excluding current request)")

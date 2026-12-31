@@ -722,7 +722,7 @@ public class SystemPromptManager: ObservableObject {
         /// Convert detected instructions to system prompt configurations.
         workspaceConfigurations = detectedInstructions.map { $0.toSystemPromptConfiguration() }
 
-        configLogger.info("Updated workspace configurations: \(workspaceConfigurations.count) AI instruction files detected")
+        configLogger.debug("Updated workspace configurations: \(workspaceConfigurations.count) AI instruction files detected")
     }
 
     // MARK: - Persistence

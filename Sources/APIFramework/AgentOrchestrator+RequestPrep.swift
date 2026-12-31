@@ -215,29 +215,54 @@ extension AgentOrchestrator {
 
     // MARK: - Automatic context retrieval
 
-    /// Run the semantic-search based context retrieval (pinned + relevant memories)
-    /// and append the result as a system message. The retrievedMessageIds inout
-    /// parameter is updated to prevent the same message from being re-injected on
-    /// subsequent iterations.
-    func appendContextRetrieval(
-        to messages: inout [OpenAIChatMessage],
+    /// The index of the last user message that is the user's own text.
+    ///
+    /// Ephemeral `<system-reminder>` messages (continuation nudges, todo
+    /// guards, memory reminders) are appended to the tail every iteration.
+    /// Injecting the dynamic context into one of those instead of the user's
+    /// message moves the block between iterations, which invalidates the
+    /// provider's cached prompt prefix - every iteration then re-prefills the
+    /// whole request. The user's own message is the same object every
+    /// iteration, so the block stays where it was last sent.
+    func lastUserContentIndex(in messages: [OpenAIChatMessage]) -> Int? {
+        let contentIndex = messages.lastIndex { msg in
+            guard msg.role == "user" else { return false }
+            return !(msg.content ?? "").hasPrefix("<system-reminder>")
+        }
+        /// Degenerate case: only reminders present. Fall back to the last user message.
+        return contentIndex ?? messages.lastIndex(where: { $0.role == "user" })
+    }
+
+    /// Run the semantic-search based context retrieval (pinned + relevant memories).
+    ///
+    /// Returns the retrieved text instead of appending it, so callers can place
+    /// it at the tail of the request (with the other per-iteration reminders).
+    /// A system message inserted after the system prompt changes the prefix on
+    /// every iteration that produces retrieval, which costs a full re-prefill;
+    /// an appended reminder only churns the tail. The retrievedMessageIds inout
+    /// parameter is updated to prevent the same message from being re-injected
+    /// on subsequent iterations.
+    func retrieveContextForPrompt(
         conversation: ConversationModel,
         currentUserMessage: String,
         iteration: Int,
         retrievedMessageIds: inout Set<UUID>,
         caller: String,
-        loggerPrefix: String
-    ) async {
-        if let retrievedContext = await retrieveRelevantContext(
+        loggerPrefix: String,
+        sentContents: Set<String> = []
+    ) async -> String? {
+        let retrievedContext = await retrieveRelevantContext(
             conversation: conversation,
             currentUserMessage: currentUserMessage,
             iteration: iteration,
             caller: caller,
-            retrievedMessageIds: &retrievedMessageIds
-        ) {
-            messages.append(OpenAIChatMessage(role: "system", content: retrievedContext))
-            logger.debug("\(loggerPrefix): Added automatic context retrieval (\(retrievedContext.count) chars)")
+            retrievedMessageIds: &retrievedMessageIds,
+            sentContents: sentContents
+        )
+        if let retrievedContext {
+            logger.debug("\(loggerPrefix): Retrieved automatic context (\(retrievedContext.count) chars) for tail injection")
         }
+        return retrievedContext
     }
 
     // MARK: - Reminders
@@ -301,7 +326,7 @@ extension AgentOrchestrator {
         }
 
         // Ephemeral injection into last user message.
-        if let lastUserIndex = messages.lastIndex(where: { $0.role == "user" }) {
+        if let lastUserIndex = lastUserContentIndex(in: messages) {
             let existingContent = messages[lastUserIndex].content ?? ""
             if !existingContent.contains(customInstructionText.prefix(100)) {
                 let injectedContent = existingContent + "\n\n<userContext>\n\(customInstructionText)\n</userContext>"
@@ -321,7 +346,7 @@ extension AgentOrchestrator {
         loggerPrefix: String
     ) {
         guard !dynamicContext.isEmpty else { return }
-        guard let lastUserIndex = messages.lastIndex(where: { $0.role == "user" }) else {
+        guard let lastUserIndex = lastUserContentIndex(in: messages) else {
             logger.warning("\(loggerPrefix): No user message found for dynamic context injection")
             return
         }

@@ -180,7 +180,7 @@ public struct ChatWidget: View {
 
     /// Todo list manager (shared singleton)
     @ObservedObject var todoManager = TodoManager.shared
-    let cachedFolderManager = FolderManager()
+    let cachedFolderManager = FolderManager.shared
 
     /// Memory management - Session Intelligence.
     @State var showingMemoryPanel = false
@@ -2239,6 +2239,7 @@ public struct ChatWidget: View {
             /// Process streaming response - incremental delta pattern STREAMING ARCHITECTURE: Incremental delta appending where delta.content contains only incremental text to append (not cumulative).
             var firstTokenReceived = false
             var currentMessageContent = ""
+            var chunkCountForLog = 0
 
             /// STREAMING TTS: Accumulate text until we have a complete sentence, then queue it
             var sentenceAccumulator = ""
@@ -2262,10 +2263,15 @@ public struct ChatWidget: View {
                     }
                 }
 
-                /// Log chunk arrival time for debugging handshake timing with microsecond precision
-                let ts = Date().timeIntervalSince1970
-                let microseconds = Int(ts * 1_000_000)
-                logger.debug("TS:\(microseconds) CHUNK_ARRIVAL: processId=\(processId) chunkId=\(chunk.id)")
+                /// Chunk arrival timing was logged per chunk (one debug line each,
+                /// ~500 lines per reply). Only the first chunk matters for
+                /// time-to-first-token, so log that one.
+                if chunkCountForLog == 0 {
+                    let ts = Date().timeIntervalSince1970
+                    let microseconds = Int(ts * 1_000_000)
+                    logger.debug("TS:\(microseconds) CHUNK_ARRIVAL: processId=\(processId) chunkId=\(chunk.id)")
+                }
+                chunkCountForLog += 1
 
                 /// Check if task was cancelled.
                 if Task.isCancelled {
