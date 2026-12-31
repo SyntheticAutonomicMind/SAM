@@ -130,7 +130,7 @@ final class SystemPromptConfigurationTests: XCTestCase {
         let text = componentContent(title: "Tool Usage", in: samDefault())
         XCTAssertTrue(text.contains("tools[] schema"), "Tool Usage must point at the tools[] schema as the source of truth.")
         XCTAssertTrue(text.contains("Pick the smallest tool that fits"), "Tool Usage must state the tool-selection rule.")
-        XCTAssertTrue(text.contains("Available Tools"), "Tool Usage must point at the Available Tools listing.")
+        XCTAssertTrue(text.contains("tools[] descriptions"), "Tool Usage must point at the tools[] descriptions.")
     }
 
     func testToolUsageHasMathMandate() {

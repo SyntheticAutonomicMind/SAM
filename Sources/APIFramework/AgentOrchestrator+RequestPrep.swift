@@ -72,24 +72,11 @@ extension AgentOrchestrator {
 
         var dynamicContext = "CONVERSATION_ID: \(conversationId.uuidString)"
 
-        if toolsEnabled {
-            // memory_operations only exposed to conversations in a shared topic.
-            let isSharedTopic = conversation.settings.useSharedData
-                && conversation.settings.sharedTopicId != nil
-                && conversation.settings.sharedTopicName != nil
-            let tools = conversationManager.mcpManager.getAvailableTools()
-                .filter { $0.name != "memory_operations" || isSharedTopic }
-            if !tools.isEmpty {
-                /// Use the hand-curated ToolPromptSummary registry instead of truncating
-                /// the first line of `tool.description`. Truncation hid routing guidance
-                /// from the model (e.g. why web_operations has serpapi vs web_search vs
-                /// scrape) and made it impossible to surface consistent summaries across
-                /// the prompt. The registry is the single source of truth for what the
-                /// model sees as a one-line tool description.
-                let toolNames = tools.map { $0.name }
-                dynamicContext += "\n\n" + ToolPromptSummaryRegistry.shared.renderListing(for: toolNames)
-            }
-        }
+        /// v31: the "## Available Tools" listing is no longer injected. The tools[]
+        /// array sent with every request already carries each tool's name and
+        /// description; a second hand-curated listing duplicated it, changed the
+        /// dynamic block every time the tool set changed, and cost ~290 tokens per
+        /// turn (plus a per-turn prefix churn source).
 
         if toolsEnabled {
             let effectiveWorkingDir = conversationManager.getEffectiveWorkingDirectory(for: conversation)

@@ -8,8 +8,8 @@ import Foundation
 /// v30. The v29 prompt was 14 components / 18,808 characters (~4.7k tokens),
 /// and the v28 prompt before it was 45,852 characters. Measured against what
 /// the tools and schemas now carry (per-tool schemas are the source of truth
-/// for operations and parameters; the `Available Tools` listing gives the
-/// one-liners), the remaining prompt was still mostly rule-by-rule restatement
+/// for operations and parameters), the remaining prompt was still mostly
+/// rule-by-rule restatement
 /// and step lists written for an earlier generation of models.
 ///
 /// v30 keeps one line per behaviour that has actually gone wrong in
@@ -76,7 +76,7 @@ public enum SAMPromptComponents {
     private static let toolUsage_v30: String = """
     ## Tool Usage
 
-    Use the tools in the tools[] schema and provide every required parameter. Pick the smallest tool that fits (see the Available Tools listing). Describe actions to the user in natural language - never say the name of a tool ("I'll use the file_operations tool"). For any arithmetic or unit conversion use math_operations - never do mental math.
+    Use the tools in the tools[] schema and provide every required parameter. Pick the smallest tool that fits (see the tools[] descriptions). Describe actions to the user in natural language - never say the name of a tool ("I'll use the file_operations tool"). For any arithmetic or unit conversion use math_operations - never do mental math.
 
     Never state a specific price, rating, review count, URL, address, or availability that did not come from a tool call in this turn - call the tool or remove the specific. "I already searched this session" does not cover a new question. Describing a tool action without calling the tool is fabrication: if the response says "Let me search" or "I'll compute", the same turn must contain that call. Present tool output as returned - do not paraphrase numbers or reorder lists.
     """
