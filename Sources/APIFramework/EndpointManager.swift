@@ -331,6 +331,14 @@ public class EndpointManager: ObservableObject {
         ownerProvider(forModel: modelId)?.deployment
     }
 
+    /// The retry count configured on the provider that owns `modelId`, if any.
+    ///
+    /// Used by the orchestrator to honour a per-provider `retryCount` instead of
+    /// the global `RetryPolicy.default`.
+    public func retryCount(forModel modelId: String) -> Int? {
+        ownerProvider(forModel: modelId)?.config.retryCount
+    }
+
     /// Process NON-STREAMING chat completion (INTERNAL USE ONLY) ERROR: WARNING: This is for internal tool processing only, NOT user-facing responses SAM uses streaming-first architecture - user responses should use processStreamingChatCompletion.
     public func processChatCompletion(_ request: OpenAIChatRequest) async throws -> ServerOpenAIChatResponse {
         let requestId = UUID().uuidString.prefix(8)
@@ -467,6 +475,23 @@ public class EndpointManager: ObservableObject {
 
     // MARK: - Provider Management
 
+    /// Whether a saved configuration is eligible to be instantiated as a provider.
+    ///
+    /// Single source of truth shared by `setupProviders()` and
+    /// `reloadProviderConfigurations()`. The two paths used to disagree: launch
+    /// gated saved providers on authentication, while a reload created every
+    /// saved id unconditionally, so providers appeared after the first save
+    /// that had never been present at launch.
+    ///
+    /// A provider is created iff it does not require a key, or a key is present,
+    /// or (GitHub Copilot only) the user is signed in via the device flow.
+    public static func shouldCreateProvider(for config: ProviderConfiguration) -> Bool {
+        let providerType = config.providerType
+        guard providerType.requiresApiKey else { return true }
+        if let apiKey = config.apiKey, !apiKey.isEmpty { return true }
+        return providerType == .githubCopilot && CopilotTokenStore.shared.isSignedIn
+    }
+
     private func setupProviders() async {
         logger.debug("Setting up AI providers")
 
@@ -488,12 +513,8 @@ public class EndpointManager: ObservableObject {
                 config.apiKey = await CredentialStore.shared.providerAPIKey(for: providerId)
             }
 
-            /// Only create provider if it has API key or doesn't require one.
-            /// GitHub Copilot also accepts device flow tokens from CopilotTokenStore.
-            let requiresKey = providerType.requiresApiKey
-            let hasAuth = config.apiKey != nil ||
-                (providerType == .githubCopilot && CopilotTokenStore.shared.isSignedIn)
-            if !requiresKey || hasAuth {
+            /// Only create provider if it passes the shared authentication predicate.
+            if Self.shouldCreateProvider(for: config) {
                 providers[providerId] = createProvider(type: providerType, config: config)
                 logger.debug("Provider \(providerId) loaded with \(config.models.count) models (enabled: \(config.isEnabled))")
             } else {
@@ -516,10 +537,7 @@ public class EndpointManager: ObservableObject {
                     if enrichedConfig.apiKey == nil {
                         enrichedConfig.apiKey = await CredentialStore.shared.providerAPIKey(for: savedProviderId)
                     }
-                    let requiresKey = enrichedConfig.providerType.requiresApiKey
-                    let hasAuth = enrichedConfig.apiKey != nil ||
-                        (enrichedConfig.providerType == .githubCopilot && CopilotTokenStore.shared.isSignedIn)
-                    if !requiresKey || hasAuth {
+                    if Self.shouldCreateProvider(for: enrichedConfig) {
                         providers[savedProviderId] = createProvider(type: enrichedConfig.providerType, config: enrichedConfig)
                         providerConfigs[savedProviderId] = enrichedConfig
                         logger.debug("Loaded saved provider \(savedProviderId) with \(enrichedConfig.models.count) models")
@@ -968,6 +986,12 @@ public class EndpointManager: ObservableObject {
     }
 
     /// Reload provider configurations from UserDefaults Call this when provider configurations are updated from the preferences CRITICAL PATTERN: This method ensures consistency between API server and UI components.
+    ///
+    /// Tears down every provider and rebuilds from saved configurations. Prefer
+    /// the targeted `reloadProvider(id:)` / `removeProvider(id:)` when only one
+    /// provider changed - this path replaces all provider instances, which
+    /// cancels in-flight requests that hold the old ones and rereads every
+    /// credential.
     public func reloadProviderConfigurations() async {
         logger.debug("Reloading provider configurations...")
 
@@ -995,16 +1019,16 @@ public class EndpointManager: ObservableObject {
                 finalConfig.apiKey = await CredentialStore.shared.providerAPIKey(for: providerId)
             }
 
-            /// Only create provider if it has API key or doesn't require one.
-            /// GitHub Copilot also accepts device flow tokens from CopilotTokenStore.
-            let requiresKey = providerType.requiresApiKey
-            let hasAuth = finalConfig.apiKey != nil ||
-                (providerType == .githubCopilot && CopilotTokenStore.shared.isSignedIn)
-            if !requiresKey || hasAuth {
-                providers[providerId] = createProvider(type: providerType, config: finalConfig)
-                providerConfigs[providerId] = finalConfig
-                logger.debug("Recreated provider \(providerId) with updated configuration")
+            /// Same predicate as launch, so a reload can never create a provider
+            /// that setupProviders() would have skipped (or vice versa).
+            guard Self.shouldCreateProvider(for: finalConfig) else {
+                logger.debug("Skipping provider \(providerId) - requires API key")
+                continue
             }
+
+            providers[providerId] = createProvider(type: providerType, config: finalConfig)
+            providerConfigs[providerId] = finalConfig
+            logger.debug("Recreated provider \(providerId) with updated configuration")
         }
 
         /// Also check saved_provider_ids for any custom provider IDs.
@@ -1021,6 +1045,10 @@ public class EndpointManager: ObservableObject {
                     var enrichedConfig = config
                     if enrichedConfig.apiKey == nil {
                         enrichedConfig.apiKey = await CredentialStore.shared.providerAPIKey(for: savedProviderId)
+                    }
+                    guard Self.shouldCreateProvider(for: enrichedConfig) else {
+                        logger.debug("Skipping saved provider \(savedProviderId) - requires API key")
+                        continue
                     }
                     providers[savedProviderId] = createProvider(type: enrichedConfig.providerType, config: enrichedConfig)
                     providerConfigs[savedProviderId] = enrichedConfig
@@ -1040,6 +1068,84 @@ public class EndpointManager: ObservableObject {
         /// Post notification so UI components can update their model lists This enables hot-reloading without requiring SAM restart.
         NotificationCenter.default.post(name: .endpointManagerDidReloadProviders, object: self)
         logger.debug("Posted endpointManagerDidReloadProviders notification")
+    }
+
+    /// Recreate a single provider from its saved configuration.
+    ///
+    /// Targeted replacement for `reloadProviderConfigurations()` after saving
+    /// one provider: only that provider's instance is swapped, leaving every
+    /// other provider (and its in-flight requests) untouched.
+    ///
+    /// - Parameter id: The provider identifier to reload.
+    public func reloadProvider(id: String) async {
+        logger.debug("Reloading single provider: \(id)")
+
+        guard var config = loadProviderConfiguration(for: id) else {
+            logger.warning("No saved configuration for provider \(id); leaving existing instance in place")
+            return
+        }
+
+        /// Fetch API key from CredentialStore (Keychain) if not in config.
+        if config.apiKey == nil {
+            config.apiKey = await CredentialStore.shared.providerAPIKey(for: id)
+        }
+
+        guard Self.shouldCreateProvider(for: config) else {
+            /// The provider is no longer eligible (e.g. the user cleared its API
+            /// key or signed out of Copilot). Drop the existing instance so the
+            /// change takes effect now: this function used to return early and
+            /// leave the previous instance - and its deleted key - live until the
+            /// next launch.
+            logger.warning("Provider \(id) not created - requires API key; removing existing instance")
+            providers.removeValue(forKey: id)
+            providerConfigs.removeValue(forKey: id)
+            postModelListChanged()
+            return
+        }
+
+        providerConfigs[id] = config
+        providers[id] = createProvider(type: config.providerType, config: config)
+        logger.debug("Reloaded provider \(id) with \(config.models.count) models")
+
+        postModelListChanged()
+    }
+
+    /// Remove a single provider by identifier.
+    ///
+    /// Targeted replacement for `reloadProviderConfigurations()` after deleting
+    /// one provider. Also drops the id from `saved_provider_ids` so the next
+    /// launch does not try to recreate it.
+    ///
+    /// - Parameter id: The provider identifier to remove.
+    public func removeProvider(id: String) {
+        logger.debug("Removing provider: \(id)")
+
+        providers.removeValue(forKey: id)
+        providerConfigs.removeValue(forKey: id)
+
+        /// Drop the id from the saved-id list (UserDefaults array).
+        var savedIds = UserDefaults.standard.stringArray(forKey: "saved_provider_ids") ?? []
+        if savedIds.contains(id) {
+            savedIds.removeAll { $0 == id }
+            UserDefaults.standard.set(savedIds, forKey: "saved_provider_ids")
+            logger.debug("Removed \(id) from saved_provider_ids")
+        }
+
+        logger.debug("Provider \(id) removed")
+
+        postModelListChanged()
+    }
+
+    /// Notify observers after a single provider changed.
+    ///
+    /// `ModelListManager` - the model picker's source of truth - listens for
+    /// `endpointManagerDidUpdateModels`; the full reload posts both this and
+    /// `endpointManagerDidReloadProviders`. The targeted paths used to post only
+    /// the latter (which has no observers), so the picker stayed stale until the
+    /// next full reload.
+    private func postModelListChanged() {
+        NotificationCenter.default.post(name: .endpointManagerDidUpdateModels, object: self)
+        NotificationCenter.default.post(name: .endpointManagerDidReloadProviders, object: self)
     }
 }
 

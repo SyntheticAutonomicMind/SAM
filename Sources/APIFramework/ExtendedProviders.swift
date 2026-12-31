@@ -43,6 +43,7 @@ public class DeepSeekProvider: AIProvider {
 
         let urlRequest = try RemoteProviderHTTP.buildChatCompletionRequest(
             baseURL: baseURL, apiKey: apiKey, requestBody: requestBody,
+            customHeaders: config.customHeaders,
             timeoutSeconds: config.timeoutSeconds
         )
 
@@ -150,6 +151,7 @@ public class MiniMaxProvider: AIProvider {
         urlRequest.httpMethod = "POST"
         urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
         urlRequest.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        RemoteProviderHTTP.applyCustomHeaders(config.customHeaders, to: &urlRequest)
 
         /// The id on the wire: the provider's own prefix removed, vendor ids kept.
         let modelForAPI = ModelRouting.apiModelName(
@@ -678,6 +680,7 @@ public class MiniMaxProvider: AIProvider {
         urlRequest.httpMethod = "POST"
         urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
         urlRequest.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        RemoteProviderHTTP.applyCustomHeaders(config.customHeaders, to: &urlRequest)
 
         /// The id on the wire: the provider's own prefix removed, vendor ids kept.
         let modelForAPI = ModelRouting.apiModelName(
@@ -1299,6 +1302,7 @@ public class GeminiProvider: AIProvider {
         var urlRequest = URLRequest(url: url)
         urlRequest.httpMethod = "POST"
         urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        RemoteProviderHTTP.applyCustomHeaders(config.customHeaders, to: &urlRequest)
 
         /// Convert OpenAI format to Gemini format using converter
         let conversionResult = GeminiMessageConverter.convert(messages: request.messages)
@@ -1662,6 +1666,7 @@ public class OllamaCloudProvider: AIProvider {
 
         let urlRequest = try RemoteProviderHTTP.buildChatCompletionRequest(
             baseURL: baseURL, apiKey: apiKey, requestBody: requestBody,
+            customHeaders: config.customHeaders,
             timeoutSeconds: config.timeoutSeconds
         )
 
@@ -1725,6 +1730,7 @@ public class CheaperInferenceProvider: AIProvider {
 
         let urlRequest = try RemoteProviderHTTP.buildChatCompletionRequest(
             baseURL: baseURL, apiKey: apiKey, requestBody: requestBody,
+            customHeaders: config.customHeaders,
             timeoutSeconds: config.timeoutSeconds
         )
 
@@ -1789,6 +1795,7 @@ public class MartLLMProvider: AIProvider {
 
         let urlRequest = try RemoteProviderHTTP.buildChatCompletionRequest(
             baseURL: baseURL, apiKey: apiKey, requestBody: requestBody,
+            customHeaders: config.customHeaders,
             timeoutSeconds: config.timeoutSeconds
         )
 
@@ -1900,6 +1907,7 @@ public class ZAIProvider: AIProvider {
 
         let urlRequest = try RemoteProviderHTTP.buildChatCompletionRequest(
             baseURL: baseURL, apiKey: apiKey, requestBody: requestBody,
+            customHeaders: config.customHeaders,
             timeoutSeconds: config.timeoutSeconds
         )
 

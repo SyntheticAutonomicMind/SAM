@@ -35,6 +35,7 @@ public class OpenAIProvider: AIProvider {
 
         let urlRequest = try RemoteProviderHTTP.buildChatCompletionRequest(
             baseURL: baseURL, apiKey: apiKey, requestBody: requestBody,
+            customHeaders: config.customHeaders,
             timeoutSeconds: config.timeoutSeconds
         )
 

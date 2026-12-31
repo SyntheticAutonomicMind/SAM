@@ -65,11 +65,7 @@ public struct RemoteProviderHTTP {
         }
 
         // Apply custom headers after defaults (can override).
-        if let customHeaders = customHeaders {
-            for (key, value) in customHeaders {
-                urlRequest.setValue(value, forHTTPHeaderField: key)
-            }
-        }
+        Self.applyCustomHeaders(customHeaders, to: &urlRequest)
 
         do {
             urlRequest.httpBody = try deterministicJSONData(from: requestBody)
@@ -81,6 +77,19 @@ public struct RemoteProviderHTTP {
         urlRequest.timeoutInterval = max(configuredTimeout, minimumTimeout)
 
         return urlRequest
+    }
+
+    /// Apply user-configured custom headers to a request.
+    ///
+    /// Providers that build their `URLRequest` by hand (instead of going through
+    /// `buildChatCompletionRequest`) call this so `config.customHeaders` is
+    /// honoured everywhere. Applied after the defaults, so a custom header can
+    /// override e.g. `Authorization` or `Content-Type`.
+    public static func applyCustomHeaders(_ headers: [String: String]?, to request: inout URLRequest) {
+        guard let headers = headers else { return }
+        for (key, value) in headers {
+            request.setValue(value, forHTTPHeaderField: key)
+        }
     }
 
     /// Execute a chat completion HTTP request and decode the response.

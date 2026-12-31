@@ -46,6 +46,9 @@ public class OpenRouterProvider: AIProvider {
         urlRequest.setValue(httpReferer, forHTTPHeaderField: "HTTP-Referer")
         urlRequest.setValue(appTitle, forHTTPHeaderField: "X-Title")
 
+        /// Apply any user-configured custom headers (can override defaults above).
+        RemoteProviderHTTP.applyCustomHeaders(config.customHeaders, to: &urlRequest)
+
         let configuredTimeout = TimeInterval(config.timeoutSeconds ?? 300)
         urlRequest.timeoutInterval = max(configuredTimeout, 300)
 
@@ -211,11 +214,7 @@ public class OpenRouterProvider: AIProvider {
 
 
         /// Apply any user-configured custom headers (can override defaults above).
-        if let customHeaders = config.customHeaders {
-            for (key, value) in customHeaders {
-                urlRequest.setValue(value, forHTTPHeaderField: key)
-            }
-        }
+        RemoteProviderHTTP.applyCustomHeaders(config.customHeaders, to: &urlRequest)
 
         /// Create request body using shared builder (includes tools, tool_calls, tool_call_id).
         /// Enable cache_control for OpenRouter prompt caching support.

@@ -29,6 +29,7 @@ public class ApiRouteProvider: AIProvider {
             baseURL: baseURL,
             apiKey: apiKey.trimmingCharacters(in: .whitespacesAndNewlines),
             requestBody: requestBody,
+            customHeaders: config.customHeaders,
             timeoutSeconds: config.timeoutSeconds
         )
         return try await RemoteProviderHTTP.executeChatCompletion(

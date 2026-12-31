@@ -24,6 +24,25 @@ fileprivate extension String {
 
 extension AgentOrchestrator {
 
+    /// Retry policy for a model's provider, honouring the provider's configured
+    /// `retryCount` when set. Backoff delays stay the default's; only the retry
+    /// budget changes. Falls back to `RetryPolicy.default` when the provider has
+    /// no configured retry count.
+    @MainActor
+    func retryPolicyForModel(_ model: String) -> RetryPolicy {
+        guard let configuredRetries = endpointManager.retryCount(forModel: model),
+              configuredRetries >= 0 else {
+            return .default
+        }
+        let defaultPolicy = RetryPolicy.default
+        return RetryPolicy(
+            maxRetries: configuredRetries,
+            backoffDelays: defaultPolicy.backoffDelays,
+            retryableHTTPCodes: defaultPolicy.retryableHTTPCodes,
+            retryableURLErrorCodes: defaultPolicy.retryableURLErrorCodes
+        )
+    }
+
     /// Calls the LLM via EndpointManager (bypasses SAM 1.0 feedback loop).
     @MainActor
     func callLLM(
@@ -394,7 +413,10 @@ extension AgentOrchestrator {
         logger.debug("callLLM: Calling EndpointManager.processChatCompletion() with retry policy")
 
         /// Wrap API call with retry policy for transient network errors Prevents conversation loss on timeout/network issues (exponential backoff: 2s/4s/6s).
-        let retryPolicy = RetryPolicy.default
+        ///
+        /// When the model's provider configures a retry count, honour it instead
+        /// of the global default (backoff delays stay the default's).
+        let retryPolicy = retryPolicyForModel(finalRequest.model)
         let response = try await retryPolicy.execute(
             operation: { [self] in
                 try await self.endpointManager.processChatCompletion(finalRequest)

@@ -47,6 +47,7 @@ public class RemoteLlamaProvider: AIProvider {
         urlRequest.httpMethod = "POST"
         urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
         addAuthHeader(to: &urlRequest)
+        RemoteProviderHTTP.applyCustomHeaders(config.customHeaders, to: &urlRequest)
 
         // Build request using shared builder with deterministic serialization and cache_control
         let requestBody = request.buildOpenAICompatibleRequestBody(cacheControl: true, provider: config)
@@ -105,6 +106,7 @@ public class RemoteLlamaProvider: AIProvider {
         urlRequest.httpMethod = "POST"
         urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
         addAuthHeader(to: &urlRequest)
+        RemoteProviderHTTP.applyCustomHeaders(config.customHeaders, to: &urlRequest)
 
         // Build request with streaming enabled, deterministic serialization, and cache_control
         let requestBody = request.buildOpenAICompatibleRequestBody(streamEnabled: true, cacheControl: true, provider: config)

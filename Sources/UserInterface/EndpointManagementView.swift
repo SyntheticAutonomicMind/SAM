@@ -238,8 +238,10 @@ struct EndpointManagementView: View {
             /// Save provider-specific last-used settings for auto-population.
             saveProviderDefaults(for: provider.providerType, from: provider)
 
-            /// Notify EndpointManager to reload configurations.
-            await endpointManager.reloadProviderConfigurations()
+            /// Recreate only this provider. A full reloadProviderConfigurations()
+            /// here would tear down every provider instance, killing in-flight
+            /// requests and rereading all credentials.
+            await endpointManager.reloadProvider(id: provider.providerId)
         }
     }
 
@@ -273,8 +275,10 @@ struct EndpointManagementView: View {
 
         providers.removeAll { $0.providerId == provider.providerId }
 
-        /// Notify EndpointManager to reload configurations.
-        await endpointManager.reloadProviderConfigurations()
+        /// Remove only this provider (drops it from providers/providerConfigs and
+        /// from saved_provider_ids). A full reloadProviderConfigurations() here
+        /// would tear down every provider instance.
+        endpointManager.removeProvider(id: provider.providerId)
     }
 
     /// Get help text for API key field based on provider type.
@@ -485,6 +489,8 @@ struct ProviderConfigurationSheet: View {
     @State private var apiKey: String = ""
     @State private var baseURL: String = ""
     @State private var models: String = ""
+    @State private var timeoutSeconds: Int = 300
+    @State private var retryCount: Int = 2
 
     /// Connection testing state (no advanced settings — model data and ChatWidget handle those).
     @State private var testingConnection = false
@@ -671,6 +677,33 @@ struct ProviderConfigurationSheet: View {
                                         .foregroundColor(.secondary)
                                 }
                             }
+
+                            /// Advanced settings the sheet owns. Everything else on the
+                            /// saved config (maxTokens, temperature, customHeaders) is
+                            /// preserved on edit - see saveProvider().
+                            HStack(spacing: 16) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("Timeout (seconds)")
+                                        .font(.headline)
+                                    TextField("Timeout", value: $timeoutSeconds, format: .number)
+                                        .textFieldStyle(.roundedBorder)
+                                        .frame(width: 120)
+                                    Text("Default: 300")
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                }
+
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("Retry count")
+                                        .font(.headline)
+                                    TextField("Retry count", value: $retryCount, format: .number)
+                                        .textFieldStyle(.roundedBorder)
+                                        .frame(width: 120)
+                                    Text("Default: 2")
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                }
+                            }
                         }
                         .padding()
                     }
@@ -749,12 +782,16 @@ struct ProviderConfigurationSheet: View {
             apiKey = provider.apiKey ?? ""
             baseURL = provider.baseURL ?? ""
             models = provider.models.joined(separator: ", ")
+            timeoutSeconds = provider.timeoutSeconds ?? 300
+            retryCount = provider.retryCount ?? 2
         } else {
             /// Initialize with defaults for new provider.
             let timestamp = Int(Date().timeIntervalSince1970)
             providerId = "\(providerType.defaultIdentifier)-\(timestamp)"
             baseURL = providerType.defaultBaseURL ?? ""
             models = providerType.defaultModels.joined(separator: ", ")
+            timeoutSeconds = 300
+            retryCount = 2
         }
     }
 
@@ -1042,13 +1079,36 @@ struct ProviderConfigurationSheet: View {
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
 
-        var config = ProviderConfiguration(
-            providerId: providerId,
-            providerType: providerType,
-            isEnabled: isEnabled,
-            baseURL: baseURL.isEmpty ? nil : baseURL,
-            models: modelList
-        )
+        var config: ProviderConfiguration
+        if let existing = provider {
+            /// Editing: seed from the saved configuration so fields the sheet does
+            /// not edit (maxTokens, temperature, customHeaders) survive the save.
+            /// providerType is fixed for the lifetime of a provider (the picker is
+            /// disabled while editing), so only the mutable fields are copied.
+            config = ProviderConfiguration(
+                providerId: existing.providerId,
+                providerType: existing.providerType,
+                isEnabled: isEnabled,
+                apiKey: existing.apiKey,
+                baseURL: baseURL.isEmpty ? nil : baseURL,
+                models: modelList,
+                maxTokens: existing.maxTokens,
+                temperature: existing.temperature,
+                customHeaders: existing.customHeaders,
+                timeoutSeconds: timeoutSeconds,
+                retryCount: retryCount
+            )
+        } else {
+            config = ProviderConfiguration(
+                providerId: providerId,
+                providerType: providerType,
+                isEnabled: isEnabled,
+                baseURL: baseURL.isEmpty ? nil : baseURL,
+                models: modelList,
+                timeoutSeconds: timeoutSeconds,
+                retryCount: retryCount
+            )
+        }
 
         /// Store API key in Keychain (via computed property setter).
         config.apiKey = apiKey.isEmpty ? nil : apiKey
