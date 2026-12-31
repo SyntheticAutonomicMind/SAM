@@ -181,6 +181,8 @@ final class SAMPromptComponentsTests: XCTestCase {
             "generation loop",
             "stall signal",
             "STOP, HALT, WAIT or ENOUGH",
+            "is not evidence of correctness",
+            "identity/definition of a proper noun",
         ] {
             let count = prompt.components(separatedBy: phrase).count - 1
             XCTAssertEqual(
@@ -241,9 +243,10 @@ final class SAMPromptComponentsTests: XCTestCase {
     /// Prompt size ratchet.
     ///
     /// v29 rendered at ~18.8k characters (~4.7k tokens). v30 is the minimal
-    /// rewrite: 7 components / ~3.3k characters (~0.8k tokens). The ratchet is
-    /// set just above the v30 size so any silent re-inflation fails here
-    /// before it ships.
+    /// rewrite: 7 components / ~3.3k characters (~0.8k tokens). v31 adds the
+    /// proper-noun identity guard (~580 chars across Effort Proportionality,
+    /// Tool Usage and Data Integrity), so the ratchet moves from 4,000 to
+    /// 4,600.
     ///
     /// Lower it as the prompt is slimmed; raise it only deliberately, with the
     /// reason in the commit message.
@@ -254,8 +257,8 @@ final class SAMPromptComponentsTests: XCTestCase {
         }
         let prompt = samDefault.generateSystemPrompt()
         XCTAssertLessThan(
-            prompt.count, 4_000,
-            "SAM Default system prompt is \(prompt.count) characters. Ratchet is 4,000. If this growth is intentional, raise the ratchet with a reason in the commit message."
+            prompt.count, 4_600,
+            "SAM Default system prompt is \(prompt.count) characters. Ratchet is 4,600. If this growth is intentional, raise the ratchet with a reason in the commit message."
         )
     }
 

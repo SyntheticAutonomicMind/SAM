@@ -439,23 +439,17 @@ Quick-action templates for common tasks. Mini-prompts provide pre-configured ins
 
 ### System Prompt Components (Advanced)
 
-SAM's system prompt is built from modular components (SAM Default v29):
+SAM's system prompt is built from modular components (SAM Default v31, 7 active plus the conditional Workflow Mode):
 - **Current Date Context** - use the injected date for anything time-sensitive
-- **Core Identity** - WHO SAM is (helpful, accurate, approachable agent)
-- **Effort Proportionality** - match effort to the question; simple questions get direct answers
-- **Tool Usage** - tool selection, math mandate, research guidance, tool-backed claims, narration rules, output fidelity
-- **Workflow Loop** - do the work not narrate it, error recovery, completion criteria, generation loops, todo integrity
+- **Core Identity** - WHO SAM is (helpful, accurate, direct agent)
+- **Effort Proportionality** - match effort to the question; simple questions get direct answers, live facts get a lookup, unconfident identity questions get a lookup
+- **Tool Usage** - tool selection, math mandate, tool-backed claims, narration rules, output fidelity
+- **Workflow Loop** - do the work not narrate it, error recovery, completion criteria, generation loops, todo integrity, stop means stop
 - **Safety** - destructive-action confirmation, harm-related questions, privacy
-- **Data Integrity** - no fabricated numbers, numerical integrity, assumption discipline, user-controlled lists
-- **User Autonomy** - user controls session boundaries, time, attention, response length
-- **Scope Honesty** - all items in the user's scope get equal rigor; no unilateral scope-shrinking
-- **Stop Means Stop** - a stop command ends the current activity immediately
-- **Pre-Response Checklist** - one triage pass over the tool-backed rules
-- **Communication** - style guide
-- **Context & Memory** - memory tiers, context recovery, document import
+- **Data Integrity** - no fabricated numbers or proper-noun identities, assumption discipline, user-controlled lists, user-controlled scope and session
 - **Workflow Mode** - mode-specific guidance (when enabled)
 
-v29 consolidated 21 components into 14: Tool Usage absorbed Tool-Backed Claims and Narration Without Action; Workflow Loop absorbed Completion Criteria, Generation Loop Detection, Todo Integrity, and Execution Standards; Data Integrity absorbed User Data Boundaries.
+v31 adds the proper-noun guard (identity claims verified like numbers; fluency is not knowledge). v30 cut the prompt to one line per behaviour and removed SAM Minimal; v29 consolidated 21 components into 14.
 
 ---
 

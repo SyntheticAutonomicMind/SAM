@@ -494,23 +494,19 @@ Edit the system prompt that defines SAM's behavior:
 
 Quick-action templates for common tasks. Mini-prompts provide pre-configured instructions that you can invoke with a click instead of typing out full instructions each time. In the UI, these are now called "Custom Instructions."
 
-### System Prompt Components (SAM Default v29)
+### System Prompt Components (SAM Default v31)
 
-SAM's default system prompt is built from modular components:
+SAM's default system prompt is built from modular components (7 active, plus the conditional Workflow Mode):
 - **Current Date Context** - use the injected date for anything time-sensitive
-- **Core Identity** - WHO SAM is (helpful, accurate, approachable agent)
-- **Effort Proportionality** - match effort to the question; simple questions get direct answers
-- **Tool Usage** - tool selection, math mandate, research guidance, tool-backed claims, narration rules, output fidelity
-- **Workflow Loop** - do the work not narrate it, error recovery, completion criteria, generation loops, todo integrity
+- **Core Identity** - WHO SAM is (helpful, accurate, direct agent)
+- **Effort Proportionality** - match effort to the question; simple questions get direct answers, live facts get a lookup, unconfident identity questions get a lookup
+- **Tool Usage** - tool selection, math mandate, tool-backed claims, narration rules, output fidelity
+- **Workflow Loop** - do the work not narrate it, error recovery, completion criteria, generation loops, todo integrity, stop means stop
 - **Safety** - destructive-action confirmation, harm-related questions, privacy
-- **Data Integrity** - no fabricated numbers, numerical integrity, assumption discipline, user-controlled lists
-- **User Autonomy** - you control session boundaries, time, attention, response length
-- **Scope Honesty** - all items in your scope get equal rigor; no unilateral scope-shrinking
-- **Stop Means Stop** - a stop command ends the current activity immediately
-- **Pre-Response Checklist** - one triage pass over the tool-backed rules
-- **Communication** - style guide
-- **Context & Memory** - memory tiers, context recovery, document import
+- **Data Integrity** - no fabricated numbers or proper-noun identities, assumption discipline, user-controlled lists, user-controlled scope and session
 - **Workflow Mode** - mode-specific guidance (when enabled)
+
+v31 adds the proper-noun guard: an identity or definition claim about a person, company, brand or project is held to the same verification standard as a number, and fluency is explicitly not evidence of knowledge. v30 consolidated the prompt to one line per behaviour and removed SAM Minimal; v29 consolidated 21 components into 14.
 
 ---
 

@@ -44,11 +44,11 @@ final class SystemPromptConfigurationTests: XCTestCase {
 
     // MARK: - Version
 
-    func testCurrentVersionIs30() {
+    func testCurrentVersionIs31() {
         XCTAssertEqual(
             SystemPromptConfiguration.currentVersion,
-            30,
-            "Prompt system must be on version 30: the minimal rewrite - 7 components, one line per rule, tool detail in the schemas, SAM Minimal removed."
+            31,
+            "Prompt system must be on version 31: v30 minimal rewrite plus the proper-noun identity guard."
         )
     }
 
@@ -122,6 +122,9 @@ final class SystemPromptConfigurationTests: XCTestCase {
         XCTAssertTrue(text.contains("information that changes"), "Effort Proportionality must separate live from stable knowledge.")
         XCTAssertTrue(text.contains("One small search that answers the question beats three"), "Effort Proportionality must give the one-search rule.")
         XCTAssertTrue(text.contains("Do not build a todo list or a research plan for a one-line question"), "Effort Proportionality must forbid planning on trivial questions.")
+        XCTAssertTrue(text.contains("identify a proper noun you are not confident about"), "Effort Proportionality must let an unconfident identity question justify a lookup.")
+        XCTAssertTrue(text.contains("Do not answer an identity question from fluency alone"), "Effort Proportionality must forbid answering an identity question from fluency alone.")
+        XCTAssertTrue(text.contains("\"sounds right\" is not \"known\""), "Effort Proportionality must state that fluency is not knowledge.")
     }
 
     // MARK: - Tool Usage
@@ -147,6 +150,9 @@ final class SystemPromptConfigurationTests: XCTestCase {
             "does not cover a new question",
             "Describing a tool action without calling the tool is fabrication",
             "Present tool output as returned",
+            "A fluent, well-formed answer is not evidence of correctness",
+            "prefer a quick lookup over answering from impression",
+            "could plausibly belong to more than one thing",
         ]
         for phrase in requiredPhrases {
             XCTAssertTrue(text.contains(phrase), "Tool Usage must include the rule: \"\(phrase)\".")
@@ -195,6 +201,8 @@ final class SystemPromptConfigurationTests: XCTestCase {
         let text = componentContent(title: "Data Integrity", in: samDefault())
         let requiredPhrases = [
             "Never fabricate, invent, or estimate",
+            "or the identity/definition of a proper noun",
+            "A correct detail attached to a wrong framing is still a hallucination",
             "Never decompose a user-stated total",
             "math_operations",
             "The user controls conversation flow",
@@ -261,11 +269,16 @@ final class SystemPromptConfigurationTests: XCTestCase {
 
     // MARK: - Size
 
-    /// v30: the wrapped prompt (component content + the XML wrapper) must stay
-    /// small. v29 was ~19.5k characters; v30 is ~3.9k. Ratchet with headroom.
+    /// The wrapped prompt (component content + the XML wrapper) must stay
+    /// small. v29 was ~19.5k characters; v30 is ~3.9k. v31 adds the
+    /// proper-noun identity guard (~220 chars), so the ratchet moves to
+    /// 4,800.
+    ///
+    /// Lower it as the prompt is slimmed; raise it only deliberately, with the
+    /// reason in the commit message.
     @MainActor
     func testWrappedPromptStaysSmall() {
         let prompt = SystemPromptManager.shared.generateSystemPrompt(for: samDefaultId, toolsEnabled: true, workflowModeEnabled: false)
-        XCTAssertLessThan(prompt.count, 4_600, "Wrapped SAM Default prompt is \(prompt.count) characters; the v30 ratchet is 4,600.")
+        XCTAssertLessThan(prompt.count, 4_800, "Wrapped SAM Default prompt is \(prompt.count) characters; the v31 ratchet is 4,800.")
     }
 }

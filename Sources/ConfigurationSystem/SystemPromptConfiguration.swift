@@ -140,7 +140,9 @@ public struct SystemPromptConfiguration: Codable, Identifiable, Hashable, Sendab
     /// honesty, user lists) in 7 components; the per-tool operations and
     /// parameter detail live in the tool schemas. SAM Minimal is removed - the
     /// default prompt is now the minimal one.
-    public static let currentVersion = 30
+    /// Version 31: proper-noun identity guard in Effort Proportionality,
+    /// Tool Usage and Data Integrity.
+    public static let currentVersion = 31
 
     public init(
         id: UUID = UUID(),
@@ -470,7 +472,7 @@ public struct SystemPromptConfiguration: Codable, Identifiable, Hashable, Sendab
         let samDefaultV2 = SystemPromptConfiguration(
             id: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
             name: "SAM Default",
-            description: "v30 minimal prompt: one line per behaviour that matters, details in the tool schemas",
+            description: "v31 minimal prompt: one line per behaviour that matters, details in the tool schemas",
             components: [
                 SystemPromptComponent(
                     title: "Current Date Context",
