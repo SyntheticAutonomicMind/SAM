@@ -138,7 +138,6 @@ public struct OpenAIChatRequest: Codable, Sendable {
     public let messages: [OpenAIChatMessage]
     public let temperature: Double?
     public let topP: Double?
-    public let repetitionPenalty: Double?
     public let maxTokens: Int?
     public let stream: Bool?
     public let tools: [OpenAITool]?
@@ -170,12 +169,11 @@ public struct OpenAIChatRequest: Codable, Sendable {
     /// Custom instruction names to enable for this conversation
     public let customInstructions: [String]?
 
-    public init(model: String, messages: [OpenAIChatMessage], temperature: Double? = nil, topP: Double? = nil, repetitionPenalty: Double? = nil, maxTokens: Int? = nil, stream: Bool? = nil, tools: [OpenAITool]? = nil, user: String? = nil, samConfig: SAMConfig? = nil, contextId: String? = nil, enableMemory: Bool? = nil, sessionId: String? = nil, conversationId: String? = nil, statefulMarker: String? = nil, iterationNumber: Int? = nil, topic: String? = nil, customInstructions: [String]? = nil) {
+    public init(model: String, messages: [OpenAIChatMessage], temperature: Double? = nil, topP: Double? = nil, maxTokens: Int? = nil, stream: Bool? = nil, tools: [OpenAITool]? = nil, user: String? = nil, samConfig: SAMConfig? = nil, contextId: String? = nil, enableMemory: Bool? = nil, sessionId: String? = nil, conversationId: String? = nil, statefulMarker: String? = nil, iterationNumber: Int? = nil, topic: String? = nil, customInstructions: [String]? = nil) {
         self.model = model
         self.messages = messages
         self.temperature = temperature
         self.topP = topP
-        self.repetitionPenalty = repetitionPenalty
         self.maxTokens = maxTokens
         self.stream = stream
         self.tools = tools
@@ -195,7 +193,6 @@ public struct OpenAIChatRequest: Codable, Sendable {
         case model, messages, temperature, stream, tools
         case user
         case topP = "top_p"
-        case repetitionPenalty = "repetition_penalty"
         case maxTokens = "max_tokens"
         case samConfig = "sam_config"
         case contextId = "context_id"

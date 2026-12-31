@@ -513,8 +513,7 @@ extension AgentOrchestrator {
 
     /// Build the SAMConfig with isExternalAPICall flag, and the base
     /// OpenAIChatRequest (without tools - those get injected next).
-    /// User-configured sampling parameters (temperature, topP) are wired through;
-    /// repetition penalty is per-provider.
+    /// User-configured sampling parameters (temperature, topP) are wired through.
     func buildBaseRequest(
         messages: [OpenAIChatMessage],
         conversation: ConversationModel,
@@ -528,7 +527,6 @@ extension AgentOrchestrator {
         let effectiveMaxTokens = max(conversation.settings.maxTokens ?? 8192, ModelDefaults.minimumRequestedOutputTokens)
         let samplingTemperature = conversation.settings.temperature
         let samplingTopP = conversation.settings.topP
-        let samplingRepetitionPenalty: Double? = nil
 
         let enhancedSamConfig: SAMConfig?
         if let samConfig = samConfig {
@@ -555,7 +553,6 @@ extension AgentOrchestrator {
             messages: messages,
             temperature: samplingTemperature,
             topP: samplingTopP,
-            repetitionPenalty: samplingRepetitionPenalty,
             maxTokens: effectiveMaxTokens,
             stream: streaming,
             user: conversationId.uuidString,
@@ -625,7 +622,6 @@ extension AgentOrchestrator {
             messages: messages,
             temperature: request.temperature,
             topP: request.topP,
-            repetitionPenalty: request.repetitionPenalty,
             maxTokens: request.maxTokens,
             stream: request.stream,
             tools: request.tools,
@@ -671,7 +667,6 @@ extension AgentOrchestrator {
             messages: messages,
             temperature: requestWithTools.temperature,
             topP: requestWithTools.topP,
-            repetitionPenalty: requestWithTools.repetitionPenalty,
             maxTokens: requestWithTools.maxTokens,
             stream: requestWithTools.stream,
             tools: requestWithTools.tools,

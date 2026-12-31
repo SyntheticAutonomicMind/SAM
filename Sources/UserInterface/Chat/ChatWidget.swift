@@ -132,7 +132,6 @@ public struct ChatWidget: View {
 
     @State var temperature: Double = 0.7
     @State var topP: Double = 1.0
-    @State var repetitionPenalty: Double?
     @State var maxTokens: Int? = 8192
     @State var maxMaxTokens: Int = 16384
     @State var contextWindowSize: Int = 4096
@@ -719,39 +718,6 @@ public struct ChatWidget: View {
                 Text("\(topP, specifier: "%.2f")")
                     .font(.system(.caption, design: .monospaced))
                     .frame(width: 30)
-            }
-
-            if let repPenalty = repetitionPenalty {
-                HStack(spacing: 8) {
-                    Text("Repetition")
-                        .font(.caption)
-                        .frame(width: 80, alignment: .leading)
-                    Slider(value: Binding(
-                        get: { repPenalty },
-                        set: { repetitionPenalty = $0 }
-                    ), in: 1.0...2.0, step: 0.1)
-                        .frame(width: 100)
-                    Text("\(repPenalty, specifier: "%.1f")")
-                        .font(.system(.caption, design: .monospaced))
-                        .frame(width: 30)
-                    Button(action: { repetitionPenalty = nil }) {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.caption2)
-                            .foregroundColor(.secondary)
-                    }
-                    .buttonStyle(.plain)
-                }
-            } else {
-                Button(action: { repetitionPenalty = 1.1 }) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "plus.circle")
-                            .font(.caption)
-                        Text("Add Repetition Penalty")
-                            .font(.caption)
-                    }
-                    .foregroundColor(.secondary)
-                }
-                .buttonStyle(.plain)
             }
 
             HStack(spacing: 8) {

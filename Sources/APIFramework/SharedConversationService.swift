@@ -124,7 +124,6 @@ public class SharedConversationService: ObservableObject {
             messages: request.messages,
             temperature: request.temperature,
             topP: request.topP,
-            repetitionPenalty: request.repetitionPenalty,
             maxTokens: request.maxTokens,
             stream: request.stream,
             tools: openAITools,
