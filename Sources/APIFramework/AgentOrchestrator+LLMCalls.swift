@@ -256,42 +256,16 @@ extension AgentOrchestrator {
                 logger.warning("PAYLOAD_SIZE: Cleared statefulMarker after trimming (marker may reference removed message)")
             }
         } else {
-            /// Normal flow: Add conversation messages + internal messages
-            /// CRITICAL FIX: Strip <userContext>...</userContext> blocks from OLD user messages
-            /// These blocks are injected into every user message and stored permanently,
-            /// causing context explosion (e.g., 13 messages × 9800 chars = 127,400 chars duplicated)
-            /// Keep context ONLY on the LATEST user message
-            let lastUserMessageIndex = messagesToSend.lastIndex(where: { $0.isFromUser })
-            var strippedContextChars = 0
-
+            /// Normal flow: Add conversation messages + internal messages.
+            ///
+            /// Stored messages are the raw conversation - the user context block is
+            /// rendered per request and lives only in the last user message. Replay
+            /// them as stored so the prefix the provider cached last turn stays
+            /// byte-identical (CLIO's user_context model).
             for (index, historyMessage) in messagesToSend.enumerated() {
-                var apiMessage = convertEnhancedToAPIMessage(historyMessage)
-
-                /// Strip <userContext>...</userContext> from OLD user messages (not the latest one)
-                /// This prevents sending the same 9800-char block 13+ times
-                /// CRITICAL: Never strip from PINNED messages - they contain critical context
-                /// (e.g., first message in conversation with copilot-instructions)
-                if apiMessage.role == "user" && index != lastUserMessageIndex && !historyMessage.isPinned {
-                    if let content = apiMessage.content {
-                        let originalLength = content.count
-                        let cleanContent = stripUserContextBlock(from: content)
-                        let stripped = originalLength - cleanContent.count
-                        if stripped > 0 {
-                            strippedContextChars += stripped
-                            apiMessage = OpenAIChatMessage(role: apiMessage.role, content: cleanContent)
-                            logger.debug("CONTEXT_DEDUP: Stripped \(stripped) chars from user message \(index)")
-                        }
-                    }
-                } else if apiMessage.role == "user" && historyMessage.isPinned && index != lastUserMessageIndex {
-                    logger.debug("CONTEXT_DEDUP: Preserved <userContext> on pinned message \(index)")
-                }
-
+                let apiMessage = convertEnhancedToAPIMessage(historyMessage)
                 messages.append(apiMessage)
                 logger.debug("DEBUG_DUPLICATION: Message \(index): role=\(apiMessage.role), toolCalls=\(apiMessage.toolCalls?.count ?? 0), content=\(apiMessage.content?.safePrefix(50) ?? "(nil)")")
-            }
-
-            if strippedContextChars > 0 {
-                logger.info("CONTEXT_DEDUP: Total stripped \(strippedContextChars) chars of duplicated [User Context] blocks from \(messagesToSend.count) messages")
             }
 
             messages.append(contentsOf: messagesToAppend)
@@ -839,42 +813,13 @@ extension AgentOrchestrator {
             messages.append(contentsOf: internalMessagesToSend)
         } else {
             /// Normal flow: Add conversation messages + tool results (First request, or checkpoint not found, or no tool results).
-            /// CRITICAL FIX: Strip <userContext>...</userContext> blocks from OLD user messages
-            /// These blocks are injected into every user message and stored permanently,
-            /// causing context explosion (e.g., 13 messages × 9800 chars = 127,400 chars duplicated)
-            /// Keep context ONLY on the LATEST user message
-            let lastUserMessageIndex = conversationMessages.lastIndex(where: { $0.isFromUser })
-            var strippedContextChars = 0
-
+            /// Stored messages are the raw conversation (see above) - replay as stored.
             for (index, historyMessage) in conversationMessages.enumerated() {
                 // Use unified converter that preserves tool calls and tool result structure
-                var apiMessage = convertEnhancedToAPIMessage(historyMessage)
-
-                /// Strip <userContext>...</userContext> from OLD user messages (not the latest one)
-                /// This prevents sending the same 9800-char block 13+ times
-                /// CRITICAL: Never strip from PINNED messages - they contain critical context
-                /// (e.g., first message in conversation with copilot-instructions)
-                if apiMessage.role == "user" && index != lastUserMessageIndex && !historyMessage.isPinned {
-                    if let content = apiMessage.content {
-                        let originalLength = content.count
-                        let cleanContent = stripUserContextBlock(from: content)
-                        let stripped = originalLength - cleanContent.count
-                        if stripped > 0 {
-                            strippedContextChars += stripped
-                            apiMessage = OpenAIChatMessage(role: apiMessage.role, content: cleanContent)
-                            logger.debug("CONTEXT_DEDUP: Stripped \(stripped) chars from user message \(index)")
-                        }
-                    }
-                } else if apiMessage.role == "user" && historyMessage.isPinned && index != lastUserMessageIndex {
-                    logger.debug("CONTEXT_DEDUP: Preserved <userContext> on pinned message \(index)")
-                }
+                let apiMessage = convertEnhancedToAPIMessage(historyMessage)
 
                 messages.append(apiMessage)
                 logger.debug("CONTEXT_BUILD: Message \(index): role=\(apiMessage.role), toolCalls=\(apiMessage.toolCalls?.count ?? 0), content=\(apiMessage.content?.safePrefix(50) ?? "(nil)")")
-            }
-
-            if strippedContextChars > 0 {
-                logger.info("CONTEXT_DEDUP: Total stripped \(strippedContextChars) chars of duplicated [User Context] blocks from \(conversationMessages.count) messages")
             }
 
             /// Add tool results if present.

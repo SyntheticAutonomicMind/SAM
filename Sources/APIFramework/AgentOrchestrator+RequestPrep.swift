@@ -70,7 +70,17 @@ extension AgentOrchestrator {
         // SECURITY: Strip invisible Unicode used for prompt injection vectors.
         userSystemPrompt = SecurityPipeline.sanitizeInputNonNil(userSystemPrompt)
 
-        var dynamicContext = "CONVERSATION_ID: \(conversationId.uuidString)"
+        /// The per-request user context (date/time, user, language, location,
+        /// coordinates). Rendered here from a minute-stable builder rather than
+        /// stored inside the user message: the stored history stays the raw user
+        /// text, so the prefix a provider cached on the previous turn is replayed
+        /// byte-for-byte (CLIO's user_context model).
+        let userContext = SystemPromptConfiguration.buildUserContextBlock(
+            conversationId: nil,
+            location: LocationManager.shared.getEffectiveLocation()
+        )
+
+        var dynamicContext = userContext + "\n\nCONVERSATION_ID: \(conversationId.uuidString)"
 
         /// v31: the "## Available Tools" listing is no longer injected. The tools[]
         /// array sent with every request already carries each tool's name and

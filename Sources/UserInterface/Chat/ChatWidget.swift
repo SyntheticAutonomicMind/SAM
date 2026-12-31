@@ -1678,16 +1678,6 @@ public struct ChatWidget: View {
             }
         }
 
-        /// FEATURE: Inject userContext block for KV cache stability.
-        /// Contains date/time, user info, location, and coordinates.
-        /// Conversation ID, tools, working directory, LTM, and session naming are handled
-        /// by the orchestrator's dynamic context injection (separate <userContext> block).
-        let userContext = SystemPromptConfiguration.buildUserContextBlock(
-            conversationId: nil,
-            location: LocationManager.shared.getEffectiveLocation()
-        )
-        injectedContexts.append(userContext)
-
         /// FEATURE: Auto-import attached files into conversation memory BEFORE sending user message
         /// This ensures agent knows files are already available when it receives the message
         if !attachedFiles.isEmpty {

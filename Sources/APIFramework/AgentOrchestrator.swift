@@ -2730,29 +2730,6 @@ func enhanceTimeoutError(_ error: Error) -> Error {
     )
 }
 
-/// Strip <userContext>...</userContext> blocks from message content
-/// These blocks are injected into EVERY user message and stored permanently in conversation
-/// For context management: Keep ONLY on the LATEST user message, strip from all older messages
-/// This prevents context explosion (e.g., 13x9800 chars = 127,400 chars of duplicated content)
-/// Also handles legacy [User Context: ...] format for backwards compatibility
-func stripUserContextBlock(from content: String) -> String {
-    var result = content
-
-    /// Try XML format first: <userContext>...</userContext>
-    if let xmlStart = result.range(of: "\n\n<userContext>") {
-        if let xmlEnd = result.range(of: "</userContext>", range: xmlStart.upperBound..<result.endIndex) {
-            result = String(result[..<xmlStart.lowerBound])
-        }
-    }
-
-    /// Also handle legacy format: [User Context: ...] for backwards compatibility
-    if let legacyStart = result.range(of: "\n\n[User Context:") {
-        result = String(result[..<legacyStart.lowerBound])
-    }
-
-    return result.trimmingCharacters(in: .whitespacesAndNewlines)
-}
-
 /// Clean tool call markers from content so they don't pollute conversation history.
     /// Only `<tool_call>` tags are emitted by instructed local models and need cleanup.
     func cleanToolCallMarkers(from content: String) -> String {
