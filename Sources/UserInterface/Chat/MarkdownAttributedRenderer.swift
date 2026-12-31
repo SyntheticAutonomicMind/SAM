@@ -18,7 +18,7 @@ import ConfigurationSystem
 /// (`MarkdownASTToNSAttributedString` is the PDF/export variant: 12pt, ASCII
 /// tables - fine for a document, not for the chat column.)
 @MainActor
-struct MarkdownAttributedRenderer {
+final class MarkdownAttributedRenderer {
 
     /// Body point size (FontManager.body is 17 at scale 1.0).
     private static let bodySize: CGFloat = 17
@@ -30,6 +30,14 @@ struct MarkdownAttributedRenderer {
     /// Paragraph alignment for the message body. User messages right-align
     /// (the row is trailing-aligned and the bubble hugs the right edge).
     let textAlignment: NSTextAlignment
+
+    /// Code blocks rendered, keyed by the id used in their "Copy" link.
+    /// `SelectableMarkdownView` resolves the link back to this source.
+    private(set) var codeBlockSources: [String: String] = [:]
+
+    /// URL scheme used by the "Copy" link in a code block header. The host
+    /// (`SelectableMarkdownView.Coordinator`) intercepts it.
+    static let copyLinkScheme = "sam-copy"
 
     init(fontSizeScale: Double, textAlignment: NSTextAlignment = .left) {
         self.fontSizeScale = fontSizeScale
@@ -226,18 +234,35 @@ struct MarkdownAttributedRenderer {
         ps.tailIndent = -8
         ps.defaultTabInterval = 32
 
+        /// A "Copy" link in the block header. In a read-only NSTextView the
+        /// click comes through NSTextViewDelegate.textView(_:clickedOnLink:at:),
+        /// which routes sam-copy:// back here to copy the source.
+        let copyId = UUID().uuidString
+        codeBlockSources[copyId] = code
+
+        let header = NSMutableAttributedString()
         if let language, !language.isEmpty {
-            let label = NSAttributedString(
-                string: language.uppercased() + "\n",
+            header.append(NSAttributedString(
+                string: language.uppercased(),
                 attributes: [
                     .font: NSFont.systemFont(ofSize: max(10 * scale, 8), weight: .medium),
                     .foregroundColor: NSColor.secondaryLabelColor,
                     .backgroundColor: NSColor.secondaryLabelColor.withAlphaComponent(0.1),
                     .paragraphStyle: ps
                 ]
-            )
-            out.append(label)
+            ))
         }
+        header.append(NSAttributedString(
+            string: "  Copy",
+            attributes: [
+                .font: NSFont.systemFont(ofSize: max(10 * scale, 8), weight: .medium),
+                .foregroundColor: NSColor.linkColor,
+                .link: URL(string: "\(Self.copyLinkScheme)://copy/\(copyId)") as Any,
+                .paragraphStyle: ps
+            ]
+        ))
+        header.append(NSAttributedString(string: "\n"))
+        out.append(header)
 
         let body = NSMutableAttributedString(
             string: code.hasSuffix("\n") ? code : code + "\n",

@@ -191,17 +191,19 @@ class MarkdownViewRenderer {
         } else {
             // Regular code block
             VStack(alignment: .leading, spacing: 0) {
-                if let language = language, !language.isEmpty {
-                    HStack {
+                HStack(spacing: 8) {
+                    if let language = language, !language.isEmpty {
                         Text(language.uppercased())
                             .font(FontManager.shared.caption(fontSizeScale))
                             .foregroundColor(.secondary)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                        Spacer()
                     }
-                    .background(Color.secondary.opacity(0.1))
+                    Spacer()
+                    CodeBlockCopyButton(code: code)
+                        .font(FontManager.shared.caption(fontSizeScale))
                 }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(Color.secondary.opacity(0.1))
 
                 ScrollView(.horizontal, showsIndicators: false) {
                     Text(code)
@@ -711,5 +713,33 @@ struct LocalFileImageView: View {
                 }
             }
         }
+    }
+}
+
+/// Copy-to-clipboard button shown in a code block's header.
+///
+/// Shared by the streaming SwiftUI renderer and any SwiftUI code block view;
+/// the completed-message NSTextView renderer carries its own "Copy" link.
+struct CodeBlockCopyButton: View {
+    let code: String
+    @State private var copied = false
+
+    var body: some View {
+        Button {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(code, forType: .string)
+            withAnimation(.easeInOut(duration: 0.12)) { copied = true }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                withAnimation(.easeInOut(duration: 0.12)) { copied = false }
+            }
+        } label: {
+            HStack(spacing: 3) {
+                Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                Text(copied ? "Copied" : "Copy")
+            }
+            .foregroundColor(copied ? .primary : .secondary)
+        }
+        .buttonStyle(.plain)
+        .help("Copy code")
     }
 }

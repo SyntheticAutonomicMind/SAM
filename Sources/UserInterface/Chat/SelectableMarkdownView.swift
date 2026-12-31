@@ -29,11 +29,27 @@ struct SelectableMarkdownView: NSViewRepresentable {
         var lastAlignment: NSTextAlignment = .left
 
         func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
-            if let url = link as? URL {
-                NSWorkspace.shared.open(url)
+            let url: URL?
+            if let u = link as? URL {
+                url = u
+            } else if let string = link as? String {
+                url = URL(string: string)
+            } else {
+                url = nil
+            }
+
+            /// Code block "Copy" link: sam-copy://copy/<id> -> look up the
+            /// rendered source and copy it to the pasteboard.
+            if let url, url.scheme == MarkdownAttributedRenderer.copyLinkScheme {
+                let id = url.pathComponents.last ?? ""
+                if let source = MarkdownAttributedStringCache.shared.codeSource(for: id) {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(source, forType: .string)
+                }
                 return true
             }
-            if let string = link as? String, let url = URL(string: string) {
+
+            if let url {
                 NSWorkspace.shared.open(url)
                 return true
             }
@@ -119,6 +135,13 @@ final class MarkdownAttributedStringCache {
         entries.firstIndex { $0.key == key }
     }
 
+    /// Code block sources by the id in their "Copy" link.
+    private var codeSources: [String: String] = [:]
+
+    func codeSource(for id: String) -> String? {
+        codeSources[id]
+    }
+
     func attributed(for content: String, fontSizeScale: Double, alignment: NSTextAlignment = .left) -> NSAttributedString {
         let cacheKey = key(for: content, fontSizeScale: fontSizeScale, alignment: alignment)
         if let index = entryIndex(for: cacheKey) {
@@ -129,7 +152,11 @@ final class MarkdownAttributedStringCache {
         let ast = parser.parse(content)
         /// On-screen renderer: same sizes/spacing as the SwiftUI block renderer
         /// that drew the message while it streamed, scaled by fontSizeScale.
-        let result = MarkdownAttributedRenderer(fontSizeScale: fontSizeScale, textAlignment: alignment).render(ast)
+        let renderer = MarkdownAttributedRenderer(fontSizeScale: fontSizeScale, textAlignment: alignment)
+        let result = renderer.render(ast)
+        for (id, source) in renderer.codeBlockSources {
+            codeSources[id] = source
+        }
 
         entries.append(Entry(key: cacheKey, attributed: result, heights: [:]))
         if entries.count > maxEntries {

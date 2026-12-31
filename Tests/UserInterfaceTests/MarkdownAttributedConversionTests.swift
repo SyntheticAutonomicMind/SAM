@@ -83,6 +83,29 @@ final class MarkdownAttributedConversionTests: XCTestCase {
         XCTAssertTrue(attributed.string.contains("|------|") == false, "no ascii table separator")
     }
 
+    func testCodeBlockHasCopyLinkAndSource() {
+        let ast = MarkdownASTParser().parse("```swift\nlet x = 1\n```")
+        let renderer = MarkdownAttributedRenderer(fontSizeScale: 1.0)
+        let attr = renderer.render(ast)
+        let text = attr.string as NSString
+        let copyRange = text.range(of: "Copy")
+        XCTAssertNotEqual(copyRange.location, NSNotFound, "code block header has a Copy link")
+        let link = attr.attribute(.link, at: copyRange.location, effectiveRange: nil) as? URL
+        XCTAssertEqual(link?.scheme, MarkdownAttributedRenderer.copyLinkScheme)
+        let id = link?.pathComponents.last ?? ""
+        XCTAssertEqual(renderer.codeBlockSources[id], "let x = 1")
+    }
+
+    func testCopyLinkSurvivesCache() {
+        let content = "```python\nprint(1)\n```"
+        let attr = MarkdownAttributedStringCache.shared.attributed(for: content, fontSizeScale: 1.0)
+        let text = attr.string as NSString
+        let copyRange = text.range(of: "Copy")
+        let link = attr.attribute(.link, at: copyRange.location, effectiveRange: nil) as? URL
+        let id = link?.pathComponents.last ?? ""
+        XCTAssertEqual(MarkdownAttributedStringCache.shared.codeSource(for: id), "print(1)")
+    }
+
     func testHostingViewShowsConvertedText() {
         let hosting = NSHostingView(rootView:
             SelectableMarkdownView(content: "Hello **bold** and *italic*\n\nSecond para", fontSizeScale: 1.0)
