@@ -6,6 +6,30 @@
       "introduction": "SAM no longer runs models itself: it is a client for whatever server you choose - llama.cpp or Splash, oMLX, LM Studio and the other OpenAI-compatible servers on this Mac; llama.cpp, Strata, Gufo or Halogen on another machine on your network; or a cloud provider if that is your preference. The built-in llama.cpp and MLX engines and the model browser are gone. The request path got much slimmer at the same time - the default prompt is about a fifth of its former size, the tool schemas are half as large, providers stream natively, and the prompt no longer loses its cache between tool-loop iterations.",
       "highlights": [
         {
+          "id": "regenerate-edit-and-delete",
+          "icon": "arrow.clockwise",
+          "title": "Regenerate, Edit And Delete",
+          "description": "Each message now has its own actions, shown on hover: regenerate an assistant reply (the reply and everything after it are replaced by a fresh stream from the user message that prompted it), edit a user message (the text is replaced, the replies that answered the old text are dropped and the turn streams again), and delete (an assistant message removes itself; a user message removes its answer up to the next user message). The selection rules live in ConversationEngine, so the UI and the storage agree on what goes."
+        },
+        {
+          "id": "copy-on-code-blocks",
+          "icon": "doc.on.doc",
+          "title": "Copy On Code Blocks",
+          "description": "A code block's header now has a copy icon - a checkmark once copied. In the streaming renderer it is a button beside the language label; in the completed message's text view it is a clickable attachment in the header band. Earlier headers carried the word 'Copy' next to padding spaces that split the band."
+        },
+        {
+          "id": "context-usage-ring",
+          "icon": "circle.dashed",
+          "title": "Context Usage At A Glance",
+          "description": "A small ring and a used / window token readout sit beside the send button. The ring turns orange past 75% and red past 90% - the same 75% line auto-compaction uses. The estimate is a character count over four, so it can be recomputed on every render without the real tokenizer."
+        },
+        {
+          "id": "darker-chat-canvas",
+          "icon": "paintpalette.fill",
+          "title": "A Darker Chat Canvas",
+          "description": "Dark mode uses a #181818 chat canvas with #272727 raised surfaces and #3A3A3A hairlines; the header, sidebar, composer card, user bubble, tool cards and code blocks sit one tone up from the canvas. Light mode keeps the system colours. The composer gained a rounded card with a hairline edge, the chat chrome was simplified to one header bar and hover metadata, and the bottom status line is always visible."
+        },
+        {
           "id": "sam-is-a-client-for-model-servers",
           "icon": "server.rack",
           "title": "SAM Is A Client For Model Servers",
@@ -15,7 +39,7 @@
           "id": "a-fifth-of-the-prompt-and-half-the-tools",
           "icon": "scissors",
           "title": "A Fifth Of The Prompt, Half The Tools",
-          "description": "SAM Default went from 21 components and 45,852 characters to 7 components and 3,705 characters, and the tool schemas from 39.7 KB to 20.5 KB of JSON: descriptions and parameter text were cut to what a model needs to pick the right tool. The per-turn Available Tools listing is gone because the tools array already carries it. Fixed overhead before the message went from about 15.1k tokens to about 6.1k. SAM Minimal is removed - the default prompt is the minimal one now."
+          "description": "SAM Default went from 21 components and 45,852 characters to 7 components and 4,586 characters, and the tool schemas from 39.7 KB to 20.5 KB of JSON: descriptions and parameter text were cut to what a model needs to pick the right tool. The per-turn Available Tools listing is gone because the tools array already carries it. Fixed overhead before the message went from about 15.1k tokens to about 6.3k. SAM Minimal is removed - the default prompt is the minimal one now, and its identity rule now holds proper-noun claims to the same standard as numbers."
         },
         {
           "id": "the-prompt-keeps-its-cache",
@@ -39,7 +63,7 @@
           "id": "selectable-markdown",
           "icon": "text.cursor",
           "title": "Selectable Markdown",
-          "description": "Completed messages render in a single text view, so a drag selects across paragraphs, headings, lists and code blocks - it had been one block at a time since the native markdown renderer replaced the web view. Links are clickable and copy works as usual. Messages still streaming and messages with a Mermaid diagram keep the block renderer."
+          "description": "Completed messages render in a single text view, so a drag selects across paragraphs, headings, lists and code blocks - it had been one block at a time since the native markdown renderer replaced the web view. Links are clickable and copy works as usual. Streaming messages use the same renderer, so a reply no longer re-flows or restyles when the stream ends: the language header, code blocks, tables, bullets, task boxes, quote bars and rules are the same throughout. Messages with a Mermaid diagram keep the block renderer."
         },
         {
           "id": "conversations-save-only-what-changed",
@@ -90,6 +114,12 @@
           "icon": "shippingbox.fill",
           "title": "Smaller Requests, Fewer Stalls",
           "description": "Tool descriptions, parameter descriptions and the prompt were trimmed; the workspace AI-instruction scan runs every 60 s instead of every 5 s and logs at debug; the folder list is a shared instance instead of one read from disk per view init; the tool-card paint delay is one frame instead of three."
+        },
+        {
+          "id": "quiet-logs",
+          "icon": "speaker.slash.fill",
+          "title": "Quiet Logs",
+          "description": "A launch used to log 28 warnings and errors, most of them expected conditions: a local model looked up in a table of hosted models, a tool whose server is not running, an empty legacy token file, a provider saved without a base URL, a fenced code block parsed as a tool call. Those are now debug or said once, an expired Copilot sign-in signs out once instead of failing every launch, the empty-model capability query is skipped until a model is selected, and the sidebar's selection write no longer happens inside the table view delegate it came from."
         }
       ],
       "bugfixes": [
@@ -116,6 +146,24 @@
           "icon": "arrow.clockwise.circle.fill",
           "title": "Stale Streaming Flags On Load",
           "description": "A conversation saved in mid-stream came back marked as streaming; a reply or stream failure could leave it stuck. Stale isStreaming flags cleared on load."
+        },
+        {
+          "id": "code-blocks-and-tables-survive-completion",
+          "icon": "doc.text.fill",
+          "title": "Code Blocks And Tables Survive Completion",
+          "description": "A thinking-block cleaner had been authored with backticks instead of angle brackets, so it deleted every fenced code block in a reply - and it ran again when the stream ended, which is when the block vanished from the stored message. Its sibling thinking-tag pattern never matched either. Both now match thinking tags, and a regression test covers a code block, a markdown table, a thinking block and a round trip of a full reply."
+        },
+        {
+          "id": "one-renderer-through-the-whole-reply",
+          "icon": "square.on.square",
+          "title": "One Renderer Through The Whole Reply",
+          "description": "A reply changed its whole look at completion: the streaming view used the SwiftUI block renderer, and the completed message swapped to a text-view renderer that styled blocks differently (a smaller font, ASCII tables, word bullets, a text quote bar). Messages now use the text-view renderer for both, and it matches the streaming look: SF-symbol bullets and task boxes, a real quote bar with italic text, a full-width rule, grid tables and semibold headings."
+        },
+        {
+          "id": "false-positive-alternation-and-fetch-warnings",
+          "icon": "exclamationmark.triangle.fill",
+          "title": "Two Warn-On-Every-Turn Diagnoses",
+          "description": "The message alternation pass warned about consecutive assistant messages on every normal tool turn (assistant -> tool -> assistant); a tool result now resets the tracker. The web-page fetch warned that 'temperature patterns' were lost after tag removal on a page with no temperatures at all - its pattern matched dates and dashed numbers in raw HTML. The probe is gone; the hyphen decoding it guarded stays."
         }
       ]
     },
