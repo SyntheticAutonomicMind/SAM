@@ -31,33 +31,33 @@ public class SpotlightTool: ConsolidatedMCP, @unchecked Sendable {
         return [
             "operation": MCPToolParameter(
                 type: .string,
-                description: "Spotlight operation to perform",
+                description: "Operation (see enum)",
                 required: true,
                 enumValues: supportedOperations
             ),
             "query": MCPToolParameter(
                 type: .string,
-                description: "Search query string",
+                description: "Search query",
                 required: false
             ),
             "directory": MCPToolParameter(
                 type: .string,
-                description: "Directory to search in (defaults to user's home)",
+                description: "Search directory (default: home)",
                 required: false
             ),
             "max_results": MCPToolParameter(
                 type: .integer,
-                description: "Maximum results to return (default: 25)",
+                description: "Max results (default 25)",
                 required: false
             ),
             "file_type": MCPToolParameter(
                 type: .string,
-                description: "Filter by file type: document, image, audio, video, pdf, presentation, spreadsheet, source_code",
+                description: "File type: document|image|audio|video|pdf|presentation|spreadsheet|source_code",
                 required: false
             ),
             "attribute": MCPToolParameter(
                 type: .string,
-                description: "Metadata attribute name for search_metadata (e.g., kMDItemContentType)",
+                description: "search_metadata attribute, e.g. kMDItemContentType",
                 required: false
             ),
             "value": MCPToolParameter(
@@ -67,12 +67,12 @@ public class SpotlightTool: ConsolidatedMCP, @unchecked Sendable {
             ),
             "path": MCPToolParameter(
                 type: .string,
-                description: "File path for file_info operation",
+                description: "file_info path",
                 required: false
             ),
             "hours": MCPToolParameter(
                 type: .integer,
-                description: "Hours back to search for recent_files (default: 24)",
+                description: "recent_files: hours back (default 24)",
                 required: false
             )
         ]

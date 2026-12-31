@@ -21,17 +21,17 @@ public class UserCollaborationTool: MCPTool, @unchecked Sendable {
         return [
             "prompt": MCPToolParameter(
                 type: .string,
-                description: "The question or request to show to the user. Be specific and clear about what you need.",
+                description: "The question or request shown to the user",
                 required: true
             ),
             "context": MCPToolParameter(
                 type: .string,
-                description: "Optional context to help the user understand why you're asking. Will be shown above the prompt.",
+                description: "Optional context shown above the prompt",
                 required: false
             ),
             "authorize_operation": MCPToolParameter(
                 type: .string,
-                description: "Optional: The tool operation to authorize if user approves. Format: 'tool_name.operation' (e.g., 'file_operations.create_directory'). If user responds with approval, this operation will be temporarily authorized.",
+                description: "Optional: authorize an operation on approval: 'tool_name.operation' (e.g. 'file_operations.create_directory')",
                 required: false
             )
         ]

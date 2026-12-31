@@ -52,25 +52,7 @@ public class MemoryOperationsTool: ConsolidatedMCP, @unchecked Sendable {
         return [
             "operation": MCPToolParameter(
                 type: .string,
-                description: """
-                    Operation to perform:
-                    - search_memory: Query memories with natural language
-                    - store_memory: Save new memory to database
-                    - recall_history: Recall archived conversation context
-                    - list_collections: View memory statistics
-                    - store: Store key-value pair (key, content)
-                    - retrieve: Get stored value by key
-                    - search_kv: Search key-value store
-                    - list_keys: List all stored keys
-                    - delete_key: Remove a stored key
-                    - add_discovery: Store a discovered fact to LTM
-                    - add_solution: Store problem-solution pair to LTM
-                    - add_pattern: Store code/workflow pattern to LTM
-                    - ltm_stats: Get LTM statistics
-                    - prune_ltm: Remove old/low-confidence LTM entries
-
-                    Note: For todo list management, use 'todo_operations' tool instead.
-                    """,
+                description: "Memory operation (see enum): session search_memory/store_memory/recall_history/list_collections; key-value store/retrieve/search_kv/list_keys/delete_key; LTM add_discovery/add_solution/add_pattern/ltm_stats/prune_ltm.",
                 required: true,
                 enumValues: [
                     "search_memory", "store_memory", "recall_history", "list_collections",
@@ -82,111 +64,104 @@ public class MemoryOperationsTool: ConsolidatedMCP, @unchecked Sendable {
             /// Memory search parameters.
             "query": MCPToolParameter(
                 type: .string,
-                description: "Search query or content to store/find similar",
+                description: "Search query or content",
                 required: false
             ),
             "content": MCPToolParameter(
                 type: .string,
-                description: "Content to store in memory (for store_memory)",
+                description: "Content to store (store_memory/store)",
                 required: false
             ),
             "content_type": MCPToolParameter(
                 type: .string,
-                description: "Type of content being stored",
+                description: "Type of content stored",
                 required: false,
                 enumValues: ["interaction", "fact", "preference", "task", "document"]
             ),
             "context": MCPToolParameter(
                 type: .string,
-                description: "Additional context for the memory",
+                description: "Extra context for the memory",
                 required: false
             ),
             "tags": MCPToolParameter(
                 type: .array,
-                description: "Tags to associate with the memory",
+                description: "Tags for the memory",
                 required: false,
                 arrayElementType: .string
             ),
             "limit": MCPToolParameter(
                 type: .integer,
-                description: "Maximum number of results to return",
+                description: "Max results",
                 required: false
             ),
             "similarity_threshold": MCPToolParameter(
                 type: .string,
-                description: """
-                    Minimum similarity score (0.0-1.0). IMPORTANT GUIDELINES:
-                    - For document/RAG searches: Use 0.15-0.25 (document embeddings produce lower scores)
-                    - For conversation memory: Use 0.3-0.5 (conversation embeddings more precise)
-                    - If no results found: Reduce threshold incrementally (0.3 → 0.2 → 0.15 → 0.0)
-                    - Lower threshold = more results (may include less relevant)
-                    - Higher threshold = fewer results (only highly relevant)
-                    """,
+                description: "Minimum similarity 0.0-1.0 (default 0.3); document/RAG 0.15-0.25, conversation 0.3-0.5; lower it if no results.",
                 required: false
             ),
 
             // KV store parameters
             "key": MCPToolParameter(
                 type: .string,
-                description: "Memory key for store/retrieve/delete operations",
+                description: "KV key (store/retrieve/delete_key)",
                 required: false
             ),
 
             // LTM parameters
             "fact": MCPToolParameter(
                 type: .string,
-                description: "Discovery fact to store (for add_discovery)",
+                description: "Fact (add_discovery)",
                 required: false
             ),
             "confidence": MCPToolParameter(
                 type: .number,
-                description: "Confidence level 0.0-1.0 (for add_discovery/add_pattern)",
+                description: "0.0-1.0 (add_discovery/add_pattern)",
                 required: false
             ),
             "error": MCPToolParameter(
                 type: .string,
-                description: "Error/problem description (for add_solution)",
+                description: "Problem description (add_solution)",
                 required: false
             ),
             "solution": MCPToolParameter(
                 type: .string,
-                description: "Solution description (for add_solution)",
+                description: "Solution (add_solution)",
                 required: false
             ),
             "pattern": MCPToolParameter(
                 type: .string,
-                description: "Pattern description (for add_pattern)",
+                description: "Pattern (add_pattern)",
                 required: false
             ),
             "examples": MCPToolParameter(
                 type: .array,
-                description: "Example file paths (for add_solution/add_pattern)",
+                description: "Example paths (add_solution/add_pattern)",
                 required: false,
                 arrayElementType: .string
             ),
             "max_age_days": MCPToolParameter(
                 type: .integer,
-                description: "Max age in days for LTM entries (for prune_ltm, default: 90)",
+                description: "prune_ltm: max age days (default 90)",
                 required: false
             ),
             "min_confidence": MCPToolParameter(
                 type: .number,
-                description: "Minimum confidence threshold (for prune_ltm, default: 0.3)",
+                description: "prune_ltm: min confidence (default 0.3)",
                 required: false
             ),
             "max_discoveries": MCPToolParameter(
                 type: .integer,
-                description: "Max discoveries to keep (for prune_ltm, default: 50)",
+                description: "prune_ltm: max kept (default 50)",
                 required: false
             ),
             "max_solutions": MCPToolParameter(
                 type: .integer,
-                description: "Max solutions to keep (for prune_ltm, default: 50)",
+                description: "prune_ltm: max kept (default 50)",
                 required: false
             ),
             "max_patterns": MCPToolParameter(
                 type: .integer,
-                description: "Max patterns to keep (for prune_ltm, default: 30)",
+                description: "prune_ltm: max kept (default 30)",
                 required: false
             )
         ]

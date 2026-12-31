@@ -31,43 +31,43 @@ public class NotesTool: ConsolidatedMCP, @unchecked Sendable {
         return [
             "operation": MCPToolParameter(
                 type: .string,
-                description: "Notes operation to perform",
+                description: "Operation (see enum)",
                 required: true,
                 enumValues: supportedOperations
             ),
             "query": MCPToolParameter(
                 type: .string,
-                description: "Search query for notes",
+                description: "Search query",
                 required: false
             ),
             "note_name": MCPToolParameter(
                 type: .string,
-                description: "Note title/name for get_note or append_note",
+                description: "Note name (get_note/append_note)",
                 required: false
             ),
             "title": MCPToolParameter(
                 type: .string,
-                description: "Title for new note",
+                description: "Note title",
                 required: false
             ),
             "body": MCPToolParameter(
                 type: .string,
-                description: "Body content for new note (plain text or HTML)",
+                description: "Note body (text or HTML)",
                 required: false
             ),
             "text": MCPToolParameter(
                 type: .string,
-                description: "Text to append to an existing note",
+                description: "Text to append",
                 required: false
             ),
             "folder": MCPToolParameter(
                 type: .string,
-                description: "Notes folder name (defaults to default account)",
+                description: "Folder (default: default account)",
                 required: false
             ),
             "max_results": MCPToolParameter(
                 type: .integer,
-                description: "Maximum results to return (default: 20)",
+                description: "Max results (default 20)",
                 required: false
             )
         ]

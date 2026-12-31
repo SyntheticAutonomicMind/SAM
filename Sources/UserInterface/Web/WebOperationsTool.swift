@@ -81,7 +81,7 @@ public class WebOperationsTool: ConsolidatedMCP, @unchecked Sendable {
         var baseParams: [String: MCPToolParameter] = [
             "operation": MCPToolParameter(
                 type: .string,
-                description: "Operation to perform",
+                description: "Operation (see enum)",
                 required: true,
                 enumValues: isSerpAPIAvailable() ?
                     ["research", "retrieve", "web_search", "serpapi", "scrape", "fetch"] :
@@ -98,25 +98,25 @@ public class WebOperationsTool: ConsolidatedMCP, @unchecked Sendable {
             /// Scraping parameters.
             "url": MCPToolParameter(
                 type: .string,
-                description: "URL to scrape or fetch (for scrape/fetch operations - REQUIRED for these operations). Must use HTTPS protocol. HTTP URLs will be automatically converted to HTTPS.",
+                description: "URL (fetch/scrape, required for those operations); HTTPS required - HTTP is converted",
                 required: false
             ),
             "selectors": MCPToolParameter(
                 type: .object(properties: [:]),
-                description: "CSS selectors for structured extraction (for scrape operation)",
+                description: "CSS selectors (scrape)",
                 required: false
             ),
 
             /// Research depth and type parameters.
             "depth": MCPToolParameter(
                 type: .string,
-                description: "Research depth for 'research' operation: shallow (3-5 sources, quick overview), standard (10-15 sources), comprehensive (20+ sources, cross-referenced and slow). Default: standard. Only use comprehensive when the user explicitly asked for in-depth research or the decision is consequential - for a simple factual lookup prefer the web_search operation instead of research.",
+                description: "Research depth (research): shallow (3-5 sources), standard (10-15), comprehensive (20+, slow). Default: standard.",
                 required: false,
                 enumValues: ["shallow", "standard", "comprehensive"]
             ),
             "type": MCPToolParameter(
                 type: .string,
-                description: "Research type for 'research' operation: general (broad overview), news (current events), technical (documentation/specs). Default: general",
+                description: "Research type (research): general | news | technical. Default: general",
                 required: false,
                 enumValues: ["general", "news", "technical"]
             )
@@ -127,13 +127,13 @@ public class WebOperationsTool: ConsolidatedMCP, @unchecked Sendable {
             let engines = SerpAPIService.SearchEngine.allCases.map(\.rawValue)
             baseParams["engine"] = MCPToolParameter(
                 type: .string,
-                description: "Search engine for serpapi operation: \(engines.joined(separator: ", "))",
+                description: "serpapi engine: \(engines.joined(separator: ", "))",
                 required: false,
                 enumValues: engines
             )
             baseParams["location"] = MCPToolParameter(
                 type: .string,
-                description: "Search location for serpapi (optional, e.g., 'New York, NY')",
+                description: "serpapi location (e.g. 'New York, NY')",
                 required: false
             )
         }

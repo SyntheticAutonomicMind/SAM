@@ -40,51 +40,44 @@ public class TodoOperationsTool: ConsolidatedMCP, @unchecked Sendable {
         return [
             "operation": MCPToolParameter(
                 type: .string,
-                description: "Todo operation: 'read', 'write', 'update', or 'add'",
+                description: "Todo operation (see enum)",
                 required: true,
                 enumValues: ["read", "write", "update", "add"]
             ),
             "todoList": MCPToolParameter(
                 type: .array,
-                description: "Complete array of all todos (required for write operation)",
+                description: "All todos (write operation)",
                 required: false,
                 arrayElementType: .object(properties: [
-                    "id": MCPToolParameter(type: .integer, description: "Unique ID (sequential numbers from 1)", required: true),
+                    "id": MCPToolParameter(type: .integer, description: "Sequential from 1", required: true),
                     "title": MCPToolParameter(type: .string, description: "Todo label (3-7 words)", required: true),
-                    "description": MCPToolParameter(type: .string, description: "Context, requirements, file paths, etc.", required: true),
+                    "description": MCPToolParameter(type: .string, description: "Context, requirements, paths", required: true),
                     "status": MCPToolParameter(type: .string, description: "not-started | in-progress (max 1) | completed | blocked", required: true, enumValues: ["not-started", "in-progress", "completed", "blocked"]),
-                    "priority": MCPToolParameter(type: .string, description: "Priority level (optional): low | medium | high | critical", required: false, enumValues: ["low", "medium", "high", "critical"]),
-                    "dependencies": MCPToolParameter(type: .array, description: "Array of todo IDs this task depends on (optional)", required: false, arrayElementType: .integer),
-                    "canRunParallel": MCPToolParameter(type: .boolean, description: "Whether task can run in parallel with others (optional)", required: false),
-                    "parallelGroup": MCPToolParameter(type: .string, description: "Grouping identifier for parallel tasks (optional)", required: false),
-                    "progress": MCPToolParameter(type: .string, description: "Progress percentage 0.0-1.0 as decimal string (optional)", required: false),
-                    "blockedReason": MCPToolParameter(type: .string, description: "Reason why task is blocked (required if status=blocked)", required: false)
+                    "priority": MCPToolParameter(type: .string, description: "Priority (optional)", required: false, enumValues: ["low", "medium", "high", "critical"]),
+                    "dependencies": MCPToolParameter(type: .array, description: "Todo IDs this depends on (optional)", required: false, arrayElementType: .integer),
+                    "canRunParallel": MCPToolParameter(type: .boolean, description: "Can run in parallel (optional)", required: false),
+                    "parallelGroup": MCPToolParameter(type: .string, description: "Parallel group id (optional)", required: false),
+                    "progress": MCPToolParameter(type: .string, description: "0.0-1.0 decimal string (optional)", required: false),
+                    "blockedReason": MCPToolParameter(type: .string, description: "Required if status=blocked", required: false)
                 ])
             ),
             "newTodos": MCPToolParameter(
                 type: .array,
-                description: "New todos to add (required for add operation). IDs will be auto-assigned starting after the highest existing ID.",
+                description: "New todos to add (add operation); ids auto-assigned after the highest existing id",
                 required: false,
                 arrayElementType: .object(properties: [
                     "title": MCPToolParameter(type: .string, description: "Todo label (3-7 words)", required: true),
-                    "description": MCPToolParameter(type: .string, description: "Context, requirements, file paths, etc.", required: true),
+                    "description": MCPToolParameter(type: .string, description: "Context, requirements, paths", required: true),
                     "status": MCPToolParameter(type: .string, description: "not-started | in-progress (max 1) | completed | blocked", required: false, enumValues: ["not-started", "in-progress", "completed", "blocked"]),
-                    "priority": MCPToolParameter(type: .string, description: "Priority level (optional): low | medium | high | critical", required: false, enumValues: ["low", "medium", "high", "critical"])
+                    "priority": MCPToolParameter(type: .string, description: "Priority (optional)", required: false, enumValues: ["low", "medium", "high", "critical"])
                 ])
             ),
             "todoUpdates": MCPToolParameter(
                 type: .array,
-                description: """
-                    Partial todo updates (required for update operation).
-                    Array of updates where each update has:
-                    - id (required): Todo ID to update
-                    - Any fields to change (status, title, description, progress, etc.)
-
-                    Example: [{"id": 1, "status": "completed"}, {"id": 2, "status": "in-progress"}]
-                    """,
+                description: "Partial updates (update operation): [{id, ...fields to change}]",
                 required: false,
                 arrayElementType: .object(properties: [
-                    "id": MCPToolParameter(type: .integer, description: "ID of todo to update", required: true)
+                    "id": MCPToolParameter(type: .integer, description: "Todo id to update", required: true)
                 ])
             )
         ]

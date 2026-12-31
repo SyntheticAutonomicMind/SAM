@@ -43,7 +43,7 @@ public class CalendarTool: ConsolidatedMCP, @unchecked Sendable {
         return [
             "operation": MCPToolParameter(
                 type: .string,
-                description: "Calendar operation to perform",
+                description: "Operation (see enum)",
                 required: true,
                 enumValues: supportedOperations
             ),
@@ -54,12 +54,12 @@ public class CalendarTool: ConsolidatedMCP, @unchecked Sendable {
             ),
             "start_date": MCPToolParameter(
                 type: .string,
-                description: "Event start date (ISO 8601)",
+                description: "Start (ISO 8601)",
                 required: false
             ),
             "end_date": MCPToolParameter(
                 type: .string,
-                description: "Event end date (ISO 8601)",
+                description: "End (ISO 8601)",
                 required: false
             ),
             "due_date": MCPToolParameter(
@@ -79,32 +79,32 @@ public class CalendarTool: ConsolidatedMCP, @unchecked Sendable {
             ),
             "calendar_name": MCPToolParameter(
                 type: .string,
-                description: "Calendar name to use (defaults to user's default calendar)",
+                description: "Calendar name (default: default calendar)",
                 required: false
             ),
             "list_name": MCPToolParameter(
                 type: .string,
-                description: "Reminder list name (defaults to default list)",
+                description: "Reminder list name",
                 required: false
             ),
             "query": MCPToolParameter(
                 type: .string,
-                description: "Search query for events",
+                description: "Search query",
                 required: false
             ),
             "days_ahead": MCPToolParameter(
                 type: .integer,
-                description: "Number of days ahead to search (default: 7)",
+                description: "Days ahead (default 7)",
                 required: false
             ),
             "days_back": MCPToolParameter(
                 type: .integer,
-                description: "Number of days back to search (default: 0)",
+                description: "Days back (default 0)",
                 required: false
             ),
             "include_completed": MCPToolParameter(
                 type: .boolean,
-                description: "Include completed reminders (default: false)",
+                description: "Include completed (default false)",
                 required: false
             ),
             "priority": MCPToolParameter(
@@ -114,12 +114,12 @@ public class CalendarTool: ConsolidatedMCP, @unchecked Sendable {
             ),
             "event_id": MCPToolParameter(
                 type: .string,
-                description: "Event identifier for delete operations",
+                description: "Event id",
                 required: false
             ),
             "reminder_id": MCPToolParameter(
                 type: .string,
-                description: "Reminder identifier for complete/delete operations",
+                description: "Reminder id",
                 required: false
             )
         ]

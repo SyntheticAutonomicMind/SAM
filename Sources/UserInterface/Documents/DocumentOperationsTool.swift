@@ -29,7 +29,7 @@ public class DocumentOperationsTool: ConsolidatedMCP, ToolDisplayInfoProvider, @
         return [
             "operation": MCPToolParameter(
                 type: .string,
-                description: "Operation to perform",
+                description: "Operation (see enum)",
                 required: true,
                 enumValues: ["document_import", "document_create", "get_doc_info"]
             ),
@@ -37,12 +37,12 @@ public class DocumentOperationsTool: ConsolidatedMCP, ToolDisplayInfoProvider, @
             /// Import parameters.
             "path": MCPToolParameter(
                 type: .string,
-                description: "Path to document file to import (for document_import operation)",
+                description: "Path to import (document_import)",
                 required: false
             ),
             "tags": MCPToolParameter(
                 type: .array,
-                description: "Tags to associate with imported document",
+                description: "Tags for the imported document",
                 required: false,
                 arrayElementType: .string
             ),
@@ -50,18 +50,18 @@ public class DocumentOperationsTool: ConsolidatedMCP, ToolDisplayInfoProvider, @
             /// Create parameters.
             "content": MCPToolParameter(
                 type: .string,
-                description: "Content for the document to create (for create operation)",
+                description: "Document content (document_create)",
                 required: false
             ),
             "format": MCPToolParameter(
                 type: .string,
-                description: "Output format: 'docx', 'pdf', 'txt', 'markdown' (for create operation)",
+                description: "Output format: docx | pdf | txt | markdown",
                 required: false,
                 enumValues: ["docx", "pdf", "txt", "markdown"]
             ),
             "output_path": MCPToolParameter(
                 type: .string,
-                description: "Path where to save the created document (for create operation)",
+                description: "Path to save (document_create)",
                 required: false
             )
 

@@ -34,7 +34,7 @@ public class FileOperationsTool: ConsolidatedMCP, @unchecked Sendable {
         return [
             "operation": MCPToolParameter(
                 type: .string,
-                description: "File operation to perform (read/search/write category)",
+                description: "File operation (see enum)",
                 required: true,
                 enumValues: [
                     "read_file", "list_dir", "get_file_info", "get_errors", "read_tool_result",
@@ -46,103 +46,103 @@ public class FileOperationsTool: ConsolidatedMCP, @unchecked Sendable {
             /// Common parameters
             "filePath": MCPToolParameter(
                 type: .string,
-                description: "File path for read/write operations",
+                description: "File path",
                 required: false
             ),
             "filePaths": MCPToolParameter(
                 type: .array,
-                description: "Multiple file paths (for get_errors, list_usages)",
+                description: "File paths (get_errors, list_usages)",
                 required: false,
                 arrayElementType: .string
             ),
             "path": MCPToolParameter(
                 type: .string,
-                description: "Directory path (for list_dir)",
+                description: "Directory (list_dir)",
                 required: false
             ),
             /// Read parameters
             "offset": MCPToolParameter(
                 type: .integer,
-                description: "Line offset to start reading from (for read_file)",
+                description: "(read_file) start line, 0-based",
                 required: false
             ),
             "limit": MCPToolParameter(
                 type: .integer,
-                description: "Maximum lines to read (for read_file)",
+                description: "(read_file) max lines",
                 required: false
             ),
             /// Search parameters
             "query": MCPToolParameter(
                 type: .string,
-                description: "Search query or glob pattern (for search operations)",
+                description: "Search text or glob (search ops)",
                 required: false
             ),
             "isRegexp": MCPToolParameter(
                 type: .boolean,
-                description: "Whether query is regex (for grep_search)",
+                description: "(grep_search) query is regex",
                 required: false
             ),
             "includePattern": MCPToolParameter(
                 type: .string,
-                description: "File pattern to include in search",
+                description: "Include file pattern",
                 required: false
             ),
             "symbolName": MCPToolParameter(
                 type: .string,
-                description: "Symbol name to find usages (for list_usages)",
+                description: "(list_usages) symbol name",
                 required: false
             ),
             "maxResults": MCPToolParameter(
                 type: .integer,
-                description: "Maximum results to return (for search operations)",
+                description: "Max results",
                 required: false
             ),
             /// Write parameters
             "content": MCPToolParameter(
                 type: .string,
-                description: "File content (for create_file)",
+                description: "(create_file) content",
                 required: false
             ),
             "oldString": MCPToolParameter(
                 type: .string,
-                description: "String to replace (for replace_string)",
+                description: "(replace_string) text to find",
                 required: false
             ),
             "newString": MCPToolParameter(
                 type: .string,
-                description: "Replacement string (for replace_string)",
+                description: "(replace_string) replacement",
                 required: false
             ),
             "replacements": MCPToolParameter(
                 type: .array,
-                description: "Array of {oldString, newString} replacements (for multi_replace_string)",
+                description: "(multi_replace_string) [{oldString, newString}]",
                 required: false,
                 arrayElementType: .object(properties: [:])
             ),
             "lineNumber": MCPToolParameter(
                 type: .integer,
-                description: "Line number for insert/replace (1-based, for insert_at_line)",
+                description: "(insert_at_line) 1-based line number",
                 required: false
             ),
             "newText": MCPToolParameter(
                 type: .string,
-                description: "Text to insert or replace (for insert_at_line)",
+                description: "(insert_at_line) text",
                 required: false
             ),
             "insertOperation": MCPToolParameter(
                 type: .string,
-                description: "Insert operation type: 'insert' or 'replace' (for insert_at_line)",
+                description: "(insert_at_line) insert | replace",
                 required: false,
                 enumValues: ["insert", "replace"]
             ),
             "newPath": MCPToolParameter(
                 type: .string,
-                description: "New file path (for rename_file)",
+                description: "(rename_file) new path",
                 required: false
             ),
             "oldPath": MCPToolParameter(
                 type: .string,
-                description: "Original file path (for rename_file)",
+                description: "(rename_file) current path",
                 required: false
             )
         ]

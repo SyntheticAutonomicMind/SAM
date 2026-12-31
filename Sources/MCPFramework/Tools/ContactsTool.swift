@@ -32,58 +32,58 @@ public class ContactsTool: ConsolidatedMCP, @unchecked Sendable {
         return [
             "operation": MCPToolParameter(
                 type: .string,
-                description: "Contacts operation to perform",
+                description: "Operation (see enum)",
                 required: true,
                 enumValues: supportedOperations
             ),
             "query": MCPToolParameter(
                 type: .string,
-                description: "Search query (name, email, or phone number)",
+                description: "Search query (name, email, or phone)",
                 required: false
             ),
             "contact_id": MCPToolParameter(
                 type: .string,
-                description: "Contact identifier for get/update operations",
+                description: "Contact id",
                 required: false
             ),
             "first_name": MCPToolParameter(
                 type: .string,
-                description: "Contact first name",
+                description: "First name",
                 required: false
             ),
             "last_name": MCPToolParameter(
                 type: .string,
-                description: "Contact last name",
+                description: "Last name",
                 required: false
             ),
             "email": MCPToolParameter(
                 type: .string,
-                description: "Contact email address",
+                description: "Email address",
                 required: false
             ),
             "phone": MCPToolParameter(
                 type: .string,
-                description: "Contact phone number",
+                description: "Phone number",
                 required: false
             ),
             "organization": MCPToolParameter(
                 type: .string,
-                description: "Contact organization/company",
+                description: "Organization",
                 required: false
             ),
             "job_title": MCPToolParameter(
                 type: .string,
-                description: "Contact job title",
+                description: "Job title",
                 required: false
             ),
             "notes": MCPToolParameter(
                 type: .string,
-                description: "Contact notes",
+                description: "Notes",
                 required: false
             ),
             "group_name": MCPToolParameter(
                 type: .string,
-                description: "Contact group name",
+                description: "Group name",
                 required: false
             )
         ]

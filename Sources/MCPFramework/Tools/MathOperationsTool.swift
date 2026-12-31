@@ -35,43 +35,43 @@ public class MathOperationsTool: ConsolidatedMCP, @unchecked Sendable {
         [
             "operation": MCPToolParameter(
                 type: .string,
-                description: "Operation to perform: calculate, compute, convert, or formula",
+                description: "Operation (see enum)",
                 required: true,
                 enumValues: ["calculate", "compute", "convert", "formula"]
             ),
             "expression": MCPToolParameter(
                 type: .string,
-                description: "Mathematical expression to evaluate (for calculate operation). Supports Python math syntax: +, -, *, /, **, sqrt(), sin(), cos(), log(), sum(), round(), abs(), etc.",
+                description: "Math expression (calculate): Python syntax (+, -, *, /, **, sqrt(), sin(), ...)",
                 required: false
             ),
             "code": MCPToolParameter(
                 type: .string,
-                description: "Python code for complex calculations (for compute operation). Write complete Python code that uses print() to output results. Available: math, statistics, itertools, decimal, fractions, collections, datetime. Max 100 lines, 10-second timeout.",
+                description: "Python code (compute): print() the result. Modules: math, statistics, itertools, decimal, fractions, collections, datetime, json, csv, re, io. Max 100 lines, 10s.",
                 required: false
             ),
             "value": MCPToolParameter(
                 type: .string,
-                description: "Numeric value to convert (for convert operation). Accepts numbers as strings.",
+                description: "Value to convert (convert)",
                 required: false
             ),
             "from": MCPToolParameter(
                 type: .string,
-                description: "Source unit (for convert operation)",
+                description: "Source unit (convert)",
                 required: false
             ),
             "to": MCPToolParameter(
                 type: .string,
-                description: "Target unit (for convert operation)",
+                description: "Target unit (convert)",
                 required: false
             ),
             "formula": MCPToolParameter(
                 type: .string,
-                description: "Named formula to use (for formula operation): tip, mortgage, bmi, compound_interest, loan_payment, percentage, markup, discount, sales_tax, grade, fuel_cost, cooking, retirement, debt_payoff, debt_strategy, budget, loan_comparison, savings_goal, net_worth, paycheck, inflation, area_circle, area_rectangle, volume_cylinder, speed_distance_time",
+                description: "Formula name (formula operation): tip, mortgage, bmi, compound_interest, loan_payment, percentage, markup, discount, sales_tax, grade, fuel_cost, cooking, retirement, debt_payoff, debt_strategy, budget, loan_comparison, savings_goal, net_worth, paycheck, inflation, area_circle, area_rectangle, volume_cylinder, speed_distance_time",
                 required: false
             ),
             "parameters": MCPToolParameter(
                 type: .object(properties: [:]),
-                description: "Formula inputs as key-value pairs (for formula operation), e.g. {\"bill\": 85.5, \"tip_percent\": 20}.",
+                description: "Formula inputs (formula operation), e.g. {\"bill\": 85.5, \"tip_percent\": 20}",
                 required: false
             )
         ]

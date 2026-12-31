@@ -41,33 +41,33 @@ public class WeatherTool: ConsolidatedMCP, @unchecked Sendable {
         return [
             "operation": MCPToolParameter(
                 type: .string,
-                description: "Weather operation to perform",
+                description: "Operation (see enum)",
                 required: true,
                 enumValues: supportedOperations
             ),
             "latitude": MCPToolParameter(
                 type: .number,
-                description: "Location latitude (optional if city or SAM location configured)",
+                description: "Latitude (optional if city/location configured)",
                 required: false
             ),
             "longitude": MCPToolParameter(
                 type: .number,
-                description: "Location longitude (optional if city or SAM location configured)",
+                description: "Longitude (optional if city/location configured)",
                 required: false
             ),
             "city": MCPToolParameter(
                 type: .string,
-                description: "City name to look up (e.g., 'Austin, TX' or 'London')",
+                description: "City name (e.g. 'Austin, TX')",
                 required: false
             ),
             "days": MCPToolParameter(
                 type: .integer,
-                description: "Number of forecast days (default: 7, max: 16)",
+                description: "Forecast days (default 7, max 16)",
                 required: false
             ),
             "hours": MCPToolParameter(
                 type: .integer,
-                description: "Number of hourly forecast hours (default: 24)",
+                description: "Hourly hours (default 24)",
                 required: false
             )
         ]
