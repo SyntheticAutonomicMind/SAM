@@ -2310,8 +2310,6 @@ public struct ChatWidget: View {
 
                 /// Process content chunks (if any).
                 if let content = chunk.choices.first?.delta.content, !content.isEmpty {
-                    SAMLog.chatDeltaReceived(content)
-
                     /// USER COLLABORATION: Check for [SAM_EVENT:user_input_required].
                     if parseSSEEvent(from: content) {
                         /// Event detected and UI state updated Streaming continues, tool is blocked waiting for user input.
@@ -2356,7 +2354,11 @@ public struct ChatWidget: View {
                     let currentToolName = chunk.toolName
                     let currentToolExecutionId = chunk.toolExecutionId
 
-                    logger.debug("CHUNK_RECEIVED: isToolMessage=\(isToolMessage) toolName=\(currentToolName ?? "nil") executionId=\(currentToolExecutionId ?? "nil") content=\(content.prefix(50)) chunkId=\(chunk.id)")
+                    /// Per-chunk log line removed - one line per token (~500 per
+                    /// reply). Log only the first chunk.
+                    if chunkCountForLog == 1 {
+                        logger.debug("CHUNK_RECEIVED: isToolMessage=\(isToolMessage) toolName=\(currentToolName ?? "nil") executionId=\(currentToolExecutionId ?? "nil") content=\(content.prefix(50)) chunkId=\(chunk.id)")
+                    }
 
                     /// METADATA UPDATE: If chunk has metadata and matches current message executionId, update metadata
                     if let metadata = chunk.toolMetadata,
@@ -2451,7 +2453,6 @@ public struct ChatWidget: View {
                     }
 
                     fullResponse += content
-                    SAMLog.chatDeltaAppended(totalChars: fullResponse.count)
 
                     /// STREAMING TTS: Accumulate content and detect sentence boundaries
                     /// Queue complete sentences for immediate TTS while continuing to stream

@@ -164,8 +164,7 @@ public class ConversationMessageBus: ObservableObject {
     /// Update streaming message (real-time content updates)
     /// Update specific streaming message content (delta sync - avoids copying entire message array)
     public func updateStreamingMessage(id: UUID, content: String) {
-        logger.debug("UPDATE_STREAMING: id=\(id.uuidString.prefix(8)), found=\(messageCache[id] != nil)")
-
+        /// Per-chunk log line dropped - only the not-found error is logged.
         guard let index = messageCache[id] else {
             logger.error("ERROR: UPDATE_STREAMING message not found id=\(id.uuidString.prefix(8))")
             logger.error("ERROR: Cache keys: \(messageCache.keys.map { $0.uuidString.prefix(8) }.joined(separator: ", "))")

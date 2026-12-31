@@ -629,11 +629,12 @@ extension AgentOrchestrator {
         let microReady = Int(tsReady * 1_000_000)
         logger.debug("TS:\(microReady) READY: UI acknowledged \(allToolIds.count) tool cards, proceeding with execution")
 
-        /// Give SwiftUI a moment to paint the acknowledged cards. The ACK is
-        /// sent when the row is built, so the remaining gap is one frame plus
-        /// scheduling; 50ms covers it without taxing every tool batch.
-        try? await Task.sleep(nanoseconds: 50_000_000)
-        logger.debug("TOOL_CARDS_RENDERED: Waited 50ms for SwiftUI rendering, starting execution now")
+        /// Give SwiftUI one frame to paint the acknowledged cards (16ms at
+        /// 60Hz). The ACK is sent when the row is built, so the remaining gap
+        /// is a single frame plus scheduling. Was 50ms - three frames - paid
+        /// on every tool batch.
+        try? await Task.sleep(nanoseconds: 16_000_000)
+        logger.debug("TOOL_CARDS_RENDERED: Waited 16ms for SwiftUI rendering, starting execution now")
     }
 
         /// Capture conversationId and toolMessagesByExecutionId for use in task group

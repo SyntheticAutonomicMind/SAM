@@ -47,11 +47,7 @@ public class SharedConversationService: ObservableObject {
 
         /// ALWAYS INJECT ALL TOOLS - Dynamic injection causes performance issues Models need full tool context to function properly Previous experiment with dynamic injection showed: - Llama-2-7B: Completely broken (garbage output) - Qwen models: Worked but slower - GPT-4: Worked but added latency Conclusion: Always send all tools for consistent, fast behavior.
 
-        logger.info("TOOL_INJECTION: Injecting \(filteredTools.count) tools for model \(request.model)")
-
-        for tool in filteredTools {
-            logger.debug("SHARED_SERVICE: Available tool: \(tool.name)")
-        }
+        logger.debug("TOOL_INJECTION: Injecting \(filteredTools.count) tools for model \(request.model)")
 
         /// If no tools available or tools already defined in request, return as-is.
         if filteredTools.isEmpty || request.tools != nil {
@@ -112,11 +108,6 @@ public class SharedConversationService: ObservableObject {
         }
 
         logger.debug("SHARED_SERVICE: Injecting \(openAITools.count) MCP tools into request for model: \(request.model)")
-
-        /// Debug: Log tool injection details.
-        for (index, tool) in openAITools.enumerated() {
-            logger.debug("SHARED_SERVICE: Injecting tool \(index + 1): \(tool.function.name)")
-        }
 
         /// Create enhanced request with MCP tools.
         let enhancedRequest = OpenAIChatRequest(
