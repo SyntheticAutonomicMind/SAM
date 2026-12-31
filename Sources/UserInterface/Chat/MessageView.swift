@@ -100,26 +100,6 @@ struct MessageView: View {
     }
 }
 
-// MARK: - Message Separator
-
-/// Fixed-height hairline divider between messages in the LazyVStack.
-/// Stays anchored in layout — does not scroll with content, so separators
-/// remain visible as stable visual anchors during scrolling and streaming.
-struct MessageSeparator: View {
-    var body: some View {
-        HStack {
-            Spacer()
-            Divider()
-                .frame(height: 1)
-                .background(Color.primary.opacity(0.18))
-                .padding(.horizontal, 8)
-            Spacer()
-        }
-        .frame(height: 1)
-        .padding(.vertical, 6)
-    }
-}
-
 // MARK: - Message Row (Unified User/Assistant Layout)
 
 /// Unified message row that handles both user (right-aligned) and assistant
@@ -143,6 +123,7 @@ struct MessageRow: View {
     @State private var displayedContent: String = ""
     @State private var showCopyConfirmation = false
     @State private var showCopyMenu = false
+    @State private var isHovering = false
 
     // MARK: - Content Filtering
 
@@ -343,43 +324,27 @@ struct MessageRow: View {
 
     var body: some View {
         VStack(alignment: isFromUser ? .trailing : .leading, spacing: 4) {
-            // Content block — constrained width, aligned by message direction.
-            // User messages narrower (70%) to create visual rhythm; assistant wider (85%).
-            contentView
-                .frame(maxWidth: .infinity, alignment: isFromUser ? .trailing : .leading)
-                .layoutPriority(1)
-                .font(FontManager.shared.body(fontSizeScale))
+            contentBlock
 
-            // Metadata gutter — aligned with content, not the full row width.
-            // Left-aligned for assistant (matches content start), right-aligned for user.
+            // Metadata gutter — timestamp, copy/export/print, metrics.
+            // Hidden until hover (or while streaming) so the transcript reads
+            // as conversation, not as a control panel. Reserves its height so
+            // nothing jumps when the pointer enters.
             metadataGutter
                 .frame(maxWidth: .infinity, alignment: isFromUser ? .trailing : .leading)
+                .opacity(metadataVisible ? 1 : 0)
+                .allowsHitTesting(metadataVisible)
         }
         // Constrain inner content to max-width ratio, not the full row width.
-        // This prevents content from stretching across the entire chat column.
         .frame(minWidth: 0, maxWidth: .infinity, alignment: isFromUser ? .trailing : .leading)
-        .padding(.leading, isFromUser ? 40 : 8)
-        .padding(.trailing, isFromUser ? 8 : 40)
-        // Visual separation: background band + content-aligned border.
-        // The border creates a vertical line on the "gutter side" of each
-        // message — left border for assistant, right border for user — giving
-        // a clear left/right turn structure at a glance while scrolling.
-        // User messages use a more saturated accent background to distinguish
-        // them from assistant messages at a glance.
-        .background(
-            ZStack(alignment: isFromUser ? .trailing : .leading) {
-                // Background band — user gets a warmer, more saturated tint;
-                // assistant gets a cooler, subtler tint.
-                (isFromUser ? Color.accentColor.opacity(0.18) : Color.secondary.opacity(0.10))
-
-                // Content-aligned border — thicker and more opaque for
-                // clearer visual separation between message types.
-                Rectangle()
-                    .frame(width: 3)
-                    .foregroundColor(isFromUser ? Color.accentColor.opacity(0.50) : Color.secondary.opacity(0.35))
-                    .allowsHitTesting(false)
+        .padding(.leading, isFromUser ? 64 : 8)
+        .padding(.trailing, isFromUser ? 8 : 64)
+        .contentShape(Rectangle())
+        .onHover { hovering in
+            withAnimation(.easeInOut(duration: 0.12)) {
+                isHovering = hovering
             }
-        )
+        }
         .contextMenu {
             contextMenuContent
         }
@@ -391,6 +356,34 @@ struct MessageRow: View {
             if displayedContent != filtered {
                 displayedContent = filtered
             }
+        }
+    }
+
+    /// Metadata row visibility: on hover, or while this message is streaming.
+    private var metadataVisible: Bool {
+        isHovering || message.isStreaming
+    }
+
+    /// Assistant messages are plain text on the background; user messages are
+    /// a rounded tinted bubble hugging the right edge (max ~80% of the column).
+    @ViewBuilder
+    private var contentBlock: some View {
+        if isFromUser {
+            contentView
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(
+                    RoundedRectangle(cornerRadius: 14)
+                        .fill(Color.accentColor.opacity(0.15))
+                )
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .layoutPriority(1)
+                .font(FontManager.shared.body(fontSizeScale))
+        } else {
+            contentView
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .layoutPriority(1)
+                .font(FontManager.shared.body(fontSizeScale))
         }
     }
 

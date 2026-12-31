@@ -268,12 +268,6 @@ extension ChatWidget {
                                 /// This prevents forced view recreation that causes scroll jumping
                                 let viewID: String = message.id.uuidString
 
-                                /// SEPARATOR: Thin divider before each rendered message (except first).
-                                /// Fixed in LazyVStack layout — does not move with content during streaming.
-                                if index > 0 {
-                                    MessageSeparator()
-                                }
-
                                 /// LAZYVSTACK FIX: Wrap in container with minimum height
                                 /// LazyVStack needs non-zero layout dimensions to properly render
                                 /// Without this, messages may appear empty until scrolled
@@ -334,8 +328,12 @@ extension ChatWidget {
                         .frame(height: 1)
                         .id("scroll-bottom-anchor")
                 }
-                .padding(.horizontal)  /// Only horizontal padding, no bottom padding
+                .padding(.horizontal)
                 .padding(.top)
+                /// Centred reading column: a line of text should not run the
+                /// full width of a wide window. Matches the composer column.
+                .frame(maxWidth: ChatWidget.readingColumnMaxWidth)
+                .frame(maxWidth: .infinity)
     }
 
     // MARK: - Message Type Detection

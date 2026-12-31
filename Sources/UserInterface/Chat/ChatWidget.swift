@@ -229,6 +229,10 @@ public struct ChatWidget: View {
         }
     }
 
+    /// Maximum width of the centred reading column (messages + composer).
+    /// 46rem, the same measure Unsloth Studio uses for its thread column.
+    static let readingColumnMaxWidth: CGFloat = 46 * 16
+
     public init(activeConversation: ConversationModel? = nil, messageBus: ConversationMessageBus, showingCustomInstructions: Binding<Bool>) {
         self.activeConversation = activeConversation
         self.messageBus = messageBus

@@ -259,16 +259,10 @@ public struct MainWindowView: View {
             .environmentObject(conversationManager)
     }
 
-    /// Top toolbar with sidebar/new/mini-prompts buttons. Extracted into a
-    /// computed property to keep the body of `MainWindowView` small enough
-    /// for the SwiftUI type-checker.
-    private var toolbarBar: some View {
+    /// Minimal bar for the welcome / onboarding states (no chat header there).
+    private var welcomeTopBar: some View {
         HStack {
-            Button(action: {
-                withAnimation {
-                    showingSidebar.toggle()
-                }
-            }) {
+            Button(action: { withAnimation { showingSidebar.toggle() } }) {
                 Image(systemName: "sidebar.left")
                     .foregroundColor(showingSidebar ? .accentColor : .secondary)
             }
@@ -276,9 +270,7 @@ public struct MainWindowView: View {
             .help("Toggle Sidebar (\\)")
 
             if !showingSidebar {
-                Button(action: {
-                    conversationManager.createNewConversation()
-                }) {
+                Button(action: { conversationManager.createNewConversation() }) {
                     Image(systemName: "plus.circle.fill")
                         .foregroundColor(showingOnboardingWizard ? .secondary : .accentColor)
                 }
@@ -288,17 +280,6 @@ public struct MainWindowView: View {
             }
 
             Spacer()
-
-            Button(action: {
-                withAnimation {
-                    showingMiniPrompts.toggle()
-                }
-            }) {
-                Image(systemName: "sidebar.right")
-                    .foregroundColor(showingMiniPrompts ? .accentColor : .secondary)
-            }
-            .buttonStyle(.plain)
-            .help("Mini-Prompts (⇧\\)")
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
@@ -306,15 +287,21 @@ public struct MainWindowView: View {
     }
 
     /// Main content area below the toolbar. Extracted into a computed
-    /// property for the same type-checker reasons as `toolbarBar`.
+    /// property to keep the body of `MainWindowView` small enough for the SwiftUI type-checker.
     private var mainContent: some View {
         HStack(spacing: 0) {
             if showingOnboardingWizard {
-                onboardingWizardContent
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                VStack(spacing: 0) {
+                    welcomeTopBar
+                    onboardingWizardContent
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             } else if conversationManager.conversations.isEmpty {
-                welcomeScreen
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                VStack(spacing: 0) {
+                    welcomeTopBar
+                    welcomeScreen
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             } else if let activeConv = conversationManager.activeConversation,
                       let messageBus = activeConv.messageBus {
                 ChatWidget(activeConversation: activeConv, messageBus: messageBus, showingCustomInstructions: $showingMiniPrompts)
@@ -392,11 +379,10 @@ public struct MainWindowView: View {
                 sidebarContent
             }
 
-            /// Main content with toolbar and mini-prompts.
-            VStack(spacing: 0) {
-                toolbarBar
-                mainContent
-            }
+            /// Main content. The chat header carries the sidebar and
+            /// mini-prompts toggles (see ChatWidget.chatHeader); the
+            /// welcome/onboarding states carry their own minimal bar.
+            mainContent
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay {

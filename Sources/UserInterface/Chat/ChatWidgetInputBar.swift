@@ -15,44 +15,38 @@ extension ChatWidget {
         VStack(spacing: 0) {
             standardMessageInputUI
 
-            /// Status bar - always visible at the bottom of the window.
-            Divider()
-            statusBar
+            /// Busy line only: an idle "Ready." line under every chat is pure
+            /// chrome - nothing to say when nothing is happening.
+            if isSending {
+                Divider()
+                statusBar
+            }
         }
         .background(Color.clear)
+        /// Same centred reading column as the message list.
+        .frame(maxWidth: ChatWidget.readingColumnMaxWidth)
+        .frame(maxWidth: .infinity)
     }
 
     var statusBar: some View {
         HStack(spacing: 6) {
-            if isSending {
-                /// Animated braille spinner when processing.
-                Text(brailleFrames[brailleSpinnerFrame % brailleFrames.count])
-                    .font(.system(.caption, design: .monospaced))
-                    .foregroundColor(.accentColor)
-                    .frame(width: 14)
-                    .task {
-                        while !Task.isCancelled {
-                            try? await Task.sleep(nanoseconds: 100_000_000)  // 0.1s = 10fps
-                            brailleSpinnerFrame = (brailleSpinnerFrame + 1) % brailleFrames.count
-                        }
+            /// Animated braille spinner when processing.
+            Text(brailleFrames[brailleSpinnerFrame % brailleFrames.count])
+                .font(.system(.caption, design: .monospaced))
+                .foregroundColor(.accentColor)
+                .frame(width: 14)
+                .task {
+                    while !Task.isCancelled {
+                        try? await Task.sleep(nanoseconds: 100_000_000)  // 0.1s = 10fps
+                        brailleSpinnerFrame = (brailleSpinnerFrame + 1) % brailleFrames.count
                     }
+                }
 
-                Text(busyStatusText.isEmpty ? "Generating..." : busyStatusText)
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-            } else {
-                /// Idle state: ready indicator.
-                Image(systemName: "circle.fill")
-                    .font(.system(size: 6))
-                    .foregroundColor(.green)
-                    .frame(width: 14)
-
-                Text("Ready.")
-                    .font(.caption)
-                    .foregroundColor(Color(NSColor.tertiaryLabelColor))
-            }
+            Text(busyStatusText.isEmpty ? "Generating..." : busyStatusText)
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
 
             Spacer()
         }
