@@ -565,13 +565,28 @@ extension AgentOrchestrator {
             && abs(samplingTopP - 1.0) < 0.001
             && samplingTopK == nil
             && samplingMinP == nil
-        if onGenericDefaults,
-           let preset = ModelDefaults.samplingDefaults(forModel: model, thinking: conversation.settings.enableReasoning) {
-            samplingTemperature = preset.temperature
-            samplingTopP = preset.topP
-            samplingTopK = preset.topK
-            samplingMinP = preset.minP
-            logger.debug("SAMPLING: using \(ModelDefaults.bareModelName(model)) recommendations (thinking=\(conversation.settings.enableReasoning)): temperature=\(preset.temperature), top_p=\(preset.topP), top_k=\(preset.topK.map(String.init) ?? "-"), min_p=\(preset.minP.map { String($0) } ?? "-")")
+        if onGenericDefaults {
+            /// 1. The provider's own sampling defaults (set in the provider
+            ///    sheet) - the way an aliased model, whose server-side name
+            ///    hides its family, gets its recommended setup.
+            let providerConfig = endpointManager.provider(forModel: model)?.config
+            let providerSetsSampling = providerConfig.map {
+                $0.temperature != nil || $0.topP != nil || $0.topK != nil || $0.minP != nil
+            } ?? false
+            if providerSetsSampling, let providerConfig {
+                if let value = providerConfig.temperature { samplingTemperature = value }
+                if let value = providerConfig.topP { samplingTopP = value }
+                if let value = providerConfig.topK { samplingTopK = value }
+                if let value = providerConfig.minP { samplingMinP = value }
+                logger.debug("SAMPLING: using provider '\(providerConfig.providerId)' defaults: temperature=\(samplingTemperature), top_p=\(samplingTopP), top_k=\(samplingTopK.map(String.init) ?? "-"), min_p=\(samplingMinP.map { String($0) } ?? "-")")
+            } else if let preset = ModelDefaults.samplingDefaults(forModel: model, thinking: conversation.settings.enableReasoning) {
+                /// 2. The model family's published recommendations.
+                samplingTemperature = preset.temperature
+                samplingTopP = preset.topP
+                samplingTopK = preset.topK
+                samplingMinP = preset.minP
+                logger.debug("SAMPLING: using \(ModelDefaults.bareModelName(model)) recommendations (thinking=\(conversation.settings.enableReasoning)): temperature=\(preset.temperature), top_p=\(preset.topP), top_k=\(preset.topK.map(String.init) ?? "-"), min_p=\(preset.minP.map { String($0) } ?? "-")")
+            }
         }
 
         let enhancedSamConfig: SAMConfig?

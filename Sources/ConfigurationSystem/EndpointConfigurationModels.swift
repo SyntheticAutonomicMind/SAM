@@ -22,6 +22,12 @@ public struct ProviderConfiguration: Codable, Identifiable {
     public var models: [String]
     public var maxTokens: Int?
     public var temperature: Double?
+    /// Provider-level sampling defaults (used when a conversation is still on
+    /// the app's generic defaults - lets an aliased model get its family's
+    /// recommended setup without the name revealing the family).
+    public var topP: Double?
+    public var topK: Int?
+    public var minP: Double?
     public var customHeaders: [String: String]?
     public var timeoutSeconds: Int?
     public var retryCount: Int?
@@ -36,6 +42,9 @@ public struct ProviderConfiguration: Codable, Identifiable {
         case models
         case maxTokens
         case temperature
+        case topP
+        case topK
+        case minP
         case customHeaders
         case timeoutSeconds
         case retryCount
@@ -50,6 +59,9 @@ public struct ProviderConfiguration: Codable, Identifiable {
         models: [String] = [],
         maxTokens: Int? = nil,
         temperature: Double? = nil,
+        topP: Double? = nil,
+        topK: Int? = nil,
+        minP: Double? = nil,
         customHeaders: [String: String]? = nil,
         timeoutSeconds: Int? = 300,
         retryCount: Int? = 2,
@@ -64,6 +76,9 @@ public struct ProviderConfiguration: Codable, Identifiable {
         self.models = models
         self.maxTokens = maxTokens
         self.temperature = temperature
+        self.topP = topP
+        self.topK = topK
+        self.minP = minP
         self.customHeaders = customHeaders
         self.timeoutSeconds = timeoutSeconds ?? 300
         self.retryCount = retryCount ?? 2

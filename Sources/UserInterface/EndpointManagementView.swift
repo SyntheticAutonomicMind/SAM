@@ -500,6 +500,12 @@ struct ProviderConfigurationSheet: View {
     @State private var models: String = ""
     @State private var timeoutSeconds: Int = 300
     @State private var retryCount: Int = 2
+    /// Sampling defaults for the provider (empty text = not set -> the model's
+    /// family recommendation or the app default applies).
+    @State private var temperatureText: String = ""
+    @State private var topPText: String = ""
+    @State private var topKText: String = ""
+    @State private var minPText: String = ""
 
     /// Connection testing state (no advanced settings — model data and ChatWidget handle those).
     @State private var testingConnection = false
@@ -723,6 +729,46 @@ struct ProviderConfigurationSheet: View {
                                         .foregroundColor(.secondary)
                                 }
                             }
+
+                            /// Sampling defaults. Used when a conversation is still on
+                            /// the app's generic defaults (temperature 0.7, top_p 1.0).
+                            /// Lets an aliased model (a server-side model name that hides
+                            /// its family) get the family's recommended sampling.
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("Sampling Defaults")
+                                    .font(.headline)
+
+                                HStack(spacing: 12) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("Temperature").font(.caption).foregroundColor(.secondary)
+                                        TextField("model default", text: $temperatureText)
+                                            .textFieldStyle(.roundedBorder)
+                                            .frame(width: 90)
+                                    }
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("Top-P").font(.caption).foregroundColor(.secondary)
+                                        TextField("model default", text: $topPText)
+                                            .textFieldStyle(.roundedBorder)
+                                            .frame(width: 90)
+                                    }
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("Top-K").font(.caption).foregroundColor(.secondary)
+                                        TextField("model default", text: $topKText)
+                                            .textFieldStyle(.roundedBorder)
+                                            .frame(width: 90)
+                                    }
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("Min-P").font(.caption).foregroundColor(.secondary)
+                                        TextField("model default", text: $minPText)
+                                            .textFieldStyle(.roundedBorder)
+                                            .frame(width: 90)
+                                    }
+                                }
+
+                                Text("Optional. Leave blank to use the model family's recommended values. Applied only to conversations that have not set their own sampling.")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
                         }
                         .padding()
                     }
@@ -804,6 +850,10 @@ struct ProviderConfigurationSheet: View {
             models = provider.models.joined(separator: ", ")
             timeoutSeconds = provider.timeoutSeconds ?? 300
             retryCount = provider.retryCount ?? 2
+            temperatureText = provider.temperature.map { String(format: "%g", $0) } ?? ""
+            topPText = provider.topP.map { String(format: "%g", $0) } ?? ""
+            topKText = provider.topK.map { String($0) } ?? ""
+            minPText = provider.minP.map { String(format: "%g", $0) } ?? ""
         } else {
             /// Initialize with defaults for new provider.
             let timestamp = Int(Date().timeIntervalSince1970)
@@ -1095,6 +1145,10 @@ struct ProviderConfigurationSheet: View {
 
     private func saveProvider() {
         let trimmedDisplayName = displayName.trimmingCharacters(in: .whitespaces)
+        let parsedTemperature = Double(temperatureText.trimmingCharacters(in: .whitespaces))
+        let parsedTopP = Double(topPText.trimmingCharacters(in: .whitespaces))
+        let parsedTopK = Int(topKText.trimmingCharacters(in: .whitespaces))
+        let parsedMinP = Double(minPText.trimmingCharacters(in: .whitespaces))
         let modelList = models
             .split(separator: ",")
             .map { $0.trimmingCharacters(in: .whitespaces) }
@@ -1114,7 +1168,10 @@ struct ProviderConfigurationSheet: View {
                 baseURL: baseURL.isEmpty ? nil : baseURL,
                 models: modelList,
                 maxTokens: existing.maxTokens,
-                temperature: existing.temperature,
+                temperature: parsedTemperature,
+                topP: parsedTopP,
+                topK: parsedTopK,
+                minP: parsedMinP,
                 customHeaders: existing.customHeaders,
                 timeoutSeconds: timeoutSeconds,
                 retryCount: retryCount,
@@ -1127,6 +1184,10 @@ struct ProviderConfigurationSheet: View {
                 isEnabled: isEnabled,
                 baseURL: baseURL.isEmpty ? nil : baseURL,
                 models: modelList,
+                temperature: parsedTemperature,
+                topP: parsedTopP,
+                topK: parsedTopK,
+                minP: parsedMinP,
                 timeoutSeconds: timeoutSeconds,
                 retryCount: retryCount,
                 displayName: trimmedDisplayName

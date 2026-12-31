@@ -3,6 +3,8 @@
 
 import Foundation
 import ConfigurationSystem
+import Logging
+import Crypto
 
 // MARK: - Deterministic JSON Serialization for Prompt Caching
 
@@ -14,6 +16,8 @@ import ConfigurationSystem
 /// - Parameter dictionary: The dictionary to serialize
 /// - Returns: JSON data with keys in sorted order
 /// - Throws: JSONSerialization errors
+private let requestBuilderLogger = Logger(label: "com.sam.api.requestbuilder")
+
 public func deterministicJSONData(from dictionary: [String: Any]) throws -> Data {
     return try JSONSerialization.data(withJSONObject: dictionary, options: [.sortedKeys])
 }
@@ -134,6 +138,19 @@ extension OpenAIChatRequest {
             }
 
             requestBody["tools"] = serializedTools
+
+            /// TOOLS_SIG: sha256[:8] over the serialized tools array.
+            ///
+            /// llama.cpp-based servers fingerprint the tools list (Splash logs
+            /// it as "tools 12·abcd1234") and the prompt cache is keyed on it
+            /// too. When that fingerprint changes between requests of one turn
+            /// the cached prefix is lost and every iteration re-prefills. This
+            /// line makes it possible to tell whether our bytes are changing
+            /// or whether the server is fingerprinting something else.
+            if let toolsData = try? JSONSerialization.data(withJSONObject: serializedTools, options: [.sortedKeys]) {
+                let digest = SHA256.hash(data: toolsData).map { String(format: "%02x", $0) }.joined().prefix(8)
+                requestBuilderLogger.debug("TOOLS_SIG: \(serializedTools.count)·\(digest) (\(toolsData.count) bytes)")
+            }
         }
 
         // Add top_p if specified
@@ -147,7 +164,7 @@ extension OpenAIChatRequest {
         if let topK = topK, topK > 0 {
             requestBody["top_k"] = topK
         }
-        if let minP = minP, minP > 0 {
+        if let minP = minP, minP >= 0 {
             requestBody["min_p"] = minP
         }
 
@@ -164,6 +181,23 @@ extension OpenAIChatRequest {
             // OpenRouter/Responses API-style: reasoning object with effort
             if let effort = thinkingConfig.effort {
                 requestBody["reasoning"] = ["effort": effort]
+            }
+
+            /// llama.cpp-style servers (and Splash) read the top-level
+            /// `reasoning_effort` (values: none/minimal/low/medium/high/
+            /// xhigh/max; "off" is "none"), not the `reasoning` object. Without
+            /// it the server falls back to its own default effort - which was
+            /// showing up as "effort absent" and silently running a thinking
+            /// model at its default depth while the UI said otherwise.
+            let llamaLike = provider.map {
+                $0.providerType == .remoteLlama || $0.providerType == .custom
+            } ?? false
+            if llamaLike {
+                if thinkingConfig.mode == "disabled" {
+                    requestBody["reasoning_effort"] = "none"
+                } else if let effort = thinkingConfig.effort {
+                    requestBody["reasoning_effort"] = effort
+                }
             }
         }
 
