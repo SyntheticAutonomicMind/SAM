@@ -714,6 +714,14 @@ public class ConversationMessageBus: ObservableObject {
         return messages.filter { $0.isToolMessage }
     }
 
+    /// Persist immediately (used after message deletion/edits - there is no
+    /// streaming in flight, so the debounce would only delay the write).
+    public func saveNow() {
+        saveTimer?.invalidate()
+        saveTimer = nil
+        saveMessages()
+    }
+
     /// Clear all messages (for new conversations)
     public func clearMessages() {
         messages.removeAll()

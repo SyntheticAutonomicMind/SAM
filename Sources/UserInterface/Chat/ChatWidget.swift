@@ -159,6 +159,8 @@ public struct ChatWidget: View {
 
     /// Message export - centralized at ChatWidget level for reliable sheet presentation.
     @State var messageToExport: EnhancedMessage?
+    /// User message being edited (edit dialog).
+    @State var editMessage: EnhancedMessage?
 
     /// Performance monitoring.
     @StateObject var performanceMonitor = PerformanceMonitor()
@@ -249,6 +251,11 @@ public struct ChatWidget: View {
                         get: { messageToExport != nil },
                         set: { if !$0 { messageToExport = nil } }
                     ))
+                }
+            }
+            .sheet(item: $editMessage) { message in
+                EditMessageDialog(message: message) { newText in
+                    editUserMessage(message, newText: newText)
                 }
             }
             .alert("Speech Recognition Not Enabled", isPresented: $showVoiceAuthError) {
@@ -1910,6 +1917,12 @@ public struct ChatWidget: View {
             conversation.settings.draftMessage = ""
         }
 
+        startStreamingTurn(text: textForAPI)
+    }
+
+    /// Mark the conversation busy and run one streaming turn. Shared by
+    /// sendMessage and the message actions (regenerate, edit).
+    func startStreamingTurn(text: String, appendUserMessage: Bool = true) {
         /// Prevent multiple sends.
         isSending = true
 
@@ -1929,12 +1942,13 @@ public struct ChatWidget: View {
         /// This ensures UI messages (created from chunks) are not overwritten
         /// by stale data loaded from conversation file during streaming
         isActivelyStreaming = true
+        isFollowingOutput = true
         logger.debug("STREAMING_START: Setting isActivelyStreaming=true")
 
         /// Store the streaming task so it can be cancelled.
         streamingTask = Task {
             /// Message stored WITH context for API, filtered in UI display.
-            await processMessage(text: textForAPI)
+            await processMessage(text: text, appendUserMessage: appendUserMessage)
             await MainActor.run {
                 isSending = false
                 streamingTask = nil
@@ -1959,6 +1973,51 @@ public struct ChatWidget: View {
                 }
             }
         }
+    }
+
+    // MARK: - Message Actions
+
+    /// Re-run the turn that produced `message`: drop that response (and
+    /// anything after it), then stream again from the user message that
+    /// prompted it.
+    func regenerateMessage(_ message: EnhancedMessage) {
+        guard !isSending else { return }
+        guard let plan = MessageActionPlan.idsToRemoveOnRegenerate(
+            assistantMessageId: message.id,
+            in: messageBus.messages
+        ) else { return }
+
+        for id in plan.removed {
+            messageBus.removeMessage(id: id)
+        }
+        startStreamingTurn(text: plan.prompt, appendUserMessage: false)
+    }
+
+    /// Replace a user message's text and regenerate the response(s) after it.
+    func editUserMessage(_ message: EnhancedMessage, newText: String) {
+        guard !isSending else { return }
+        let trimmed = newText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let all = messageBus.messages
+        guard let idx = all.firstIndex(where: { $0.id == message.id }) else { return }
+
+        messageBus.updateMessage(id: message.id, content: trimmed)
+
+        /// Remove everything after the edited message - it answered the old text.
+        for id in MessageActionPlan.idsToRemoveOnEdit(userMessageId: message.id, in: all) {
+            messageBus.removeMessage(id: id)
+        }
+        startStreamingTurn(text: trimmed, appendUserMessage: false)
+    }
+
+    /// Delete a message. A user message takes the response(s) that followed it
+    /// along - leaving an assistant reply with no question is an orphan turn.
+    func deleteMessage(_ message: EnhancedMessage) {
+        guard !isSending else { return }
+        for id in MessageActionPlan.idsToRemoveOnDelete(messageId: message.id, in: messageBus.messages) {
+            messageBus.removeMessage(id: id)
+        }
+        messageBus.saveNow()
     }
 
     // MARK: - User Collaboration
@@ -2204,7 +2263,9 @@ public struct ChatWidget: View {
         }
     }
 
-    func processMessage(text: String) async {
+    /// - Parameter appendUserMessage: false when the user message is already
+    ///   in the history (regenerate / edit).
+    func processMessage(text: String, appendUserMessage: Bool = true) async {
         let processId = UUID().uuidString.prefix(8)
         logger.debug("🟢 PROCESS_MESSAGE_START: processId=\(processId)")
         SAMLog.chatProcessMessage(text)
@@ -2242,11 +2303,11 @@ public struct ChatWidget: View {
         )
 
         await MainActor.run {
-            /// FIXED: Use MessageBus for user message creation
-            /// Messages now flow: MessageBus → ConversationModel → ChatWidget (computed property)
-            activeConversation?.messageBus?.addUserMessage(content: text)
-            /// Note: User message is now in ConversationModel via MessageBus sync,
-            /// ready for AgentOrchestrator to read.
+            if appendUserMessage {
+                /// FIXED: Use MessageBus for user message creation
+                /// Messages now flow: MessageBus → ConversationModel → ChatWidget (computed property)
+                activeConversation?.messageBus?.addUserMessage(content: text)
+            }
             processingStatus = .generating
         }
 

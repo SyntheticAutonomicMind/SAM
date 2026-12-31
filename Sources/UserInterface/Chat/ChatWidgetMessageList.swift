@@ -306,7 +306,10 @@ extension ChatWidget {
                                             message: message,
                                             enableAnimations: enableAnimations,
                                             conversation: conversation,
-                                            messageToExport: $messageToExport
+                                            messageToExport: $messageToExport,
+                                            onRegenerate: message.isFromUser ? nil : { regenerateMessage(message) },
+                                            onEdit: message.isFromUser ? { editMessage = message } : nil,
+                                            onDelete: { deleteMessage(message) }
                                         )
                                     }
                                 }

@@ -60,6 +60,10 @@ struct MessageView: View {
     let enableAnimations: Bool
     let conversation: ConversationModel
     @Binding var messageToExport: EnhancedMessage?
+    /// Optional message actions, supplied by the chat list. Nil = not offered.
+    var onRegenerate: (() -> Void)? = nil
+    var onEdit: (() -> Void)? = nil
+    var onDelete: (() -> Void)? = nil
 
     @Environment(\.fontSizeScale) var fontSizeScale
 
@@ -73,7 +77,10 @@ struct MessageView: View {
                     enableAnimations: enableAnimations,
                     conversation: conversation,
                     fontSizeScale: fontSizeScale,
-                    messageToExport: $messageToExport
+                    messageToExport: $messageToExport,
+                    onRegenerate: onRegenerate,
+                    onEdit: onEdit,
+                    onDelete: onDelete
                 )
 
             case .assistant:
@@ -83,7 +90,10 @@ struct MessageView: View {
                     enableAnimations: enableAnimations,
                     conversation: conversation,
                     fontSizeScale: fontSizeScale,
-                    messageToExport: $messageToExport
+                    messageToExport: $messageToExport,
+                    onRegenerate: onRegenerate,
+                    onEdit: onEdit,
+                    onDelete: onDelete
                 )
 
             case .toolExecution, .subagentExecution:
@@ -119,6 +129,9 @@ struct MessageRow: View {
     let conversation: ConversationModel
     let fontSizeScale: Double
     @Binding var messageToExport: EnhancedMessage?
+    var onRegenerate: (() -> Void)? = nil
+    var onEdit: (() -> Void)? = nil
+    var onDelete: (() -> Void)? = nil
 
     @State private var displayedContent: String = ""
     @State private var showCopyConfirmation = false
@@ -284,6 +297,26 @@ struct MessageRow: View {
                 .padding(.vertical, 6)
             }
 
+            if !isFromUser, let onRegenerate, !message.isStreaming {
+                Button(action: onRegenerate) {
+                    Image(systemName: "arrow.clockwise")
+                        .font(FontManager.shared.caption2(fontSizeScale))
+                }
+                .buttonStyle(.plain)
+                .foregroundColor(.secondary)
+                .help("Regenerate response")
+            }
+
+            if isFromUser, let onEdit {
+                Button(action: onEdit) {
+                    Image(systemName: "pencil")
+                        .font(FontManager.shared.caption2(fontSizeScale))
+                }
+                .buttonStyle(.plain)
+                .foregroundColor(.secondary)
+                .help("Edit message")
+            }
+
             Button(action: { messageToExport = message }) {
                 Image(systemName: "square.and.arrow.up")
                     .font(FontManager.shared.caption2(fontSizeScale))
@@ -291,6 +324,16 @@ struct MessageRow: View {
             .buttonStyle(.plain)
             .foregroundColor(.secondary)
             .help(isFromUser ? "Export" : "Export to PDF")
+
+            if let onDelete, !message.isStreaming {
+                Button(action: onDelete) {
+                    Image(systemName: "trash")
+                        .font(FontManager.shared.caption2(fontSizeScale))
+                }
+                .buttonStyle(.plain)
+                .foregroundColor(.secondary)
+                .help("Delete message")
+            }
 
             Button(action: printMessage) {
                 Image(systemName: "printer")
@@ -395,8 +438,18 @@ struct MessageRow: View {
             Button("Copy Source") { copySource() }
             Button("Copy Formatted") { copyFormatted() }
         }
+        if !isFromUser, let onRegenerate {
+            Button("Regenerate") { onRegenerate() }
+        }
+        if isFromUser, let onEdit {
+            Button("Edit...") { onEdit() }
+        }
         Button("Export...") { messageToExport = message }
         Button("Print Message...") { printMessage() }
+        if let onDelete {
+            Divider()
+            Button("Delete", role: .destructive) { onDelete() }
+        }
     }
 
     // MARK: - Actions
