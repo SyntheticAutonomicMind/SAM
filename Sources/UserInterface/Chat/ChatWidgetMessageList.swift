@@ -137,7 +137,7 @@ extension ChatWidget {
             .padding(.vertical, 7)
             .background(
                 Capsule()
-                    .fill(Color(NSColor.controlBackgroundColor))
+                    .fill(SAMTheme.surface)
                     .shadow(color: .primary.opacity(0.15), radius: 3, x: 0, y: 1)
             )
             .overlay(
@@ -333,10 +333,6 @@ extension ChatWidget {
                 }
                 .padding(.horizontal)
                 .padding(.top)
-                /// Centred reading column: a line of text should not run the
-                /// full width of a wide window. Matches the composer column.
-                .frame(maxWidth: ChatWidget.readingColumnMaxWidth, alignment: .leading)
-                .frame(maxWidth: .infinity)
     }
 
     // MARK: - Message Type Detection

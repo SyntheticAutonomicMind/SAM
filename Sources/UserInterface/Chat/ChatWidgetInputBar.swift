@@ -15,38 +15,44 @@ extension ChatWidget {
         VStack(spacing: 0) {
             standardMessageInputUI
 
-            /// Busy line only: an idle "Ready." line under every chat is pure
-            /// chrome - nothing to say when nothing is happening.
-            if isSending {
-                Divider()
-                statusBar
-            }
+            /// Status bar - always visible at the bottom of the window.
+            Divider()
+            statusBar
         }
         .background(Color.clear)
-        /// Same centred reading column as the message list.
-        .frame(maxWidth: ChatWidget.readingColumnMaxWidth)
-        .frame(maxWidth: .infinity)
     }
 
     var statusBar: some View {
         HStack(spacing: 6) {
-            /// Animated braille spinner when processing.
-            Text(brailleFrames[brailleSpinnerFrame % brailleFrames.count])
-                .font(.system(.caption, design: .monospaced))
-                .foregroundColor(.accentColor)
-                .frame(width: 14)
-                .task {
-                    while !Task.isCancelled {
-                        try? await Task.sleep(nanoseconds: 100_000_000)  // 0.1s = 10fps
-                        brailleSpinnerFrame = (brailleSpinnerFrame + 1) % brailleFrames.count
+            if isSending {
+                /// Animated braille spinner when processing.
+                Text(brailleFrames[brailleSpinnerFrame % brailleFrames.count])
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundColor(.accentColor)
+                    .frame(width: 14)
+                    .task {
+                        while !Task.isCancelled {
+                            try? await Task.sleep(nanoseconds: 100_000_000)  // 0.1s = 10fps
+                            brailleSpinnerFrame = (brailleSpinnerFrame + 1) % brailleFrames.count
+                        }
                     }
-                }
 
-            Text(busyStatusText.isEmpty ? "Generating..." : busyStatusText)
-                .font(.caption)
-                .foregroundColor(.secondary)
-                .lineLimit(1)
-                .truncationMode(.tail)
+                Text(busyStatusText.isEmpty ? "Generating..." : busyStatusText)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            } else {
+                /// Idle state: ready indicator.
+                Image(systemName: "circle.fill")
+                    .font(.system(size: 6))
+                    .foregroundColor(.green)
+                    .frame(width: 14)
+
+                Text("Ready.")
+                    .font(.caption)
+                    .foregroundColor(Color(NSColor.tertiaryLabelColor))
+            }
 
             Spacer()
         }
@@ -75,7 +81,7 @@ extension ChatWidget {
                             .stroke(
                                 isAwaitingUserInput
                                     ? Color.blue.opacity(0.6)
-                                    : Color(NSColor.separatorColor),
+                                    : SAMTheme.border,
                                 lineWidth: isAwaitingUserInput ? 2 : 1
                             )
                     )
@@ -354,6 +360,20 @@ extension ChatWidget {
             .padding(.horizontal, 16)
             .padding(.bottom, 8)
         }
+        /// Composer as a raised card on the chat canvas (Unsloth's
+        /// `.unsloth-composer-surface`): the canvas is darker, the input sits
+        /// a tone up with a hairline edge.
+        .background(
+            RoundedRectangle(cornerRadius: 12)
+                .fill(SAMTheme.surface)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .stroke(SAMTheme.border, lineWidth: 0.5)
+        )
+        .padding(.horizontal, 12)
+        .padding(.top, 6)
+        .padding(.bottom, 6)
     }
 
 }
