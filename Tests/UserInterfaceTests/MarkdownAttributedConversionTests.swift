@@ -46,7 +46,10 @@ final class MarkdownAttributedConversionTests: XCTestCase {
         let loc = (result.string as NSString).range(of: "func greet").location
         let font = result.attribute(.font, at: loc, effectiveRange: nil) as? NSFont
         XCTAssertTrue(font?.isFixedPitch ?? false, "code must be monospaced")
-        XCTAssertNotNil(result.attribute(.backgroundColor, at: loc, effectiveRange: nil), "code block has a background")
+        let ps = result.attribute(.paragraphStyle, at: loc, effectiveRange: nil) as? NSParagraphStyle
+        let block = ps?.textBlocks.first as? NSTextTableBlock
+        XCTAssertNotNil(block, "code block body is a table cell")
+        XCTAssertNotNil(block?.backgroundColor, "code block has a background")
     }
 
     func testTableIsGridNotDropped() {
@@ -83,15 +86,26 @@ final class MarkdownAttributedConversionTests: XCTestCase {
         XCTAssertTrue(attributed.string.contains("|------|") == false, "no ascii table separator")
     }
 
-    func testCodeBlockHasCopyLinkAndSource() {
+    /// The header carries a copy control: an attachment icon with a
+    /// sam-copy:// link, not a word in the text.
+    func testCodeBlockHasCopyIconLinkAndSource() {
         let ast = MarkdownASTParser().parse("```swift\nlet x = 1\n```")
         let renderer = MarkdownAttributedRenderer(fontSizeScale: 1.0)
         let attr = renderer.render(ast)
-        let text = attr.string as NSString
-        let copyRange = text.range(of: "Copy")
-        XCTAssertNotEqual(copyRange.location, NSNotFound, "code block header has a Copy link")
-        let link = attr.attribute(.link, at: copyRange.location, effectiveRange: nil) as? URL
-        XCTAssertEqual(link?.scheme, MarkdownAttributedRenderer.copyLinkScheme)
+
+        var linkRange: NSRange?
+        var attachmentRange: NSRange?
+        attr.enumerateAttributes(in: NSRange(location: 0, length: attr.length)) { attrs, range, _ in
+            if let url = attrs[.link] as? URL, url.scheme == MarkdownAttributedRenderer.copyLinkScheme {
+                linkRange = range
+                if attrs[.attachment] != nil { attachmentRange = range }
+            }
+        }
+        XCTAssertNotNil(linkRange, "code block header has a copy link")
+        XCTAssertNotNil(attachmentRange, "the copy control is an icon attachment")
+        XCTAssertFalse(attr.string.contains("Copy"), "no copy word in the text")
+        guard let linkRange else { return }
+        let link = attr.attribute(.link, at: linkRange.location, effectiveRange: nil) as? URL
         let id = link?.pathComponents.last ?? ""
         XCTAssertEqual(renderer.codeBlockSources[id], "let x = 1")
     }
@@ -99,11 +113,30 @@ final class MarkdownAttributedConversionTests: XCTestCase {
     func testCopyLinkSurvivesCache() {
         let content = "```python\nprint(1)\n```"
         let attr = MarkdownAttributedStringCache.shared.attributed(for: content, fontSizeScale: 1.0)
-        let text = attr.string as NSString
-        let copyRange = text.range(of: "Copy")
-        let link = attr.attribute(.link, at: copyRange.location, effectiveRange: nil) as? URL
+        var link: URL?
+        attr.enumerateAttributes(in: NSRange(location: 0, length: attr.length)) { attrs, _, stop in
+            if let url = attrs[.link] as? URL, url.scheme == MarkdownAttributedRenderer.copyLinkScheme {
+                link = url
+                stop.pointee = true
+            }
+        }
         let id = link?.pathComponents.last ?? ""
         XCTAssertEqual(MarkdownAttributedStringCache.shared.codeSource(for: id), "print(1)")
+    }
+
+    /// The header band is a table row: language left, copy icon right, no
+    /// placeholder spaces between them.
+    func testCodeBlockHeaderLayout() {
+        let ast = MarkdownASTParser().parse("```swift\nlet x = 1\n```")
+        let attr = MarkdownAttributedRenderer(fontSizeScale: 1.0).render(ast)
+        let text = attr.string as NSString
+        let languageRange = text.range(of: "SWIFT")
+        XCTAssertNotEqual(languageRange.location, NSNotFound)
+        let languagePS = attr.attribute(.paragraphStyle, at: languageRange.location, effectiveRange: nil) as? NSParagraphStyle
+        let languageBlock = languagePS?.textBlocks.first as? NSTextTableBlock
+        XCTAssertEqual(languageBlock?.startingColumn, 0, "language sits in the left column")
+        XCTAssertFalse(attr.string.contains("SWIFT  "), "no padding spaces after the language")
+        XCTAssertTrue(attr.string.contains("SWIFT\n"), "header ends right after the language text")
     }
 
     func testHostingViewShowsConvertedText() {

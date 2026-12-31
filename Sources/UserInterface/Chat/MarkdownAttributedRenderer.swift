@@ -225,58 +225,113 @@ final class MarkdownAttributedRenderer {
 
     // MARK: - Code block
 
+    /// A code block as a two-row, two-column text table:
+    ///   row 0: language (left) · copy icon (right), on a tinted header band
+    ///   row 1: the code, spanning both columns, on the code background
+    ///
+    /// The table is what pins the copy control to the right edge without the
+    /// spaces a text-built header needs (and which left a gap in the middle of
+    /// the band). The copy control is an `NSTextAttachment` icon carrying a
+    /// `sam-copy://` link: an NSTextView is a plain text view, so a click on an
+    /// attachment goes to `textView(_:clickedOnLink:at:)` like any other link.
     private func appendCodeBlock(language: String?, code: String, to out: NSMutableAttributedString, indent: CGFloat) {
-        let ps = NSMutableParagraphStyle()
-        ps.lineSpacing = 2
-        ps.paragraphSpacing = 0
-        ps.firstLineHeadIndent = indent + 8
-        ps.headIndent = indent + 8
-        ps.tailIndent = -8
-        ps.defaultTabInterval = 32
-
-        /// A "Copy" link in the block header. In a read-only NSTextView the
-        /// click comes through NSTextViewDelegate.textView(_:clickedOnLink:at:),
-        /// which routes sam-copy:// back here to copy the source.
         let copyId = UUID().uuidString
         codeBlockSources[copyId] = code
 
-        let header = NSMutableAttributedString()
-        if let language, !language.isEmpty {
-            header.append(NSAttributedString(
-                string: language.uppercased(),
-                attributes: [
-                    .font: NSFont.systemFont(ofSize: max(10 * scale, 8), weight: .medium),
-                    .foregroundColor: NSColor.secondaryLabelColor,
-                    .backgroundColor: NSColor.secondaryLabelColor.withAlphaComponent(0.1),
-                    .paragraphStyle: ps
-                ]
-            ))
+        let table = NSTextTable()
+        table.numberOfColumns = 2
+        table.layoutAlgorithm = .automaticLayoutAlgorithm
+        table.collapsesBorders = true
+        table.hidesEmptyCells = false
+
+        let headerBackground = NSColor.secondaryLabelColor.withAlphaComponent(0.10)
+        let bodyBackground = SAMTheme.surfaceColor
+        let headerFont = NSFont.systemFont(ofSize: max(10 * scale, 8), weight: .medium)
+
+        func headerBlock(column: Int) -> NSTextTableBlock {
+            let block = NSTextTableBlock(
+                table: table, startingRow: 0, rowSpan: 1,
+                startingColumn: column, columnSpan: 1
+            )
+            block.backgroundColor = headerBackground
+            block.setWidth(6, type: .absoluteValueType, for: .padding, edge: .minY)
+            block.setWidth(6, type: .absoluteValueType, for: .padding, edge: .maxY)
+            block.setWidth(column == 0 ? 8 + indent : 4, type: .absoluteValueType,
+                           for: .padding, edge: column == 0 ? .minX : .maxX)
+            block.verticalAlignment = .middle
+            return block
         }
-        header.append(NSAttributedString(
-            string: "  Copy",
+
+        /// Header row, left cell: the language name.
+        let languagePS = NSMutableParagraphStyle()
+        languagePS.textBlocks = [headerBlock(column: 0)]
+        languagePS.alignment = .left
+        out.append(NSAttributedString(
+            string: (language?.isEmpty == false ? language!.uppercased() : "") + "\n",
             attributes: [
-                .font: NSFont.systemFont(ofSize: max(10 * scale, 8), weight: .medium),
-                .foregroundColor: NSColor.linkColor,
-                .link: URL(string: "\(Self.copyLinkScheme)://copy/\(copyId)") as Any,
-                .paragraphStyle: ps
+                .font: headerFont,
+                .foregroundColor: NSColor.secondaryLabelColor,
+                .paragraphStyle: languagePS
             ]
         ))
-        header.append(NSAttributedString(string: "\n"))
-        out.append(header)
 
-        let body = NSMutableAttributedString(
+        /// Header row, right cell: the copy icon.
+        let copyPS = NSMutableParagraphStyle()
+        copyPS.textBlocks = [headerBlock(column: 1)]
+        copyPS.alignment = .right
+        let copy = NSMutableAttributedString(attachment: copyAttachment())
+        copy.addAttributes([
+            .link: URL(string: "\(Self.copyLinkScheme)://copy/\(copyId)") as Any,
+            .paragraphStyle: copyPS,
+            .toolTip: "Copy code"
+        ], range: NSRange(location: 0, length: copy.length))
+        copy.append(NSAttributedString(string: "\n", attributes: [.font: headerFont, .paragraphStyle: copyPS]))
+        out.append(copy)
+
+        /// Body row: the code, spanning both columns.
+        let bodyBlock = NSTextTableBlock(
+            table: table, startingRow: 1, rowSpan: 1,
+            startingColumn: 0, columnSpan: 2
+        )
+        bodyBlock.backgroundColor = bodyBackground
+        bodyBlock.setWidth(8 + indent, type: .absoluteValueType, for: .padding, edge: .minX)
+        bodyBlock.setWidth(8, type: .absoluteValueType, for: .padding, edge: .maxX)
+        bodyBlock.setWidth(6, type: .absoluteValueType, for: .padding, edge: .minY)
+        bodyBlock.setWidth(6, type: .absoluteValueType, for: .padding, edge: .maxY)
+        bodyBlock.verticalAlignment = .top
+
+        let bodyPS = NSMutableParagraphStyle()
+        bodyPS.textBlocks = [bodyBlock]
+        bodyPS.lineSpacing = 2
+        bodyPS.paragraphSpacing = 0
+
+        out.append(NSAttributedString(
             string: code.hasSuffix("\n") ? code : code + "\n",
             attributes: [
                 .font: codeFont(),
                 .foregroundColor: NSColor.labelColor,
-                .backgroundColor: NSColor.controlBackgroundColor,
-                .paragraphStyle: ps
+                .paragraphStyle: bodyPS
             ]
-        )
-        let full = NSRange(location: 0, length: body.length)
-        body.addAttribute(.paragraphStyle, value: ps, range: full)
-        out.append(body)
-        appendSeparator(to: out, size: 10)
+        ))
+
+        /// A spacer line outside the table so the next block has room.
+        let spacer = NSMutableParagraphStyle()
+        spacer.minimumLineHeight = 6
+        spacer.maximumLineHeight = 6
+        out.append(NSAttributedString(string: "\n", attributes: [.font: NSFont.systemFont(ofSize: 2), .paragraphStyle: spacer]))
+    }
+
+    /// The copy glyph for a code block header: a template image, tinted by the
+    /// link colour the way a text link is.
+    private func copyAttachment() -> NSTextAttachment {
+        let attachment = NSTextAttachment()
+        let size = max(12 * scale, 10)
+        if let image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: "Copy")?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: size, weight: .regular)) {
+            attachment.image = image
+            attachment.bounds = CGRect(x: 0, y: -size * 0.15, width: image.size.width, height: image.size.height)
+        }
+        return attachment
     }
 
     // MARK: - Lists
@@ -526,7 +581,7 @@ final class MarkdownAttributedRenderer {
 
         if style.inlineCode && fontOverride == nil {
             attrs[.font] = codeFont()
-            attrs[.backgroundColor] = NSColor.controlBackgroundColor
+            attrs[.backgroundColor] = SAMTheme.surfaceColor
         } else {
             let base = fontOverride ?? bodyFont(style.bold ? .bold : .regular)
             var font = base

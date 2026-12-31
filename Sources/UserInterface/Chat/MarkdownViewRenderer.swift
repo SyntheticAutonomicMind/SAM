@@ -199,7 +199,6 @@ class MarkdownViewRenderer {
                     }
                     Spacer()
                     CodeBlockCopyButton(code: code)
-                        .font(FontManager.shared.caption(fontSizeScale))
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
@@ -213,7 +212,7 @@ class MarkdownViewRenderer {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
-            .background(Color(NSColor.controlBackgroundColor))
+            .background(SAMTheme.surface)
             .cornerRadius(8)
             .overlay(
                 RoundedRectangle(cornerRadius: 8)
@@ -733,13 +732,10 @@ struct CodeBlockCopyButton: View {
                 withAnimation(.easeInOut(duration: 0.12)) { copied = false }
             }
         } label: {
-            HStack(spacing: 3) {
-                Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                Text(copied ? "Copied" : "Copy")
-            }
-            .foregroundColor(copied ? .primary : .secondary)
+            Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                .foregroundColor(copied ? .primary : .secondary)
         }
         .buttonStyle(.plain)
-        .help("Copy code")
+        .help(copied ? "Copied" : "Copy code")
     }
 }

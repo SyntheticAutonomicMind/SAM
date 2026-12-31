@@ -283,7 +283,7 @@ public struct MainWindowView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
-        .background(Color(NSColor.windowBackgroundColor))
+        .background(SAMTheme.surface)
     }
 
     /// Main content area below the toolbar. Extracted into a computed
@@ -296,12 +296,14 @@ public struct MainWindowView: View {
                     onboardingWizardContent
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
+                .background(SAMTheme.chatBackground)
             } else if conversationManager.conversations.isEmpty {
                 VStack(spacing: 0) {
                     welcomeTopBar
                     welcomeScreen
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
+                .background(SAMTheme.chatBackground)
             } else if let activeConv = conversationManager.activeConversation,
                       let messageBus = activeConv.messageBus {
                 ChatWidget(activeConversation: activeConv, messageBus: messageBus, showingCustomInstructions: $showingMiniPrompts)
@@ -364,7 +366,7 @@ public struct MainWindowView: View {
             Spacer()
         }
         .frame(minWidth: 250, idealWidth: 280, maxWidth: 350)
-        .background(Color(NSColor.controlBackgroundColor).opacity(0.5))
+        .background(SAMTheme.surface)
     }
 
     /// Core layout: sidebar + main content, without modal modifiers.

@@ -417,7 +417,7 @@ struct MessageRow: View {
                 .padding(.vertical, 8)
                 .background(
                     RoundedRectangle(cornerRadius: 14)
-                        .fill(Color.accentColor.opacity(0.15))
+                        .fill(SAMTheme.surface)
                 )
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .layoutPriority(1)
@@ -608,7 +608,7 @@ struct ToolExecutionCard: View {
                                 .foregroundColor(.primary)
                                 .textSelection(.enabled)
                                 .padding(8)
-                                .background(Color(NSColor.textBackgroundColor))
+                                .background(SAMTheme.surface)
                                 .cornerRadius(6)
                         }
                     }
@@ -633,10 +633,10 @@ struct ToolExecutionCard: View {
         }
         .background(
             RoundedRectangle(cornerRadius: 12)
-                .stroke(Color.secondary.opacity(0.4), lineWidth: 1)
+                .stroke(SAMTheme.border, lineWidth: 1)
                 .background(
                     RoundedRectangle(cornerRadius: 12)
-                        .fill(Color(NSColor.controlBackgroundColor).opacity(0.35))
+                        .fill(SAMTheme.surface.opacity(0.6))
                 )
         )
         .padding(.horizontal)
@@ -701,7 +701,7 @@ struct SystemStatusCard: View {
                 .foregroundColor(.secondary)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
-                .background(Capsule().fill(Color(NSColor.controlBackgroundColor).opacity(0.5)))
+                .background(Capsule().fill(SAMTheme.surface))
             Spacer()
         }
         .padding(.vertical, 4)
@@ -795,7 +795,7 @@ struct ThinkingCard: View {
                                 .foregroundColor(.primary)
                                 .textSelection(.enabled)
                                 .padding(8)
-                                .background(Color(NSColor.textBackgroundColor))
+                                .background(SAMTheme.surface)
                                 .cornerRadius(6)
                         }
                     } else {
@@ -832,8 +832,8 @@ struct ThinkingCard: View {
         }
         .background(
             RoundedRectangle(cornerRadius: 12)
-                .stroke(Color.secondary.opacity(0.4), lineWidth: 1)
-                .background(RoundedRectangle(cornerRadius: 12).fill(Color(NSColor.controlBackgroundColor).opacity(0.35)))
+                .stroke(SAMTheme.border, lineWidth: 1)
+                .background(RoundedRectangle(cornerRadius: 12).fill(SAMTheme.surface.opacity(0.6)))
         )
         .padding(.horizontal)
         .padding(.vertical, 4)
