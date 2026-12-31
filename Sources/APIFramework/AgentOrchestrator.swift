@@ -1011,7 +1011,7 @@ public class AgentOrchestrator: ObservableObject, IterationController {
             timestamp: Date(),
             toolCalls: nil
         )
-        conversationManager.saveConversations()
+        conversationManager.saveConversation(conversation)
         logger.info("WORKFLOW_FAILURE_NOTICE: Added failure notice to conversation")
     }
 
@@ -1227,7 +1227,7 @@ public class AgentOrchestrator: ObservableObject, IterationController {
             let newConv = ConversationModel.withId(conversationId, title: "API Conversation")
             conversationManager.conversations.append(newConv)
             conversation = newConv
-            conversationManager.saveConversations()
+            conversationManager.saveConversation(newConv)
         }
 
         /// Add initial user message to conversation ONLY if not already present (prevents duplicate from UI) ChatWidget syncs user message before calling API, so we check first.
@@ -1700,7 +1700,7 @@ public class AgentOrchestrator: ObservableObject, IterationController {
                             /// anything from the stored copy.
                             logger.debug("MESSAGE_PERSISTENCE: Message already created during streaming (skipping)")
                         }
-                        conversationManager.saveConversations()
+                        conversationManager.saveConversation(conversation)
                         context.finalResponseAddedToConversation = true
                         logger.debug("MESSAGE_PERSISTENCE: Response saved successfully", metadata: [
                             "messageCount": .stringConvertible(conversation.messages.count)
@@ -2393,7 +2393,7 @@ public class AgentOrchestrator: ObservableObject, IterationController {
                         timestamp: Date(),
                         toolCalls: simpleToolCalls
                     )
-                    conversationManager.saveConversations()
+                    conversationManager.saveConversation(conversation)
                     logger.debug("DEBUG_MISSING_RESPONSE: Created final message via MessageBus (non-streaming mode)")
                 } else {
                     /// Streaming mode - MessageBus already created message during chunking
@@ -2410,7 +2410,7 @@ public class AgentOrchestrator: ObservableObject, IterationController {
             if let marker = context.currentStatefulMarker {
                 await MainActor.run {
                     conversation.lastGitHubCopilotResponseId = marker
-                    conversationManager.saveConversations()
+                    conversationManager.saveConversation(conversation)
                 }
                 logger.debug("SUCCESS: Persisted statefulMarker to conversation: \(marker.prefix(20))...")
             } else {

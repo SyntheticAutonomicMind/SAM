@@ -966,8 +966,8 @@ public struct ChatWidget: View {
             prevConversation.performanceMetrics = performanceMonitor.getMetricsForConversation()
             logger.debug("METRICS_SAVE: Saved \(prevConversation.performanceMetrics.count) metrics to conversation \(prevId.uuidString.prefix(8))")
             
-            // Save immediately when switching (handles both draft and metrics)
-            conversationManager.saveConversations()
+            // Save immediately when switching (draft + metrics for the previous one)
+            conversationManager.saveConversation(prevConversation)
         }
 
         /// Cancel any pending debounced draft save
@@ -1585,8 +1585,8 @@ public struct ChatWidget: View {
 
         conversation.updated = Date()
 
-        /// Save conversations to disk after updating settings.
-        conversationManager.saveConversations()
+        /// Save the updated conversation (not the whole store).
+        conversationManager.saveConversation(conversation)
     }
 
     /// Save panel visibility state to conversation settings
@@ -1612,7 +1612,7 @@ public struct ChatWidget: View {
             return
         }
 
-        conversationManager.saveConversations()
+        conversationManager.saveConversation(conversation)
         logger.debug("PANEL_SAVE: \(panel) panel = \(value)")
     }
 
@@ -2644,10 +2644,12 @@ public struct ChatWidget: View {
             /// AgentOrchestrator creates messages before yielding, so no cleanup needed
             /// If message exists with assistantMessageId, it's the real message from AgentOrchestrator
 
-            /// Save conversations (debounced, won't block UI).
+            /// Save the conversation we just streamed into (debounced).
             await MainActor.run {
                 logger.debug("MESSAGE_LIFECYCLE: Streaming complete, saving (UI count: \(messages.count))")
-                conversationManager.saveConversations()
+                if let conversation = activeConversation {
+                    conversationManager.saveConversation(conversation)
+                }
                 logger.debug("SUCCESS: Saved conversation after streaming (UI count: \(messages.count))")
 
                 /// Auto-save current chat session.
@@ -3209,7 +3211,7 @@ public struct ChatWidget: View {
     func conversationHeaderContextMenu(_ conversation: ConversationModel) -> some View {
         Button(conversation.isPinned ? "Unpin Conversation" : "Pin Conversation") {
             conversation.isPinned.toggle()
-            conversationManager.saveConversations()
+            conversationManager.saveConversation(conversation)
             conversationManager.objectWillChange.send()
         }
 
@@ -3482,7 +3484,7 @@ public struct ChatWidget: View {
         conversation.workingDirectory = conversationDirectory
         conversation.workingDirectoryBookmark = nil
         conversation.updated = Date()
-        conversationManager.saveConversations()
+        conversationManager.saveConversation(conversation)
 
         logger.debug("Reset working directory to: \(conversationDirectory)")
 

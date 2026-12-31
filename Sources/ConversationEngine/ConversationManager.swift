@@ -93,8 +93,21 @@ public class ConversationManager: ObservableObject {
     /// Tracks whether conversations have unsaved changes.
     private var isDirty = false
 
+    /// Conversations whose in-memory state changed since the last write.
+    ///
+    /// The debounced sweep used to write the entire store (every conversation)
+    /// on the main actor, which is a multi-hundred-ms stall on a store of a few
+    /// thousand conversations - exactly when a reply is about to stream.
+    /// Callers that know which conversation changed call `saveConversation(_:)`
+    /// and only that conversation is written.
+    private var dirtyConversationIds: Set<UUID> = []
+
     /// Debounce task for batching saves (prevents excessive disk I/O).
     private var saveTask: Task<Void, Never>?
+
+    /// The off-main write task spawned by the last `performSave()`. Kept so
+    /// `cleanup()` can wait for it before the process exits.
+    private var backgroundWriteTask: Task<Void, Never>?
 
     /// Debounce delay in seconds (wait this long after last change before saving).
     private let saveDebounceDelay: TimeInterval = 0.5
@@ -1069,6 +1082,11 @@ public class ConversationManager: ObservableObject {
     /// Schedule a debounced save (batches rapid changes to reduce disk I/O).
     /// Call this after making changes to conversations - it will save after 500ms of inactivity.
     public func saveConversations() {
+        /// A bare call has no conversation to point at, so it means "everything
+        /// may have changed". Callers that know the one conversation they touched
+        /// should use `saveConversation(_:)` instead.
+        dirtyConversationIds.formUnion(conversations.map(\.id))
+
         /// Mark as dirty (has unsaved changes).
         isDirty = true
 
@@ -1090,11 +1108,30 @@ public class ConversationManager: ObservableObject {
         }
     }
 
+    /// Schedule a debounced save of ONE conversation.
+    ///
+    /// The targeted form of `saveConversations()`: only the conversation that
+    /// changed is written when the debounce fires. Use this from UI/streaming
+    /// paths that know which conversation they modified.
+    public func saveConversation(_ conversation: ConversationModel) {
+        dirtyConversationIds.insert(conversation.id)
+        isDirty = true
+
+        saveTask?.cancel()
+        saveTask = Task { [weak self] in
+            guard let self = self else { return }
+            try? await Task.sleep(nanoseconds: UInt64(self.saveDebounceDelay * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            await self.performSave()
+        }
+    }
+
     /// Immediately save conversations to disk (bypasses debouncing).
     /// Use this for critical operations like app termination.
     public func saveConversationsImmediately() {
         /// Callers use this to assert "there is something to write". Without it the
         /// dirty guard in performSave() can skip the write entirely.
+        dirtyConversationIds.formUnion(conversations.map(\.id))
         isDirty = true
 
         /// Cancel any pending debounced save.
@@ -1119,9 +1156,12 @@ public class ConversationManager: ObservableObject {
     public func saveConversationImmediately(_ conversation: ConversationModel) {
         do {
             try conversationConfig.saveConversation(conversation)
+            /// This conversation is on disk now; a pending sweep need not rewrite it.
+            dirtyConversationIds.remove(conversation.id)
             logger.debug("SAVE_ONE: Persisted conversation \(conversation.id.uuidString.prefix(8))")
         } catch {
             /// Leave the store dirty so the debounced sweep retries.
+            dirtyConversationIds.insert(conversation.id)
             isDirty = true
             logger.error("SAVE_ONE_ERROR: Failed to persist \(conversation.id.uuidString.prefix(8)): \(error)")
         }
@@ -1173,23 +1213,46 @@ public class ConversationManager: ObservableObject {
             return
         }
 
-        do {
-            /// Save each conversation to its own file (per-file storage)
-            for conversation in conversations {
-                try conversationConfig.saveConversation(conversation)
-            }
+        let ids = dirtyConversationIds
+        dirtyConversationIds.removeAll()
+        isDirty = false
 
-            /// Also save active conversation ID.
+        /// Snapshot the changed conversations on the main actor (cheap value
+        /// copies), then encode and write them off the main actor so the UI keeps
+        /// painting while the debounced sweep does its disk I/O.
+        let snapshots = conversations
+            .filter { ids.contains($0.id) }
+            .map { conversationConfig.snapshot(of: $0) }
+
+        /// Also save active conversation ID.
+        do {
             if let activeConversation = activeConversation {
                 try conversationConfig.saveActiveConversationId(activeConversation.id)
             }
-
-            /// Mark as clean (saved).
-            isDirty = false
-
-            logger.debug("SAVE_SUCCESS: Saved \(self.conversations.count) conversations to per-file storage (debounced)")
         } catch {
-            logger.error("SAVE_ERROR: Failed to save conversations: \(error)")
+            logger.error("SAVE_ERROR: Failed to save active conversation id: \(error)")
+        }
+
+        guard !snapshots.isEmpty else {
+            logger.debug("SAVE_SUCCESS: No conversation changes to write (debounced)")
+            return
+        }
+
+        let directory = conversationConfig.conversationsDirectory
+        let count = snapshots.count
+        let log = logger
+        backgroundWriteTask = Task.detached(priority: .utility) {
+            let writer = ConversationFileWriter(conversationsDirectory: directory)
+            var written = 0
+            for snapshot in snapshots {
+                do {
+                    try writer.write(snapshot)
+                    written += 1
+                } catch {
+                    log.error("SAVE_ERROR: Failed to save conversation \(snapshot.id.uuidString.prefix(8)): \(error)")
+                }
+            }
+            log.debug("SAVE_SUCCESS: Saved \(written)/\(count) conversations to per-file storage (debounced, off-main)")
         }
     }
 
@@ -1200,9 +1263,22 @@ public class ConversationManager: ObservableObject {
         /// Cancel debounce and save immediately.
         saveTask?.cancel()
 
+        /// A debounced sweep may have handed its snapshots to the background
+        /// writer. Wait for it (bounded) so the synchronous save below doesn't
+        /// race it on the same files and so its result is on disk before exit.
+        if let backgroundWriteTask {
+            let semaphore = DispatchSemaphore(value: 0)
+            Task.detached { await backgroundWriteTask.value; semaphore.signal() }
+            if semaphore.wait(timeout: .now() + 5) == .timedOut {
+                logger.warning("CLEANUP: background save still running after 5s - proceeding")
+            }
+        }
+
+        let hasUnsaved = isDirty || !dirtyConversationIds.isEmpty
+
         /// Synchronous save on termination.
         do {
-            if isDirty {
+            if hasUnsaved {
                 /// Save each conversation to its own file (per-file storage)
                 for conversation in conversations {
                     try conversationConfig.saveConversation(conversation)
@@ -1211,6 +1287,7 @@ public class ConversationManager: ObservableObject {
                     try conversationConfig.saveActiveConversationId(activeConversation.id)
                 }
                 isDirty = false
+                dirtyConversationIds.removeAll()
                 logger.debug("CLEANUP_SUCCESS: Final save completed")
             } else {
                 logger.debug("CLEANUP_SKIP: No unsaved changes")

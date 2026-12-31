@@ -18,7 +18,9 @@ public class ConversationConfigurationManager: ObservableObject {
     private let configurationDirectory: URL
 
     /// Conversations directory: ~/Library/Application Support/SAM/conversations/.
-    private let conversationsDirectory: URL
+    /// Exposed nonisolated so the background writer (ConversationFileWriter) can
+    /// encode/write snapshots off the main actor.
+    nonisolated public let conversationsDirectory: URL
 
     public init() {
         /// Get Application Support directory.
@@ -49,14 +51,21 @@ public class ConversationConfigurationManager: ObservableObject {
     /// Save single conversation to per-file storage.
     /// Each conversation is stored in: conversations/{UUID}/conversation.json
     public func saveConversation(_ conversation: ConversationModel) throws {
-        let conversationDir = conversationsDirectory.appendingPathComponent(conversation.id.uuidString)
-        try FileManager.default.createDirectory(at: conversationDir, withIntermediateDirectories: true)
+        try writeSnapshot(snapshot(of: conversation))
+    }
 
-        let fileURL = conversationDir.appendingPathComponent("conversation.json")
-        let conversationData = prunedForPersistence(conversation.toConversationData())
-        try saveJSON(conversationData, to: fileURL)
+    /// Snapshot a conversation the way it is persisted.
+    ///
+    /// Reads live state, so it must run on the main actor. The returned value is
+    /// a Sendable value copy: the debounced sweep hands these to a background
+    /// writer so encoding and disk I/O do not block the UI.
+    public func snapshot(of conversation: ConversationModel) -> ConversationData {
+        prunedForPersistence(conversation.toConversationData())
+    }
 
-        logger.debug("Saved conversation \(conversation.id) to per-file storage")
+    /// Encode and write one snapshot.
+    public func writeSnapshot(_ data: ConversationData) throws {
+        try ConversationFileWriter(conversationsDirectory: conversationsDirectory).write(data)
     }
 
     /// Drop finished-but-empty assistant messages from a snapshot before it hits disk.
@@ -413,4 +422,41 @@ public struct ExportedConversation: Codable {
     let conversation: ConversationData
     let exportedAt: Date
     let samVersion: String
+}
+
+// MARK: - Background file writer
+
+/// Encodes and writes a single conversation snapshot.
+///
+/// Deliberately free of main-actor state so `ConversationManager`'s debounced
+/// sweep can perform encoding and disk I/O on a background task instead of
+/// blocking the UI thread. One `conversation.json` is written per conversation:
+/// compact JSON (no pretty-printing or key sorting) because nothing reads these
+/// files by eye.
+public struct ConversationFileWriter: Sendable {
+    public let conversationsDirectory: URL
+
+    public init(conversationsDirectory: URL) {
+        self.conversationsDirectory = conversationsDirectory
+    }
+
+    /// Write one conversation snapshot atomically.
+    public func write(_ data: ConversationData) throws {
+        let conversationDir = conversationsDirectory.appendingPathComponent(data.id.uuidString)
+        try FileManager.default.createDirectory(at: conversationDir, withIntermediateDirectories: true)
+
+        let fileURL = conversationDir.appendingPathComponent("conversation.json")
+        let tempURL = fileURL.appendingPathExtension("tmp")
+
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+
+        let encoded = try encoder.encode(data)
+        try encoded.write(to: tempURL)
+        _ = try FileManager.default.replaceItem(
+            at: fileURL, withItemAt: tempURL,
+            backupItemName: nil, options: [],
+            resultingItemURL: nil
+        )
+    }
 }

@@ -760,9 +760,9 @@ public class ConversationMessageBus: ObservableObject {
         }
 
         /// Load and sort by lastModified (or timestamp fallback)
-        messages = conversation.messages.sorted {
+        messages = Self.clearingStaleStreamingFlags(conversation.messages.sorted {
             ($0.lastModified ?? $0.timestamp) < ($1.lastModified ?? $1.timestamp)
-        }
+        })
 
         /// Rebuild cache for fast lookups
         rebuildCache()
@@ -772,12 +772,25 @@ public class ConversationMessageBus: ObservableObject {
 
     /// Load messages directly during initialization (bypasses subscription triggers)
     public func loadMessagesDirectly(_ messagesToLoad: [EnhancedMessage]) {
-        messages = messagesToLoad.sorted {
+        messages = Self.clearingStaleStreamingFlags(messagesToLoad.sorted {
             ($0.lastModified ?? $0.timestamp) < ($1.lastModified ?? $1.timestamp)
-        }
+        })
         rebuildCache()
         objectWillChange.send()
         logger.debug("LOAD_DIRECT: Loaded \(messages.count) messages")
+    }
+
+    /// A message cannot still be streaming after being loaded from disk. A file
+    /// written mid-stream (the debounced save used to fire during streaming) can
+    /// carry `isStreaming == true`; left set, the save gate below would treat the
+    /// conversation as permanently streaming and never persist it again.
+    private static func clearingStaleStreamingFlags(_ loaded: [EnhancedMessage]) -> [EnhancedMessage] {
+        loaded.map { message in
+            guard message.isStreaming else { return message }
+            var cleared = message
+            cleared.isStreaming = false
+            return cleared
+        }
     }
 
     private func rebuildCache() {
@@ -788,6 +801,17 @@ public class ConversationMessageBus: ObservableObject {
     }
 
     private func scheduleSave() {
+        /// While a message is actively streaming, don't schedule a save per
+        /// tick: each save re-encodes and rewrites the whole conversation.json
+        /// (up to megabytes) on the main actor. The debounce used to be
+        /// invalidated and re-armed by every chunk, so the write fired on any
+        /// >500ms gap in the stream - right in the middle of a reply.
+        /// `completeStreamingMessage` (and cancellation cleanup) schedules the
+        /// save once the message is committed.
+        if messages.contains(where: { $0.isStreaming }) {
+            return
+        }
+
         /// Debounce to avoid saving every streaming chunk
         /// 500ms delay means ~2 saves per second max during rapid streaming
         saveTimer?.invalidate()

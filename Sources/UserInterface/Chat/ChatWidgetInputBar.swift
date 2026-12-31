@@ -107,7 +107,10 @@ extension ChatWidget {
                                 try? await Task.sleep(nanoseconds: 500_000_000)
                                 guard !Task.isCancelled else { return }
                                 await MainActor.run {
-                                    conversationManager.saveConversations()
+                                    /// Only the conversation whose draft changed is dirty -
+                                    /// saving every conversation here rewrote the whole store
+                                    /// 500ms after each send.
+                                    conversationManager.saveConversation(conversation)
                                     logger.debug("DRAFT_PERSIST: Saved draft to disk (\(newValue.count) chars)")
                                 }
                             }
@@ -193,7 +196,7 @@ extension ChatWidget {
                                     conv.settings.selectedSystemPromptId = newValue
 
                                     conversationManager.activeConversation = conv
-                                    conversationManager.saveConversations()
+                                    conversationManager.saveConversation(conv)
                                 }
 
                                 systemPromptManager.selectedConfigurationId = newValue
