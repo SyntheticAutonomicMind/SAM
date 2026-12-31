@@ -48,4 +48,25 @@ final class ConversationSettingsCodingTests: XCTestCase {
         let decoded = try JSONDecoder().decode(ConversationSettings.self, from: data)
         XCTAssertNil(decoded.contextWindowOverride)
     }
+
+    /// Reasoning effort defaults to low: the higher levels are opt-in.
+    func testThinkingEffortDefaultsToLow() {
+        XCTAssertEqual(ConversationSettings().thinkingEffort, "low")
+    }
+
+    /// A conversation saved before thinkingEffort existed decodes to low.
+    func testLegacyJSONDecodesThinkingEffortAsLow() throws {
+        let legacy = """
+        {
+          "selectedModel": "openai/gpt-4o",
+          "temperature": 0.7,
+          "topP": 1.0,
+          "contextWindowSize": 8192,
+          "enableReasoning": true,
+          "enableTools": true
+        }
+        """
+        let decoded = try JSONDecoder().decode(ConversationSettings.self, from: Data(legacy.utf8))
+        XCTAssertEqual(decoded.thinkingEffort, "low")
+    }
 }

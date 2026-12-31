@@ -138,7 +138,7 @@ public struct ChatWidget: View {
     
     @State var enableReasoning: Bool = false
     @State var enableWorkflowMode: Bool = false
-    @State var thinkingEffort: String = "high"
+    @State var thinkingEffort: String = "low"
 
     /// Advanced parameters toolbar - collapsible.
     @State var showAdvancedParameters = false

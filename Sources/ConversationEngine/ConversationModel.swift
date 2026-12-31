@@ -72,7 +72,8 @@ public struct ConversationSettings: Codable, Sendable {
     public var enableReasoning: Bool
     public var enableTools: Bool
     /// Thinking effort level for models that support reasoning effort control (low/medium/high).
-    /// Defaults to "high" for best quality. Maps to provider-specific parameters.
+    /// Defaults to "low": reasoning tokens cost time on every turn, and the
+    /// higher levels are opt-in. Maps to provider-specific parameters.
     public var thinkingEffort: String
     public var scrollLockEnabled: Bool
     /// Whether the Workflow Mode system prompt component is enabled for
@@ -105,7 +106,7 @@ public struct ConversationSettings: Codable, Sendable {
         workspacePromptIds: [UUID] = [],
         enableReasoning: Bool = true,
         enableTools: Bool = true,
-        thinkingEffort: String = "high",
+        thinkingEffort: String = "low",
         scrollLockEnabled: Bool = true,
         enableWorkflowMode: Bool = false,
         draftMessage: String = "",
@@ -179,8 +180,8 @@ public struct ConversationSettings: Codable, Sendable {
         enableReasoning = try container.decode(Bool.self, forKey: .enableReasoning)
         enableTools = try container.decode(Bool.self, forKey: .enableTools)
 
-        /// NEW FIELD: Default to "high" if not present (for old conversations).
-        thinkingEffort = try container.decodeIfPresent(String.self, forKey: .thinkingEffort) ?? "high"
+        /// Default to "low" if not present (old conversations, new defaults).
+        thinkingEffort = try container.decodeIfPresent(String.self, forKey: .thinkingEffort) ?? "low"
 
         /// NEW FIELD: Default to true if not present (for old conversations).
         scrollLockEnabled = try container.decodeIfPresent(Bool.self, forKey: .scrollLockEnabled) ?? true
