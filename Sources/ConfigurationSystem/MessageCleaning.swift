@@ -15,23 +15,26 @@ import Foundation
 public struct MessageCleaner {
     // MARK: - Precompiled Patterns
 
-    /// ````...```` thinking blocks and orphaned ```` tags.
-    /// Pattern uses [\s\S] instead of . because NSRegularExpression
-    /// doesn't match newlines without dotMatchesLineSeparators.
+    /// `<think>...</think>` / `<thinking>...</thinking>` blocks.
+    ///
+    /// The pattern is `(?s)<think(?:ing)?>.*?</think(?:ing)?>\n*`. It used to be
+    /// written with backticks (`` (?s)```.*?```\n* ``) - the markers were lost
+    /// when the file was authored - which made this strip every fenced code
+    /// block in a reply the moment the stream completed.
     private static let thinkBlockRegex: NSRegularExpression = {
         // swift-format: off
         try! NSRegularExpression(
-            pattern: "(?s)```.*?```\\n*",
+            pattern: "(?s)<think(?:ing)?>.*?</think(?:ing)?>\\n*",
             options: []
         )
         // swift-format: on
     }()
 
-    /// Remove bare ````opening``` and ````closing tag remnants.
+    /// Remove bare `<think>` / `</think>` / `<thinking>` tag remnants.
     private static let thinkTagsRegex: NSRegularExpression = {
         // swift-format: off
         try! NSRegularExpression(
-            pattern: "</?thinking/?>?",
+            pattern: "</?think(?:ing)?/?>",
             options: []
         )
         // swift-format: on

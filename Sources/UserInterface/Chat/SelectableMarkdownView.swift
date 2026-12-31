@@ -119,25 +119,9 @@ final class MarkdownAttributedStringCache {
 
         let parser = MarkdownASTParser()
         let ast = parser.parse(content)
-        let converter = MarkdownASTToNSAttributedString()
-        let converted = converter.convertSync(ast)
-
-        /// Apply the user's font scale: multiply every font attribute's size.
-        let result: NSAttributedString
-        if abs(fontSizeScale - 1.0) > 0.001 {
-            let scaled = NSMutableAttributedString(attributedString: converted)
-            let full = NSRange(location: 0, length: scaled.length)
-            scaled.enumerateAttribute(.font, in: full, options: []) { value, range, _ in
-                if let font = value as? NSFont {
-                    let newFont = NSFont(descriptor: font.fontDescriptor, size: font.pointSize * CGFloat(fontSizeScale))
-                        ?? font
-                    scaled.addAttribute(.font, value: newFont, range: range)
-                }
-            }
-            result = scaled
-        } else {
-            result = converted
-        }
+        /// On-screen renderer: same sizes/spacing as the SwiftUI block renderer
+        /// that drew the message while it streamed, scaled by fontSizeScale.
+        let result = MarkdownAttributedRenderer(fontSizeScale: fontSizeScale).render(ast)
 
         entries.append(Entry(key: cacheKey, attributed: result, heights: [:]))
         if entries.count > maxEntries {

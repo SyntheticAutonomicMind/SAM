@@ -49,6 +49,41 @@ final class MessageCleanerTests: XCTestCase {
         XCTAssertEqual(content, cleaned, "Regular markdown should be preserved")
     }
 
+    // MARK: - Revision: fenced code blocks and tables
+
+    /// The thinking-block pattern used to be written with backticks instead of
+    /// angle brackets (`(?s)```.*?```\n*`), so it deleted every fenced code
+    /// block in a reply at completion. Code fence content must survive.
+    func testFencedCodeBlockSurvivesCleaning() {
+        let content = """
+        Here is some code:
+
+        ```swift
+        func greet() {
+            print("Hello")
+        }
+        ```
+
+        Done.
+        """
+        let cleaned = MessageCleaner.cleanSpecialTokens(from: content)
+        XCTAssertTrue(cleaned.contains("func greet()"), "fenced code block must not be stripped")
+        XCTAssertTrue(cleaned.contains("```swift"), "fence markers must stay")
+        XCTAssertTrue(cleaned.contains("Done."), "content after the block must remain")
+    }
+
+    func testMarkdownTableSurvivesCleaning() {
+        let content = """
+        | Item | Price |
+        |------|-------|
+        | Widget | $9.99 |
+        | Gadget | $24.99 |
+        """
+        let cleaned = MessageCleaner.cleanSpecialTokens(from: content)
+        XCTAssertTrue(cleaned.contains("|------|-------|"), "table separator must survive")
+        XCTAssertTrue(cleaned.contains("Widget"), "table rows must survive")
+    }
+
     // MARK: - filterInternalMarkersNoTrim
 
     func testFilterInternalMarkersPreservesWhitespace() {
