@@ -208,4 +208,230 @@ public struct RemoteProviderHTTP {
 
         return (errorMessage, errorType)
     }
+
+    // MARK: - SSE streaming
+
+    /// Stream a chat completion over Server-Sent Events.
+    ///
+    /// The shared streaming path for OpenAI-compatible providers. Replaces the
+    /// fallback in `AIProvider+Defaults` that called the non-streaming endpoint
+    /// and replayed the finished answer word by word - the model's output was
+    /// not streamed at all, and the caller waited for the whole completion
+    /// before seeing anything.
+    ///
+    /// Reads `data: {...}` events until `[DONE]`, decodes each chunk into
+    /// `ServerOpenAIChatStreamChunk` (with a lenient fallback for servers that
+    /// omit some envelope fields), and surfaces reasoning deltas
+    /// (`reasoning_content` / `reasoning`) as a single "thinking" tool chunk.
+    /// If the server ignores `stream: true` and returns a whole JSON response,
+    /// the body is decoded and replayed through `OpenAIStreamConverter`.
+    ///
+    /// - Parameters:
+    ///   - urlRequest: A request built with `stream: true` in the body.
+    ///   - providerName: For logs and error messages.
+    ///   - requestId: UUID prefix for tracing.
+    ///   - logger: Logger for diagnostics.
+    public static func streamChatCompletion(
+        urlRequest: URLRequest,
+        providerName: String,
+        requestId: String,
+        logger: Logger
+    ) -> AsyncThrowingStream<ServerOpenAIChatStreamChunk, Error> {
+        AsyncThrowingStream { continuation in
+            Task {
+                do {
+                    if Task.isCancelled {
+                        continuation.finish()
+                        return
+                    }
+
+                    let (bytes, response) = try await URLSession.shared.bytes(for: urlRequest)
+
+                    guard let httpResponse = response as? HTTPURLResponse else {
+                        continuation.finish(throwing: ProviderError.networkError("Invalid response type"))
+                        return
+                    }
+
+                    logger.debug("\(providerName) streaming response [req:\(requestId.prefix(8))]: \(httpResponse.statusCode)")
+
+                    guard 200...299 ~= httpResponse.statusCode else {
+                        var errorBody = ""
+                        for try await byte in bytes {
+                            errorBody.append(Character(UnicodeScalar(byte)))
+                            if errorBody.count > 2000 { break }
+                        }
+                        logger.error("\(providerName) streaming HTTP error [req:\(requestId.prefix(8))]: \(httpResponse.statusCode) - \(errorBody.prefix(500))")
+                        continuation.finish(throwing: ProviderError.fromHTTPStatus(httpResponse.statusCode, body: errorBody, provider: providerName))
+                        return
+                    }
+
+                    var sseBuffer = Data()
+                    let eventTerminator = Data([0x0A, 0x0A])  // \n\n
+                    var sawDataLine = false
+                    var rawBody = Data()
+                    var reasoningBuffer = ""
+                    var reasoningFlushed = false
+
+                    /// Emit the accumulated reasoning as a single thinking chunk.
+                    func flushReasoning() {
+                        guard !reasoningFlushed, !reasoningBuffer.isEmpty else { return }
+                        reasoningFlushed = true
+                        let chunk = ServerOpenAIChatStreamChunk(
+                            id: requestId,
+                            object: "chat.completion.chunk",
+                            created: Int(Date().timeIntervalSince1970),
+                            model: providerName,
+                            choices: [OpenAIChatStreamChoice(index: 0, delta: OpenAIChatDelta(), finishReason: nil)],
+                            isToolMessage: true,
+                            toolName: "thinking",
+                            toolIcon: "brain.head.profile",
+                            toolStatus: "running",
+                            toolDetails: [reasoningBuffer]
+                        )
+                        continuation.yield(chunk)
+                    }
+
+                    func handleEvent(_ eventData: Data) {
+                        guard let eventText = String(data: eventData, encoding: .utf8) else { return }
+                        for line in eventText.components(separatedBy: "\n") {
+                            guard line.hasPrefix("data:") else { continue }
+                            sawDataLine = true
+                            let jsonString = line.dropFirst(5).trimmingCharacters(in: .whitespacesAndNewlines)
+                            guard !jsonString.isEmpty else { continue }
+
+                            if jsonString == "[DONE]" { continue }
+                            guard let jsonData = jsonString.data(using: .utf8) else { continue }
+
+                            /// Reasoning deltas: accumulate and emit once, ahead of
+                            /// the first content chunk.
+                            if jsonString.contains("reasoning") {
+                                if let reasoning = reasoningText(in: jsonData) {
+                                    reasoningBuffer += reasoning
+                                }
+                            }
+
+                            let chunk: ServerOpenAIChatStreamChunk?
+                            if let strict = try? JSONDecoder().decode(ServerOpenAIChatStreamChunk.self, from: jsonData) {
+                                chunk = strict
+                            } else {
+                                chunk = lenientStreamChunk(from: jsonData, requestId: requestId, providerName: providerName)
+                            }
+                            guard let decoded = chunk else {
+                                logger.debug("\(providerName) SSE: undecodable chunk: \(jsonString.prefix(120))")
+                                continue
+                            }
+
+                            /// Skip a pure-reasoning chunk (no content, no tools, no finish reason).
+                            if decoded.choices.allSatisfy({
+                                ($0.delta.content ?? "").isEmpty
+                                    && ($0.delta.toolCalls ?? []).isEmpty
+                                    && ($0.delta.role ?? "").isEmpty
+                                    && $0.finishReason == nil
+                            }) && reasoningText(in: jsonData) != nil {
+                                continue
+                            }
+
+                            flushReasoning()
+                            continuation.yield(decoded)
+                        }
+                    }
+
+                    for try await byte in bytes {
+                        if Task.isCancelled {
+                            continuation.finish()
+                            return
+                        }
+                        sseBuffer.append(byte)
+                        if !sawDataLine, rawBody.count < 1_000_000 { rawBody.append(byte) }
+
+                        while let range = sseBuffer.range(of: eventTerminator) {
+                            let eventData = Data(sseBuffer[sseBuffer.startIndex..<range.lowerBound])
+                            sseBuffer = Data(sseBuffer[range.upperBound...])
+                            handleEvent(eventData)
+                        }
+                    }
+
+                    /// Trailing event without a final blank line.
+                    if !sseBuffer.isEmpty {
+                        handleEvent(Data(sseBuffer))
+                    }
+                    flushReasoning()
+
+                    /// The server ignored stream:true and returned a single JSON
+                    /// body. Decode it and replay through the converter so the
+                    /// caller still gets chunks.
+                    if !sawDataLine,
+                       let decoded = try? JSONDecoder().decode(ServerOpenAIChatResponse.self, from: rawBody) {
+                        logger.debug("\(providerName) SSE: server returned a non-stream response; replaying \(decoded.choices.count) choice(s)")
+                        for chunk in OpenAIStreamConverter.convertToStreamChunks(decoded) {
+                            continuation.yield(chunk)
+                        }
+                    }
+
+                    continuation.finish()
+                } catch let error as ProviderError {
+                    continuation.finish(throwing: error)
+                } catch is CancellationError {
+                    continuation.finish()
+                } catch {
+                    logger.error("\(providerName) streaming failed [req:\(requestId.prefix(8))]: \(error)")
+                    continuation.finish(throwing: ProviderError.networkError("Network error: \(error.localizedDescription)"))
+                }
+            }
+        }
+    }
+
+    /// Reasoning text carried by an OpenAI-compatible stream chunk
+    /// (`reasoning_content` for DeepSeek/llama.cpp, `reasoning` for OpenRouter).
+    static func reasoningText(in data: Data) -> String? {
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let choices = json["choices"] as? [[String: Any]],
+              let delta = choices.first?["delta"] as? [String: Any] else {
+            return nil
+        }
+        if let text = delta["reasoning_content"] as? String, !text.isEmpty { return text }
+        if let text = delta["reasoning"] as? String, !text.isEmpty { return text }
+        return nil
+    }
+
+    /// Decode a stream chunk whose envelope fields may be missing or renamed.
+    ///
+    /// Some OpenAI-compatible servers emit chunks without `object`/`model`
+    /// (or with a numeric `created`), which the strict Decodable rejects.
+    static func lenientStreamChunk(
+        from data: Data,
+        requestId: String,
+        providerName: String
+    ) -> ServerOpenAIChatStreamChunk? {
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return nil
+        }
+        let choices = (json["choices"] as? [[String: Any]]) ?? []
+        var decodedChoices: [OpenAIChatStreamChoice] = []
+        for (index, choice) in choices.enumerated() {
+            let choiceIndex = choice["index"] as? Int ?? index
+            let finishReason = choice["finish_reason"] as? String
+            let delta = choice["delta"] as? [String: Any] ?? [:]
+            let content = delta["content"] as? String
+            let role = delta["role"] as? String
+            var toolCalls: [OpenAIToolCall]?
+            if let rawToolCalls = delta["tool_calls"] as? [[String: Any]],
+               let toolData = try? JSONSerialization.data(withJSONObject: rawToolCalls),
+               let parsed = try? JSONDecoder().decode([OpenAIToolCall].self, from: toolData) {
+                toolCalls = parsed
+            }
+            decodedChoices.append(OpenAIChatStreamChoice(
+                index: choiceIndex,
+                delta: OpenAIChatDelta(role: role, content: content, toolCalls: toolCalls),
+                finishReason: finishReason
+            ))
+        }
+        return ServerOpenAIChatStreamChunk(
+            id: json["id"] as? String ?? requestId,
+            object: json["object"] as? String ?? "chat.completion.chunk",
+            created: json["created"] as? Int ?? Int(Date().timeIntervalSince1970),
+            model: json["model"] as? String ?? providerName,
+            choices: decodedChoices
+        )
+    }
 }

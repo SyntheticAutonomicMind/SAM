@@ -40,6 +40,33 @@ public class ApiRouteProvider: AIProvider {
         )
     }
 
+    /// Native SSE streaming (see RemoteProviderHTTP.streamChatCompletion).
+    public func processStreamingChatCompletion(_ request: OpenAIChatRequest) async throws -> AsyncThrowingStream<ServerOpenAIChatStreamChunk, Error> {
+        let requestId = UUID().uuidString
+        guard let apiKey = config.apiKey, !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw ProviderError.authenticationFailed("API Route API key not configured")
+        }
+        guard let baseURL = config.baseURL ?? ProviderType.apiRoute.defaultBaseURL else {
+            throw ProviderError.invalidConfiguration("API Route base URL not configured")
+        }
+        let requestBody = request.buildOpenAICompatibleRequestBody(
+            streamEnabled: true, cacheControl: true, provider: config
+        )
+        let urlRequest = try RemoteProviderHTTP.buildChatCompletionRequest(
+            baseURL: baseURL,
+            apiKey: apiKey.trimmingCharacters(in: .whitespacesAndNewlines),
+            requestBody: requestBody,
+            customHeaders: config.customHeaders,
+            timeoutSeconds: config.timeoutSeconds
+        )
+        return RemoteProviderHTTP.streamChatCompletion(
+            urlRequest: urlRequest,
+            providerName: "API Route",
+            requestId: requestId,
+            logger: logger
+        )
+    }
+
     public func supportsModel(_ model: String) -> Bool {
         return config.models.contains(model)
     }

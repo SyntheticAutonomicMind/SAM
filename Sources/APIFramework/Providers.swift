@@ -45,6 +45,30 @@ public class OpenAIProvider: AIProvider {
         )
     }
 
+    /// Native SSE streaming. The default `AIProvider+Defaults` path called the
+    /// non-streaming endpoint and replayed the finished answer word by word.
+    public func processStreamingChatCompletion(_ request: OpenAIChatRequest) async throws -> AsyncThrowingStream<ServerOpenAIChatStreamChunk, Error> {
+        let requestId = UUID().uuidString
+        guard let apiKey = config.apiKey else {
+            throw ProviderError.authenticationFailed("OpenAI API key not configured")
+        }
+        guard let baseURL = config.baseURL ?? ProviderType.openai.defaultBaseURL else {
+            throw ProviderError.invalidConfiguration("OpenAI base URL not configured")
+        }
+        let requestBody = request.buildOpenAICompatibleRequestBody(
+            streamEnabled: true, cacheControl: true, provider: config
+        )
+        let urlRequest = try RemoteProviderHTTP.buildChatCompletionRequest(
+            baseURL: baseURL, apiKey: apiKey, requestBody: requestBody,
+            customHeaders: config.customHeaders,
+            timeoutSeconds: config.timeoutSeconds
+        )
+        return RemoteProviderHTTP.streamChatCompletion(
+            urlRequest: urlRequest, providerName: "OpenAI",
+            requestId: requestId, logger: logger
+        )
+    }
+
     public func supportsModel(_ model: String) -> Bool {
         return config.models.contains(model) || model.hasPrefix("gpt-")
     }

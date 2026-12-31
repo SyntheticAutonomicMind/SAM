@@ -53,6 +53,30 @@ public class DeepSeekProvider: AIProvider {
         )
     }
 
+    /// Native SSE streaming (see RemoteProviderHTTP.streamChatCompletion).
+    /// Replaces the word-by-word replay of the finished non-streaming response.
+    public func processStreamingChatCompletion(_ request: OpenAIChatRequest) async throws -> AsyncThrowingStream<ServerOpenAIChatStreamChunk, Error> {
+        let requestId = UUID().uuidString
+        guard let apiKey = config.apiKey else {
+            throw ProviderError.authenticationFailed("DeepSeek API key not configured")
+        }
+        guard let baseURL = config.baseURL ?? ProviderType.deepseek.defaultBaseURL else {
+            throw ProviderError.invalidConfiguration("DeepSeek base URL not configured")
+        }
+        let requestBody = request.buildOpenAICompatibleRequestBody(
+            streamEnabled: true, cacheControl: true, provider: config
+        )
+        let urlRequest = try RemoteProviderHTTP.buildChatCompletionRequest(
+            baseURL: baseURL, apiKey: apiKey, requestBody: requestBody,
+            customHeaders: config.customHeaders,
+            timeoutSeconds: config.timeoutSeconds
+        )
+        return RemoteProviderHTTP.streamChatCompletion(
+            urlRequest: urlRequest, providerName: "DeepSeek",
+            requestId: requestId, logger: logger
+        )
+    }
+
     public func supportsModel(_ model: String) -> Bool {
         return config.models.contains(model) || model.hasPrefix("deepseek-")
     }
@@ -1035,6 +1059,28 @@ public class CustomProvider: AIProvider {
         )
     }
 
+    /// Native SSE streaming (see RemoteProviderHTTP.streamChatCompletion).
+    /// Replaces the word-by-word replay of the finished non-streaming response.
+    public func processStreamingChatCompletion(_ request: OpenAIChatRequest) async throws -> AsyncThrowingStream<ServerOpenAIChatStreamChunk, Error> {
+        let requestId = UUID().uuidString
+        guard let baseURL = config.baseURL else {
+            throw ProviderError.invalidConfiguration("Custom provider base URL not configured")
+        }
+        let apiKey = config.apiKey
+        let requestBody = request.buildOpenAICompatibleRequestBody(
+            streamEnabled: true, cacheControl: true, provider: config
+        )
+        let urlRequest = try RemoteProviderHTTP.buildChatCompletionRequest(
+            baseURL: baseURL, apiKey: apiKey, requestBody: requestBody,
+            customHeaders: config.customHeaders,
+            timeoutSeconds: config.timeoutSeconds
+        )
+        return RemoteProviderHTTP.streamChatCompletion(
+            urlRequest: urlRequest, providerName: "Custom",
+            requestId: requestId, logger: logger
+        )
+    }
+
     public func supportsModel(_ model: String) -> Bool {
         return config.models.contains(model)
     }
@@ -1675,6 +1721,30 @@ public class OllamaCloudProvider: AIProvider {
         )
     }
 
+    /// Native SSE streaming (see RemoteProviderHTTP.streamChatCompletion).
+    /// Replaces the word-by-word replay of the finished non-streaming response.
+    public func processStreamingChatCompletion(_ request: OpenAIChatRequest) async throws -> AsyncThrowingStream<ServerOpenAIChatStreamChunk, Error> {
+        let requestId = UUID().uuidString
+        guard let apiKey = config.apiKey else {
+            throw ProviderError.authenticationFailed("Ollama Cloud API key not configured")
+        }
+        guard let baseURL = config.baseURL ?? ProviderType.ollamaCloud.defaultBaseURL else {
+            throw ProviderError.invalidConfiguration("Ollama Cloud base URL not configured")
+        }
+        let requestBody = request.buildOpenAICompatibleRequestBody(
+            streamEnabled: true, cacheControl: true, provider: config
+        )
+        let urlRequest = try RemoteProviderHTTP.buildChatCompletionRequest(
+            baseURL: baseURL, apiKey: apiKey, requestBody: requestBody,
+            customHeaders: config.customHeaders,
+            timeoutSeconds: config.timeoutSeconds
+        )
+        return RemoteProviderHTTP.streamChatCompletion(
+            urlRequest: urlRequest, providerName: "Ollama Cloud",
+            requestId: requestId, logger: logger
+        )
+    }
+
     public func supportsModel(_ model: String) -> Bool {
         return config.models.contains(model) || model.contains("ollama")
     }
@@ -1734,6 +1804,30 @@ public class CheaperInferenceProvider: AIProvider {
         )
 
         return try await RemoteProviderHTTP.executeChatCompletion(
+            urlRequest: urlRequest, providerName: "Cheaper Inference",
+            requestId: requestId, logger: logger
+        )
+    }
+
+    /// Native SSE streaming (see RemoteProviderHTTP.streamChatCompletion).
+    /// Replaces the word-by-word replay of the finished non-streaming response.
+    public func processStreamingChatCompletion(_ request: OpenAIChatRequest) async throws -> AsyncThrowingStream<ServerOpenAIChatStreamChunk, Error> {
+        let requestId = UUID().uuidString
+        guard let apiKey = config.apiKey else {
+            throw ProviderError.authenticationFailed("Cheaper Inference API key not configured")
+        }
+        guard let baseURL = config.baseURL ?? ProviderType.cheaperInference.defaultBaseURL else {
+            throw ProviderError.invalidConfiguration("Cheaper Inference base URL not configured")
+        }
+        let requestBody = request.buildOpenAICompatibleRequestBody(
+            streamEnabled: true, cacheControl: true, provider: config
+        )
+        let urlRequest = try RemoteProviderHTTP.buildChatCompletionRequest(
+            baseURL: baseURL, apiKey: apiKey, requestBody: requestBody,
+            customHeaders: config.customHeaders,
+            timeoutSeconds: config.timeoutSeconds
+        )
+        return RemoteProviderHTTP.streamChatCompletion(
             urlRequest: urlRequest, providerName: "Cheaper Inference",
             requestId: requestId, logger: logger
         )
@@ -1799,6 +1893,30 @@ public class MartLLMProvider: AIProvider {
         )
 
         return try await RemoteProviderHTTP.executeChatCompletion(
+            urlRequest: urlRequest, providerName: "MartLLM",
+            requestId: requestId, logger: logger
+        )
+    }
+
+    /// Native SSE streaming (see RemoteProviderHTTP.streamChatCompletion).
+    /// Replaces the word-by-word replay of the finished non-streaming response.
+    public func processStreamingChatCompletion(_ request: OpenAIChatRequest) async throws -> AsyncThrowingStream<ServerOpenAIChatStreamChunk, Error> {
+        let requestId = UUID().uuidString
+        guard let apiKey = config.apiKey else {
+            throw ProviderError.authenticationFailed("MartLLM API key not configured")
+        }
+        guard let baseURL = config.baseURL ?? ProviderType.martLLM.defaultBaseURL else {
+            throw ProviderError.invalidConfiguration("MartLLM base URL not configured")
+        }
+        let requestBody = request.buildOpenAICompatibleRequestBody(
+            streamEnabled: true, cacheControl: true, provider: config
+        )
+        let urlRequest = try RemoteProviderHTTP.buildChatCompletionRequest(
+            baseURL: baseURL, apiKey: apiKey, requestBody: requestBody,
+            customHeaders: config.customHeaders,
+            timeoutSeconds: config.timeoutSeconds
+        )
+        return RemoteProviderHTTP.streamChatCompletion(
             urlRequest: urlRequest, providerName: "MartLLM",
             requestId: requestId, logger: logger
         )
@@ -1912,6 +2030,64 @@ public class ZAIProvider: AIProvider {
 
         return try await executeZAIRequest(
             urlRequest: urlRequest, requestId: requestId, providerName: "Z.AI"
+        )
+    }
+
+    /// Native SSE streaming with Z.AI's request shape (max_completion_tokens,
+    /// thinking, top_p 0.95, model id on the wire).
+    public func processStreamingChatCompletion(_ request: OpenAIChatRequest) async throws -> AsyncThrowingStream<ServerOpenAIChatStreamChunk, Error> {
+        let requestId = UUID().uuidString
+        logger.debug("Processing streaming chat completion via Z.AI API [req:\(requestId.prefix(8))]")
+
+        guard let apiKey = config.apiKey else {
+            throw ProviderError.authenticationFailed("Z.AI API key not configured")
+        }
+        guard let baseURL = config.baseURL ?? (isCodingPlan ? ProviderType.zaiCoding.defaultBaseURL : ProviderType.zai.defaultBaseURL) else {
+            throw ProviderError.invalidConfiguration("Z.AI base URL not configured")
+        }
+
+        let modelForAPI = ModelRouting.apiModelName(
+            for: request.model,
+            providerType: config.providerType,
+            providerId: config.providerId,
+            configuredModels: config.models
+        )
+
+        var requestBody = request.buildOpenAICompatibleRequestBody(
+            modelOverride: modelForAPI,
+            temperatureOverride: request.temperature ?? config.temperature ?? 1.0,
+            streamEnabled: true,
+            extraFields: ["top_p": 0.95],
+            cacheControl: true,
+            provider: config
+        )
+
+        requestBody.removeValue(forKey: "max_tokens")
+        if let maxTokens = request.maxTokens ?? config.maxTokens {
+            requestBody["max_completion_tokens"] = max(maxTokens, ModelDefaults.minimumRequestedOutputTokens)
+        } else {
+            requestBody["max_completion_tokens"] = 4096
+        }
+
+        if let thinkingConfig = request.samConfig?.thinking {
+            var thinkingDict: [String: Any] = [:]
+            thinkingDict["type"] = thinkingConfig.mode ?? "enabled"
+            if let budget = thinkingConfig.budgetTokens {
+                thinkingDict["budget_tokens"] = budget
+            }
+            requestBody["thinking"] = thinkingDict
+        } else {
+            requestBody["thinking"] = ["type": "enabled"]
+        }
+
+        let urlRequest = try RemoteProviderHTTP.buildChatCompletionRequest(
+            baseURL: baseURL, apiKey: apiKey, requestBody: requestBody,
+            customHeaders: config.customHeaders,
+            timeoutSeconds: config.timeoutSeconds
+        )
+        return RemoteProviderHTTP.streamChatCompletion(
+            urlRequest: urlRequest, providerName: "Z.AI",
+            requestId: requestId, logger: logger
         )
     }
 
