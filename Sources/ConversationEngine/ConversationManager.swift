@@ -196,8 +196,9 @@ public class ConversationManager: ObservableObject {
         conversations.insert(conversation, at: 0)
         activeConversation = conversation
 
-        /// Save conversations to persistence.
-        saveConversations()
+        /// Save the new conversation only - a full-store sweep here wrote every
+        /// conversation in the store on each "New Conversation".
+        saveConversation(conversation)
 
         logger.debug("Created new conversation: \(conversation.id)")
         logger.debug("New conversation created: \(conversation.title)")
@@ -224,8 +225,9 @@ public class ConversationManager: ObservableObject {
     public func selectConversation(_ conversation: ConversationModel) {
         activeConversation = conversation
 
-        /// Save active conversation to persistence.
-        saveConversations()
+        /// Only the active-conversation pointer changed; persist that tiny file
+        /// instead of sweeping the whole store.
+        persistActiveConversationId()
 
         logger.debug("Selected conversation: \(conversation.title)")
         logger.debug("Selected: \(conversation.title) (\(conversation.messages.count) messages)")
@@ -287,8 +289,8 @@ public class ConversationManager: ObservableObject {
             }
         }
 
-        /// Save conversations after deletion.
-        saveConversations()
+        /// The file is gone; just record which conversation is active now.
+        persistActiveConversationId()
 
         logger.debug("Deleted conversation: \(conversation.title)")
 
@@ -563,8 +565,8 @@ public class ConversationManager: ObservableObject {
         /// Trigger view update for sorting recalculation.
         objectWillChange.send()
 
-        /// Save conversations after rename.
-        saveConversations()
+        /// Save the renamed conversation.
+        saveConversation(conversation)
 
         logger.debug("Renamed conversation to: \(newName)")
         logger.debug("Renamed conversation from '\(oldTitle)' to '\(newName)'")
@@ -596,7 +598,7 @@ public class ConversationManager: ObservableObject {
         }
 
         conversation.updated = Date()
-        saveConversations()
+        saveConversation(conversation)
         objectWillChange.send()
 
         let newEffectiveDir = getEffectiveWorkingDirectory(for: conversation)
@@ -899,8 +901,8 @@ public class ConversationManager: ObservableObject {
 
         conversations.append(duplicatedConversation)
 
-        /// Save conversations after duplication.
-        saveConversations()
+        /// Save the duplicate only.
+        saveConversation(duplicatedConversation)
 
         logger.debug("Duplicated conversation: \(conversation.title)")
         logger.debug("Duplicated conversation: \(conversation.title)")
@@ -1164,6 +1166,17 @@ public class ConversationManager: ObservableObject {
             dirtyConversationIds.insert(conversation.id)
             isDirty = true
             logger.error("SAVE_ONE_ERROR: Failed to persist \(conversation.id.uuidString.prefix(8)): \(error)")
+        }
+    }
+
+    /// Persist only the active-conversation pointer (a tiny file). For changes
+    /// that only move the selection - not the whole store.
+    private func persistActiveConversationId() {
+        guard let activeConversation = activeConversation else { return }
+        do {
+            try conversationConfig.saveActiveConversationId(activeConversation.id)
+        } catch {
+            logger.error("Failed to save active conversation id: \(error)")
         }
     }
 
@@ -1856,11 +1869,10 @@ extension ConversationManager: ConversationManagerProtocol {
             guard let index = conversations.firstIndex(where: { $0.id == conversationId })
             else { continue }
             conversations[index].folderId = folderId
+            saveConversation(conversations[index])
         }
         /// Trigger SwiftUI to re-render the conversation list
         objectWillChange.send()
-        /// Trigger debounced save for all updated conversations
-        saveConversations()
         logger.info("Assigned folder \(folderId ?? "nil") to \(conversationIds.count) conversation(s)")
     }
 
@@ -1872,12 +1884,11 @@ extension ConversationManager: ConversationManagerProtocol {
         /// Move them to uncategorized
         for conversation in affectedConversations {
             conversation.folderId = nil
+            saveConversation(conversation)
         }
 
         /// Trigger UI update
         objectWillChange.send()
-        /// Save changes
-        saveConversations()
 
         logger.info("Deleted folder \(folderId), moved \(affectedConversations.count) conversation(s) to uncategorized")
     }

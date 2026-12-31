@@ -108,7 +108,7 @@ public struct CustomInstructionPanel: View {
                                 set: { _ in
                                     manager.toggleEnabled(id: instruction.id, for: conversation.id, currentIds: &conversation.enabledCustomInstructionIds)
                                     /// Trigger save immediately after toggle.
-                                    conversationManager.saveConversations()
+                                    conversationManager.saveConversation(conversation)
                                 }
                             ))
                             .toggleStyle(.switch)

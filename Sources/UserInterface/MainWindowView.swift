@@ -99,7 +99,7 @@ private struct ConversationRowContent: View {
             if conversation.isPinned || isHovered {
                 Button(action: {
                     conversation.isPinned.toggle()
-                    conversationManager.saveConversations()
+                    conversationManager.saveConversation(conversation)
 
                     /// Trigger SwiftUI to re-sort conversations SwiftUI doesn't automatically detect changes to properties within array items Force recomputation of sortedConversations by notifying conversationManager.
                     conversationManager.objectWillChange.send()
@@ -777,7 +777,7 @@ public struct MainWindowView: View {
     private func conversationContextMenu(_ conversation: ConversationModel) -> some View {
         Button(conversation.isPinned ? "Unpin Conversation" : "Pin Conversation") {
             conversation.isPinned.toggle()
-            conversationManager.saveConversations()
+            conversationManager.saveConversation(conversation)
             conversationManager.objectWillChange.send()
         }
 
@@ -1533,9 +1533,8 @@ public struct MainWindowView: View {
 
         for conversation in selectedConvs {
             conversation.isPinned = pin
+            conversationManager.saveConversation(conversation)
         }
-
-        conversationManager.saveConversations()
         conversationManager.objectWillChange.send()
 
         logger.info("\(pin ? "Pinned" : "Unpinned") \(selectedConvs.count) conversations")
