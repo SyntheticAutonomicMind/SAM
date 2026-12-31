@@ -1649,18 +1649,23 @@ extension MainWindowView {
         .onChange(of: conversationManager.activeConversation?.id) { newActiveId in
             /// Keep selection in sync with active conversation (unless multi-selecting)
             /// ONLY sync if selection doesn't already match (prevents circular updates)
-            if selectedConversations.count <= 1,
-               let activeId = newActiveId,
-               selectedConversations != [activeId] {
+            guard selectedConversations.count <= 1,
+                  let activeId = newActiveId,
+                  selectedConversations != [activeId] else { return }
+
+            /// Write the selection on the next runloop turn: setting it from
+            /// here lands inside the NSTableView delegate pass that delivered
+            /// the value ("reentrant operation in its NSTableView delegate").
+            DispatchQueue.main.async {
                 selectedConversations = [activeId]
             }
         }
         .onChange(of: selectedConversations) { newSelection in
             /// Auto-switch conversation when selecting single item
             if newSelection.count == 1, let conversationId = newSelection.first {
-                /// Use Task to avoid immediate state change that clears selection
                 Task { @MainActor in
-                    if let conversation = conversationManager.conversations.first(where: { $0.id == conversationId }) {
+                    if let conversation = conversationManager.conversations.first(where: { $0.id == conversationId }),
+                       conversationManager.activeConversation?.id != conversationId {
                         conversationManager.selectConversation(conversation)
                     }
                 }

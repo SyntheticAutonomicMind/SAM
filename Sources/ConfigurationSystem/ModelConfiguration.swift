@@ -82,6 +82,12 @@ public class ModelConfigurationManager {
 
     private var configData: ModelConfigurationData?
 
+    /// Models that already produced the "no configuration" warning, so a model
+    /// that is looked up on every request (local server models - the bundled
+    /// config only describes hosted models) warns once instead of once per
+    /// call.
+    private var warnedUnknownModels: Set<String> = []
+
     private init() {
         loadConfiguration()
     }
@@ -173,7 +179,18 @@ public class ModelConfigurationManager {
             }
         }
 
-        logger.warning("No configuration found for model: \(modelName), will use fallback logic")
+        /// The bundled config only describes hosted models; a local server's
+        /// model name is unknown by design. Warn once per model, then debug -
+        /// every request looks this up several times.
+        guard !modelName.isEmpty else {
+            logger.debug("No configuration lookup for an empty model name, using fallback logic")
+            return nil
+        }
+        if warnedUnknownModels.insert(modelName).inserted {
+            logger.warning("No configuration found for model: \(modelName), will use fallback logic")
+        } else {
+            logger.debug("No configuration found for model: \(modelName), will use fallback logic")
+        }
         return nil
     }
 

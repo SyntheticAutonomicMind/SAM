@@ -176,7 +176,19 @@ public class CopilotTokenStore: ObservableObject {
         }
         
         let deviceFlowService = GitHubDeviceFlowService()
-        copilotToken = try await deviceFlowService.exchangeForCopilotToken(githubToken: githubToken)
+        do {
+            copilotToken = try await deviceFlowService.exchangeForCopilotToken(githubToken: githubToken)
+        } catch let error as GitHubDeviceFlowError {
+            /// A 401/403 from the exchange means the stored GitHub token is no
+            /// longer valid (revoked or expired). Keep retrying it and the
+            /// app fails the same way on every launch forever - sign out
+            /// instead, once, with a reason.
+            if case .copilotTokenExchangeFailed(let status, _) = error, status == 401 || status == 403 {
+                logger.warning("Copilot sign-in is no longer valid (HTTP \(status)). Signed out - sign in again from Preferences > GitHub Copilot.")
+                await clearTokens()
+            }
+            throw error
+        }
         username = copilotToken?.username
         try await saveTokens()
         
@@ -257,8 +269,15 @@ public class CopilotTokenStore: ObservableObject {
         logger.debug("Tokens saved to Keychain")
     }
     
+    /// Set once a load has run. `init` and AppDelegate both call loadTokens at
+    /// startup - without this the migration ran twice and logged twice.
+    private var hasLoadedTokens = false
+
     /// Load tokens from macOS Keychain, with migration from legacy file.
     public func loadTokens() async throws {
+        if hasLoadedTokens { return }
+        hasLoadedTokens = true
+
         // First, attempt migration from legacy plaintext file
         try? await migrateFromLegacyFile()
         
@@ -287,15 +306,23 @@ public class CopilotTokenStore: ObservableObject {
         
         // Update published properties
         if let token = copilotToken {
-            isSignedIn = true
-            username = token.username
-            
-            // Start refresh if we have a valid token
             if !token.isExpired() {
+                isSignedIn = true
+                username = token.username
                 startRefreshTimer()
                 logger.info("Loaded valid Copilot token from Keychain")
+            } else if githubToken != nil {
+                /// Expired token, but a GitHub token is there to refresh it.
+                isSignedIn = true
+                username = token.username
+                logger.debug("Loaded expired Copilot token - refresh on first use")
             } else {
-                logger.warning("Loaded expired Copilot token, will need refresh")
+                /// Expired with nothing to refresh it: a dead credential that
+                /// would fail on every request. Drop it rather than advertise
+                /// a signed-in session.
+                copilotToken = nil
+                isSignedIn = false
+                logger.debug("Dropped expired Copilot token with no GitHub token to refresh it")
             }
         } else if githubToken != nil {
             // Have a GitHub token but no Copilot token - exchange on first use
@@ -325,6 +352,14 @@ public class CopilotTokenStore: ObservableObject {
             return // No legacy file to migrate
         }
         
+        /// A zero-byte file is a leftover, not a migration failure. (The old
+        /// app wrote one when signed out.) Remove it and say nothing.
+        if let size = try? fileManager.attributesOfItem(atPath: filePath.path)[.size] as? Int, size == 0 {
+            try? fileManager.removeItem(at: filePath)
+            logger.debug("Removed empty legacy token file: \(filePath.path)")
+            return
+        }
+
         logger.info("Found legacy token file, migrating to Keychain: \(filePath.path)")
         
         guard let data = try? Data(contentsOf: filePath),

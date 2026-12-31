@@ -175,6 +175,15 @@ public class ToolCallExtractor {
             let jsonRange = match.range(at: 1)
             let jsonString = nsContent.substring(with: jsonRange).trimmingCharacters(in: .whitespacesAndNewlines)
 
+            /// Only a block that starts like JSON can be a tool call. A
+            /// ```python or ```swift block is not a malformed call - trying to
+            /// parse every fenced block produced a "Failed to parse JSON"
+            /// warning for every code sample in a reply.
+            guard jsonString.hasPrefix("{") || jsonString.hasPrefix("[") else {
+                logger.debug("Code block is not JSON - not a tool call")
+                continue
+            }
+
             if let extracted = parseJSONAsToolCalls(jsonString), !extracted.isEmpty {
                 toolCalls.insert(contentsOf: extracted.reversed(), at: 0)
                 let fullRange = match.range
@@ -194,7 +203,9 @@ public class ToolCallExtractor {
     private func parseToolCallJSON(_ jsonString: String) -> ToolCall? {
         guard let jsonData = jsonString.data(using: .utf8),
               let jsonDict = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any] else {
-            logger.warning("Failed to parse JSON: \(jsonString.prefix(100))")
+            /// The caller feeds candidate blocks here; a block that is not
+            /// JSON is normal content, not a problem to warn about.
+            logger.debug("Code block did not parse as JSON: \(jsonString.prefix(100))")
             return nil
         }
 

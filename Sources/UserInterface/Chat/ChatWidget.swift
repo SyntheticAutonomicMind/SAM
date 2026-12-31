@@ -1143,6 +1143,10 @@ public struct ChatWidget: View {
     /// Refresh Copilot user info from the User API for quota display.
     /// Non-blocking — updates cachedCopilotUserResponse state.
     func refreshCopilotUserInfo() async {
+        /// Only signed-in Copilot users have user info to fetch. Calling
+        /// getCopilotToken with no credentials kicked a token exchange that
+        /// 401'd on every launch.
+        guard CopilotTokenStore.shared.isSignedIn else { return }
         do {
             let token = try await CopilotTokenStore.shared.getCopilotToken()
             let userResponse = try await CopilotUserAPIClient.shared.fetchUser(token: token)
@@ -1421,6 +1425,14 @@ public struct ChatWidget: View {
         updateMaxContextForModel()
     }
     func updateMaxContextForModel() {
+        /// No model selected yet (fresh conversation before settings sync, or
+        /// the app default is empty): there is nothing to ask about. Running
+        /// the lookup anyway warned about an empty model name and reset the
+        /// context slider to the 65k assumption on every view appear.
+        guard !selectedModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            logger.debug("Skipping model capability query: no model selected yet")
+            return
+        }
         /// Query model capabilities from EndpointManager.
         logger.debug("Querying model capabilities for: \(selectedModel)")
 
@@ -1484,15 +1496,6 @@ public struct ChatWidget: View {
                     }
                 }
                 
-                /// If still not found via provider APIs, try model_config.json as fallback.
-                if maxTokens == nil {
-                    let modelWithoutProvider = selectedModel.components(separatedBy: "/").last ?? selectedModel
-                    if let contextWindow = ModelConfigurationManager.shared.getContextWindow(for: modelWithoutProvider) {
-                        maxTokens = contextWindow
-                        logger.debug("Read context size from model_config.json (fallback): \(contextWindow/1000)k tokens for \(modelWithoutProvider)")
-                    }
-                }
-
                 /// If still not found via provider APIs, try model_config.json as fallback.
                 if maxTokens == nil {
                     let modelWithoutProvider = selectedModel.components(separatedBy: "/").last ?? selectedModel

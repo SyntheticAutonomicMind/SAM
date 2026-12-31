@@ -286,7 +286,15 @@ public class MCPManager: ObservableObject {
                 builtinTools.append(tool)
                 logger.debug("Successfully initialized tool: \(tool.name)")
             } catch {
-                logger.error("Failed to initialize tool \(tool.name): \(error)")
+                /// A tool whose optional server is down (image/audio
+                /// generation, ALICE) is not a failure of the app - it simply
+                /// is not offered. Say so at info level; an actual failure to
+                /// initialize a local tool is worth the error line.
+                if Self.isUnavailableServerError(error) {
+                    logger.info("Tool \(tool.name) unavailable - its server is not reachable; not offering it")
+                } else {
+                    logger.error("Failed to initialize tool \(tool.name): \(error)")
+                }
                 /// Continue with other tools.
             }
         }
@@ -294,6 +302,14 @@ public class MCPManager: ObservableObject {
         logger.debug("Initialized \(self.builtinTools.count) builtin tools")
        logger.debug("CONSOLIDATION COMPLETE: memory_operations active (replaced memory_search + manage_todo_list)")
    }
+
+    /// Whether an initialize() error means only "the external server this
+    /// tool talks to is not available" (codes 2 = no service configured,
+    /// 3 = server not reachable in ImageGenerationTool and MusicGenerationTool).
+    nonisolated private static func isUnavailableServerError(_ error: Error) -> Bool {
+        let ns = error as NSError
+        return ns.domain == "ImageGenerationTool" || ns.domain == "MusicGenerationTool"
+    }
 
     @MainActor
     private func registerAllTools() async {

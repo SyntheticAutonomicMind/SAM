@@ -252,6 +252,21 @@ public class EndpointManager: ObservableObject {
         }
     }
 
+    /// Errors meaning "this endpoint just is not there right now": a server
+    /// that is not running, or a saved configuration without a URL.
+    private static func isExpectedUnavailability(_ error: Error) -> Bool {
+        guard case let ProviderError.invalidConfiguration(message) = error else {
+            if case let ProviderError.networkError(message) = error {
+                return message.contains("Could not connect to the server")
+                    || message.contains("Network is unreachable")
+                    || message.contains("connection refused")
+                    || message.localizedCaseInsensitiveContains("could not connect")
+            }
+            return false
+        }
+        return message.contains("requires a base URL")
+    }
+
     // MARK: - Remote Llama Context Size
 
     /// Fetch and cache context sizes from the remote llama.cpp server.
@@ -446,7 +461,15 @@ public class EndpointManager: ObservableObject {
                 }
                 allModels.append(contentsOf: prefixedModels)
             } catch {
-                logger.warning("Failed to get models from \(provider.identifier): \(error)")
+                /// A local server that is not running, or a provider saved
+                /// without a base URL, is an expected startup condition - not
+                /// something to warn about on every launch. Anything else
+                /// (auth failures and so on) stays a warning.
+                if Self.isExpectedUnavailability(error) {
+                    logger.debug("Provider \(provider.identifier) not listing models right now: \(error)")
+                } else {
+                    logger.warning("Failed to get models from \(provider.identifier): \(error)")
+                }
                 /// Continue with other providers.
             }
         }

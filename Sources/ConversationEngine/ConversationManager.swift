@@ -128,11 +128,10 @@ public class ConversationManager: ObservableObject {
         logger.debug("ConversationManager initializing")
         logger.debug("ConversationManager: Initializing conversation system")
 
-        if aiProvider != nil {
-            logger.debug("ConversationManager initialized with AI provider integration")
-        } else {
-            logger.warning("ConversationManager initialized without AI provider - will use placeholder responses")
-        }
+        /// The provider is injected right after init (main.swift) to break the
+        /// circular dependency, so it is always nil here. There are no
+        /// "placeholder responses" - say nothing louder than debug.
+        logger.debug(aiProvider != nil ? "ConversationManager initialized with AI provider" : "ConversationManager initialized - AI provider injected after init")
 
         /// Load saved conversations first.
         loadConversations()

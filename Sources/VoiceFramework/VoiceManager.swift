@@ -510,7 +510,8 @@ public class VoiceManager: ObservableObject {
             if listeningMode {
                 enterRelayMode()
             } else {
-                logger.warning("listeningMode is disabled, not changing state")
+                /// Speaking mode is off; the caller already logs that skip.
+                logger.debug("listeningMode is disabled, not changing state")
             }
             return
         }
