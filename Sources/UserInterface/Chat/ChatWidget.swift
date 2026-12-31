@@ -15,14 +15,6 @@ import Combine
 /// ChatWidget with dynamic model loading, performance tracking, copy functionality, and chat management Includes chat duplication, JSON export, and session persistence features.
 public struct ChatWidget: View {
 
-    // MARK: - Prompt ID Constants
-    // Extracted to help SwiftUI type-checker with the massive view body.
-    static let samDefaultPromptId: UUID = {
-        UUID(uuidString: "00[REDACTED]-0000-[REDACTED]00001") ?? UUID()
-    }()
-    static let samMinimalPromptId: UUID = {
-        UUID(uuidString: "00[REDACTED]-0000-[REDACTED]00004") ?? UUID()
-    }()
     @EnvironmentObject var endpointManager: EndpointManager
     let activeConversation: ConversationModel?
     @ObservedObject var messageBus: ConversationMessageBus

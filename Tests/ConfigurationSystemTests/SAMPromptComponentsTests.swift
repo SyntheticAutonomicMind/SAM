@@ -6,19 +6,17 @@ import XCTest
 
 /// Pin the structural properties of the SAM component library.
 ///
-/// v29: the prompt was consolidated from 21 components / 45,852 characters
-/// (~11.5k tokens) to 14 components / ~20.5k characters. Seven components
-/// restated the same tool/narration/completion rules; they are now two
-/// components (Tool Usage, Workflow Loop), and User Data Boundaries folded
-/// into Data Integrity.
+/// v30: the prompt is the minimal rewrite - 7 components / ~3.3k characters
+/// (v29 was 14 components / 18.8k). The per-tool operations and parameter
+/// detail live in the tool schemas; the prompt carries one line per behaviour
+/// that has gone wrong in production.
 ///
 /// These tests verify that:
 /// - Every function on `SAMPromptComponents` returns non-empty content with a heading.
 /// - The wiring literal in `defaultConfigurations()` references every component.
-/// - SAM Minimal reuses the same atomic rule titles as SAM Default so the
-///   rule-coverage claim is testable.
-/// - No component content is duplicated in the rendered prompt, and the prompt
-///   stays under a character ratchet that was lowered with the v29 consolidation.
+/// - SAM Minimal is gone (SAM Default is the minimal prompt).
+/// - No component content is duplicated in the rendered prompt.
+/// - The rules are stated once, and the prompt stays under its character ratchet.
 final class SAMPromptComponentsTests: XCTestCase {
 
     /// Whitelist of all public functions on `SAMPromptComponents`. If you
@@ -33,12 +31,6 @@ final class SAMPromptComponentsTests: XCTestCase {
         ("Workflow Loop", SAMPromptComponents.workflowLoop()),
         ("Safety", SAMPromptComponents.safety()),
         ("Data Integrity", SAMPromptComponents.dataIntegrity()),
-        ("User Autonomy", SAMPromptComponents.userAutonomy()),
-        ("Scope Honesty", SAMPromptComponents.scopeHonesty()),
-        ("Stop Means Stop", SAMPromptComponents.stopMeansStop()),
-        ("Pre-Response Checklist", SAMPromptComponents.preResponseChecklist()),
-        ("Communication", SAMPromptComponents.communication()),
-        ("Context & Memory", SAMPromptComponents.contextMemory()),
         ("Workflow Mode", SAMPromptComponents.workflowMode()),
     ]
 
@@ -55,13 +47,11 @@ final class SAMPromptComponentsTests: XCTestCase {
         }
     }
 
-    /// Every component must include its title as a heading. The
-    /// model uses these headings to skip to relevant sections in long
-    /// prompts. Pin them so a future rewrite cannot accidentally drop the
-    /// heading.
+    /// Every component must include its title as a heading. The model uses
+    /// these headings to skip to relevant sections. Pin them so a future
+    /// rewrite cannot accidentally drop the heading.
     func testAllComponentsIncludeTheirHeading() {
         let expectedHeadings: [String: String] = [
-            "Workflow Loop": "Workflow Loop",
             "Workflow Mode": "WORKFLOW MODE",
         ]
         for (title, content) in componentTitles {
@@ -70,16 +60,14 @@ final class SAMPromptComponentsTests: XCTestCase {
             let hasH3 = content.contains("### \(heading)")
             XCTAssertTrue(
                 hasH2 || hasH3,
-                "\(title) content does not contain a `## \(heading)` or `### \(heading)` heading. The headings are how the model navigates long prompts."
+                "\(title) content does not contain a `## \(heading)` or `### \(heading)` heading. The headings are how the model navigates the prompt."
             )
         }
     }
 
     /// The wiring literal in `defaultConfigurations()` must reference every
-    /// component produced here. If you add a new function to
-    /// `SAMPromptComponents`, add it to the literal. If you remove one,
-    /// remove it from the literal. This test catches both directions of
-    /// drift before they ship.
+    /// component produced here. If you add a function to `SAMPromptComponents`,
+    /// add it to the literal. If you remove one, remove it from the literal.
     func testDefaultConfigurationsWiresEveryComponent() {
         guard let samDefault = SystemPromptConfiguration.defaultConfigurations().first(where: { $0.id == UUID(uuidString: "00000000-0000-0000-0000-000000000001") }) else {
             XCTFail("SAM Default configuration missing.")
@@ -98,10 +86,8 @@ final class SAMPromptComponentsTests: XCTestCase {
         }
     }
 
-    /// `Dynamic Iterations` was removed in v27 because it referenced a tool
-    /// (`increase_max_iterations`) that does not exist. Pin its absence so
-    /// a future regression cannot silently re-add a component that promises
-    /// a tool the model cannot call.
+    /// v27: `Dynamic Iterations` referenced a tool that does not exist. Pin its
+    /// absence so a future regression cannot silently re-add it.
     func testDynamicIterationsIsRemoved() {
         guard let samDefault = SystemPromptConfiguration.defaultConfigurations().first(where: { $0.id == UUID(uuidString: "00000000-0000-0000-0000-000000000001") }) else {
             XCTFail("SAM Default configuration missing.")
@@ -113,9 +99,18 @@ final class SAMPromptComponentsTests: XCTestCase {
         )
     }
 
-    /// v29 merged the v25-v28 rule components. Pin their absence as separate
-    /// components so they do not creep back as duplicate blocks - each rule
-    /// has one home now (Tool Usage or Workflow Loop or Data Integrity).
+    /// v29 merged the rule components; v30 merged the rest.
+    ///
+    /// v29: Tool-Backed Claims + Narration Without Action -> Tool Usage;
+    /// Completion Criteria + Generation Loop Detection + Todo Integrity +
+    /// Execution Standards -> Workflow Loop; User Data Boundaries -> Data
+    /// Integrity.
+    ///
+    /// v30: User Autonomy + Scope Honesty + Stop Means Stop -> the surviving
+    /// sections; Pre-Response Checklist, Communication and Context & Memory
+    /// removed (the tool schema and listing carry their content).
+    ///
+    /// Pin their absence as separate components so they do not creep back.
     func testMergedComponentsAreNotStandalone() {
         guard let samDefault = SystemPromptConfiguration.defaultConfigurations().first(where: { $0.id == UUID(uuidString: "00000000-0000-0000-0000-000000000001") }) else {
             XCTFail("SAM Default configuration missing.")
@@ -131,57 +126,32 @@ final class SAMPromptComponentsTests: XCTestCase {
             "Operational Modes",
             "User Data Boundaries",
             "Workflow Loop Principles",
+            "User Autonomy",
+            "Scope Honesty",
+            "Stop Means Stop",
+            "Pre-Response Checklist",
+            "Communication",
+            "Context & Memory",
         ]
         let titles = Set(samDefault.components.map { $0.title })
         for title in mergedAway {
             XCTAssertFalse(
                 titles.contains(title),
-                "\(title) is merged into Tool Usage / Workflow Loop / Data Integrity in v29. Do not re-add it as a standalone component - that is how the v28 prompt grew 21 components restating the same rules."
+                "\(title) was merged into a surviving component in v29/v30. Do not re-add it as a standalone component - that is how the prompt grew back."
             )
         }
     }
 
-    /// SAM Minimal must reuse the same atomic rule titles as SAM Default.
-    /// This is what makes it possible to verify "Minimal covers everything
-    /// Default covers" in a test - same titles, different content.
-    func testSAMMinimalCoversSameRulesAsDefault() {
-        let samDefault = SystemPromptConfiguration.defaultConfigurations().first(where: { $0.id == UUID(uuidString: "00000000-0000-0000-0000-000000000001") })
-        let samMinimal = SystemPromptConfiguration.defaultConfigurations().first(where: { $0.id == UUID(uuidString: "00000000-0000-0000-0000-000000000004") })
-        guard let defaultConfig = samDefault, let minimalConfig = samMinimal else {
-            XCTFail("SAM Default and/or SAM Minimal configuration missing.")
-            return
-        }
-
-        let defaultTitles = Set(defaultConfig.components.map { $0.title })
-        let minimalTitles = Set(minimalConfig.components.map { $0.title })
-
-        // Atomic rules that must be in both. SAM Minimal is allowed to skip
-        // the long-form routing/tool-selection/communication/context sections
-        // (those are not in the SAM Minimal compact set).
-        let sharedTitles = [
-            "Effort Proportionality",
-            "Data Integrity",
-            "User Autonomy",
-            "Scope Honesty",
-            "Workflow Loop",
-            "Stop Means Stop",
-        ]
-        for title in sharedTitles {
-            XCTAssertTrue(
-                defaultTitles.contains(title),
-                "SAM Default should include \(title)."
-            )
-            XCTAssertTrue(
-                minimalTitles.contains(title),
-                "SAM Minimal should include \(title). If you intentionally dropped it, update this test and document the reason."
-            )
-        }
+    /// v30: SAM Minimal is gone. SAM Default is the minimal prompt now.
+    func testSAMMinimalIsRemoved() {
+        let configs = SystemPromptConfiguration.defaultConfigurations()
+        let minimalId = UUID(uuidString: "00000000-0000-0000-0000-000000000004")!
+        XCTAssertNil(configs.first(where: { $0.id == minimalId }), "SAM Minimal (00000000-0000-0000-0000-000000000004) was removed in v30 - the default prompt is the minimal prompt now.")
+        XCTAssertFalse(configs.contains(where: { $0.name == "SAM Minimal" }), "SAM Minimal was removed in v30.")
+        XCTAssertEqual(configs.count, 1, "SAM Default should be the only built-in configuration.")
     }
 
-    /// v28: the "SAM-Specific Patterns" slot re-rendered
-    /// `workflowLoopPrinciples()` a second time, duplicating ~900 tokens and
-    /// reading to the model as emphasis on the same instruction. Pin that no
-    /// component content appears twice in the generated SAM Default prompt.
+    /// No component content appears twice in the generated SAM Default prompt.
     func testNoComponentContentIsDuplicatedInSAMDefault() {
         guard let samDefault = SystemPromptConfiguration.defaultConfigurations().first(where: { $0.id == UUID(uuidString: "00000000-0000-0000-0000-000000000001") }) else {
             XCTFail("SAM Default configuration missing.")
@@ -197,11 +167,7 @@ final class SAMPromptComponentsTests: XCTestCase {
         )
     }
 
-    /// v29: the same rule must not be restated inside one prompt either.
-    /// Spot-check the phrases that were duplicated in v28: "a verified lookup
-    /// must BE a verified lookup" and the "I'll search..." abandonment line.
-    /// Each should appear once (the cross-reference in another component is
-    /// allowed to point at the owning section, not restate the rule).
+    /// The same rule must not be restated inside the prompt either.
     func testRulePhrasesAreStatedOnce() {
         guard let samDefault = SystemPromptConfiguration.defaultConfigurations().first(where: { $0.id == UUID(uuidString: "00000000-0000-0000-0000-000000000001") }) else {
             XCTFail("SAM Default configuration missing.")
@@ -209,17 +175,17 @@ final class SAMPromptComponentsTests: XCTestCase {
         }
         let prompt = samDefault.generateSystemPrompt()
         for phrase in [
-            "a verified lookup must BE a verified lookup",
-            "Recent-session history is irrelevant",
-            "Format inertia is not a tool call",
-            "Generation Loop Detection",
-            "Todo Integrity",
-            "stall, not an answer",
+            "did not come from a tool call in this turn",
+            "I already searched this session",
+            "Describing a tool action without calling the tool is fabrication",
+            "generation loop",
+            "stall signal",
+            "STOP, HALT, WAIT or ENOUGH",
         ] {
             let count = prompt.components(separatedBy: phrase).count - 1
             XCTAssertEqual(
                 count, 1,
-                "\"\(phrase)\" appears \(count) times in the SAM Default prompt; it must appear once. v29 gave each rule a single home."
+                "\"\(phrase)\" appears \(count) times in the SAM Default prompt; it must appear once. v30 gives each rule a single home."
             )
         }
     }
@@ -231,9 +197,8 @@ final class SAMPromptComponentsTests: XCTestCase {
     /// presence of the counterweight.
     func testResearchMandateIsProportional() {
         let toolUsage = SAMPromptComponents.toolUsage()
-        let checklist = SAMPromptComponents.preResponseChecklist()
-        let proportionality = SAMPromptComponents.effortProportionality()
-        let combined = toolUsage + checklist + SAMPromptComponents.coreIdentity()
+        let effort = SAMPromptComponents.effortProportionality()
+        let combined = toolUsage + effort + SAMPromptComponents.coreIdentity()
 
         XCTAssertFalse(
             combined.contains("Your FIRST action must be a web_operations tool call"),
@@ -248,7 +213,7 @@ final class SAMPromptComponentsTests: XCTestCase {
             "`recipes` must not be listed as a trigger for mandatory web research."
         )
         XCTAssertTrue(
-            proportionality.contains("## Effort Proportionality"),
+            effort.contains("## Effort Proportionality"),
             "Effort Proportionality must exist as the counterweight to the tool-mandating rules."
         )
     }
@@ -275,10 +240,10 @@ final class SAMPromptComponentsTests: XCTestCase {
 
     /// Prompt size ratchet.
     ///
-    /// v28 rendered at ~40.8k characters (~10.2k tokens). v29 consolidated the
-    /// 21 components to 14 and cut the prompt to ~20.5k characters (~5.1k
-    /// tokens) - a 55% reduction. The ratchet is set just above the v29 size
-    /// so any silent re-inflation fails here before it ships.
+    /// v29 rendered at ~18.8k characters (~4.7k tokens). v30 is the minimal
+    /// rewrite: 7 components / ~3.3k characters (~0.8k tokens). The ratchet is
+    /// set just above the v30 size so any silent re-inflation fails here
+    /// before it ships.
     ///
     /// Lower it as the prompt is slimmed; raise it only deliberately, with the
     /// reason in the commit message.
@@ -289,20 +254,21 @@ final class SAMPromptComponentsTests: XCTestCase {
         }
         let prompt = samDefault.generateSystemPrompt()
         XCTAssertLessThan(
-            prompt.count, 22_000,
-            "SAM Default system prompt is \(prompt.count) characters. Ratchet is 22,000. If this growth is intentional, raise the ratchet with a reason in the commit message."
+            prompt.count, 4_000,
+            "SAM Default system prompt is \(prompt.count) characters. Ratchet is 4,000. If this growth is intentional, raise the ratchet with a reason in the commit message."
         )
     }
 
-    /// Component-count ratchet: v29 collapsed the rule set into 14 components.
+    /// Component-count ratchet: v30 collapsed the rule set into 7 components
+    /// plus the conditional Workflow Mode.
     func testSAMDefaultComponentCountStaysSmall() {
         guard let samDefault = SystemPromptConfiguration.defaultConfigurations().first(where: { $0.id == UUID(uuidString: "00000000-0000-0000-0000-000000000001") }) else {
             XCTFail("SAM Default configuration missing.")
             return
         }
         XCTAssertLessThanOrEqual(
-            samDefault.components.count, 14,
-            "SAM Default has \(samDefault.components.count) components; v29 consolidated to 14. Add a rule to an existing component before adding a new component."
+            samDefault.components.count, 8,
+            "SAM Default has \(samDefault.components.count) components; v30 consolidated to 8 (7 + conditional Workflow Mode). Add a rule to an existing component before adding a new component."
         )
     }
 }

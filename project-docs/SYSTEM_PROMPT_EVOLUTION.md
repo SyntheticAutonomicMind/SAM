@@ -9,6 +9,46 @@
 
 ## Version History
 
+### Version 30 (December 30, 2026)
+
+**Change:** Minimal rewrite - 14 components / 18,808 characters -> 7 components / ~3.3k
+characters (~4.7k -> ~0.8k tokens). SAM Minimal removed.
+
+**Rationale:**
+A performance audit compared SAM's request payload with Unsloth Studio's: SAM sent
+~15.1k tokens of overhead before the user's message (19.5k chars of prompt + 39.7k bytes
+of tool schema) while Unsloth sends ~1k (8 small tools, no default system prompt). The
+v29 prompt was still written rule-by-rule with step lists and repeated what the tool
+schemas and the Available Tools listing now state: the Pre-Response Checklist restated
+the tool-backed rules, Communication restated the formatting already in the prompt,
+Context & Memory described tools whose schemas list the operations.
+
+**Changes:**
+- Seven components: Current Date Context, Core Identity, Effort Proportionality, Tool
+  Usage, Workflow Loop, Safety, Data Integrity (absorbing User Autonomy, Scope Honesty
+  and user-controlled lists). The conditional Workflow Mode section is unchanged.
+- One line per behaviour that has gone wrong in production: effort proportionality, math
+  through math_operations, live facts through a web tool, never state a specific no tool
+  returned this turn, narrating a tool action without calling it is fabrication, present
+  tool output as returned, do the work not the narration, error recovery, completion,
+  loop detection, todo integrity, stop means stop, no invented numbers, the user owns
+  the boundaries and the scope and their lists.
+- Removed: Pre-Response Checklist, Communication, Context & Memory, User Autonomy,
+  Scope Honesty, Stop Means Stop as standalone components (their rules are in the
+  surviving sections), the detailed routing examples and tool-operation lists (the
+  `tools[]` schema is the source of truth), and the `<toolUseInstructions>` wrapper
+  (folded into Tool Usage).
+- SAM Minimal (UUID 00000000-0000-0000-0000-000000000004) is removed, along with
+  `SAMMinimalComponents.swift`, its help entries, and the prompt auto-switch in
+  ChatWidget. SAM Default is the minimal prompt now.
+
+**BEHAVIORAL IMPACT:**
+SAM Default: ~18.8k -> ~3.3k characters (~3.9k tokens saved per request, per tool-loop
+iteration). Tool descriptions were separately compressed in the same session (39.7k ->
+24.0k bytes).
+
+---
+
 ### Version 29 (December 30, 2026)
 
 **Change:** Consolidation - one home per rule (21 components -> 14; 45.9k -> 20.5k characters)
@@ -43,12 +83,11 @@ narrated actions.
 **PRESERVED:**
 - Every load-bearing rule. Tests in `SAMPromptComponentsTests` and
   `SystemPromptConfigurationTests` pin each surviving phrase, the component count
-  ratchet (<= 14), the character ratchet (< 22,000) and the rule-stated-once check.
+  ratchet, the character ratchet and the rule-stated-once check.
 
 **BEHAVIORAL IMPACT:**
 - SAM Default: 45,852 -> 20,568 characters of component content (55% reduction, ~6.4k
   tokens saved per request).
-- SAM Minimal mirrors the same 6 component titles with compressed content.
 
 ---
 

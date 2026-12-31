@@ -270,21 +270,9 @@ struct QuickStartContent: View {
                     SystemPromptOption(
                         name: "SAM Default",
                         bestFor: "General use, balanced approach",
-                        description: "Autonomous AI partner with evidence-based problem-solving. Works independently, tests solutions, and provides proven results. Good for most tasks."
-                    )
-
-                    SystemPromptOption(
-                        name: "SAM Minimal",
-                        bestFor: "Smaller models",
-                        description: "Ultra-simplified prompt for smaller models. Removes complex instructions that confuse them. Useful with a small model served by your own llama.cpp server."
+                        description: "Compact agent prompt: effort proportionality, tool-backed specifics, workflow discipline and data integrity. Tool operations and parameters come from the tool schemas."
                     )
                 }
-
-                Text("**When to switch**: Use Minimal for a small model on a local server. Stick with Default for everything else.")
-                    .font(.callout)
-                    .foregroundColor(.secondary)
-                    .italic()
-                    .padding(.top, 8)
 
                 Text("**How to change**: Select from the Prompt dropdown in the chat toolbar, or click Parameters button → System Prompt.")
                     .font(.callout)
@@ -299,7 +287,7 @@ struct QuickStartContent: View {
                     .padding(.bottom, 8)
 
                 BulletPoint(text: "**Model Selection**: Override default model for this conversation")
-                BulletPoint(text: "**System Prompt**: Choose specialized prompts (SAM Default, SAM Minimal)")
+                BulletPoint(text: "**System Prompt**: Choose a system prompt (SAM Default, or your own)")
                 BulletPoint(text: "**Cost Estimation**: See billing multiplier for premium models (0x = free, 1x-20x = premium)")
                 BulletPoint(text: "**Shared Topics**: Enable topic workspace sharing for multi-conversation projects")
                 BulletPoint(text: "**Topic Selector**: Choose which shared topic to use (changes working directory)")

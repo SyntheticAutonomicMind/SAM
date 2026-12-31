@@ -233,8 +233,7 @@ public class ProviderConfigurationManager: ObservableObject {
 SAM's system prompt is built from **ordered components**. Each component is a self-contained module that can be enabled/disabled independently.
 
 **Built-in Profiles:**
-1. **SAM Default** (UUID: `00000000-0000-0000-0000-000000000001`) - Full featured
-2. **SAM Minimal** (UUID: `00000000-0000-0000-0000-000000000004`) - Concise version
+1. **SAM Default** (UUID: `00000000-0000-0000-0000-000000000001`) - The one built-in profile (v30: the minimal prompt; SAM Minimal was removed)
 
 **Component Filters:**
 - **Always Included (Core):** "SAM Core Identity", "Core Identity & Operating Modes", "Response Guidelines"
@@ -242,29 +241,25 @@ SAM's system prompt is built from **ordered components**. Each component is a se
 - **Filtered Out:** "Dynamic Iterations" (always excluded)
 - **Tools Disabled Filter:** "Tool Usage", "Direct Response Guidance", "Tool Disclosure Policy", "Tools" (when toolsEnabled=false)
 
-**Component Order (SAM Default v29):**
+**Component Order (SAM Default v30):**
 
 | Order | Component | Description |
 |-------|-----------|-------------|
 | 0 | Current Date Context | Use the injected date for time-sensitive questions |
-| 1 | Core Identity | WHO SAM is (helpful, accurate, approachable agent) |
+| 1 | Core Identity | WHO SAM is; the agent framing |
 | 2 | Effort Proportionality | Match effort to the question; answer simple questions directly |
-| 2 | Tool Usage | Tool selection, math mandate, research, tool-backed claims, narration, output fidelity |
-| 2 | Workflow Loop | Do the work not narrate it, error recovery, completion, generation loops, todo integrity |
+| 2 | Tool Usage | Tools[] schema is the source of truth; math mandate; tool-backed specifics; narration without action; output fidelity |
+| 2 | Workflow Loop | Do the work not narrate it, error recovery, completion, generation loops, todo integrity, stop means stop |
 | 3 | Safety | Destructive actions, harm-related questions, privacy |
-| 3 | Data Integrity | No fabricated numbers, numerical integrity, assumptions, user-controlled lists |
-| 4 | User Autonomy | User controls session, time, attention, response length |
-| 4 | Scope Honesty | All scope items get equal rigor |
-| 4 | Stop Means Stop | A stop command ends the current activity |
-| 6 | Pre-Response Checklist | One triage pass over the tool-backed rules |
-| 8 | Communication | Style guide |
-| 9 | Context & Memory | Memory tiers, context recovery, document import |
+| 3 | Data Integrity | No fabricated numbers; user autonomy; scope honesty; user-controlled lists |
 | 9 | Workflow Mode | Mode-specific guidance (conditional) |
 
-v29 consolidated 21 components into 14 (45.9k -> 20.5k characters). Tool Usage absorbed
-Tool-Backed Claims and Narration Without Action; Workflow Loop absorbed Completion Criteria,
-Generation Loop Detection, Todo Integrity and Execution Standards; Data Integrity absorbed
-User Data Boundaries.
+v30 rewrote the prompt for current models: 7 components, 18.8k -> ~3.3k characters
+(~4.7k -> ~0.8k tokens). Everything the tool schemas and the Available Tools listing
+already state (operation lists, parameter rules, routing examples, the Pre-Response
+Checklist, Communication, Context & Memory) was removed from the prompt; the rules that
+prevent observed failures stay, one line each. SAM Minimal is gone - SAM Default is now
+the minimal prompt.
 
 **Structure:**
 

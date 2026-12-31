@@ -228,7 +228,6 @@
         {"id": "per-intro", "type": "text", "content": "The system prompt defines SAM's behavior. Choose the one that matches your task."},
         {"id": "per-div", "type": "divider", "content": ""},
         {"id": "per-default", "type": "systemPromptOption", "content": "Autonomous AI partner with evidence-based problem-solving. Works independently, tests solutions, and provides proven results. Good for most tasks.", "properties": {"name": "SAM Default", "bestFor": "General use, balanced approach"}},
-        {"id": "per-minimal", "type": "systemPromptOption", "content": "Ultra-simplified prompt for smaller models. Removes complex instructions that confuse local models. Useful with a smaller model served by your own llama.cpp server.", "properties": {"name": "SAM Minimal", "bestFor": "Smaller models on a local server"}},
         {"id": "per-switch", "type": "group", "content": "When to Switch Prompts", "children": [
           {"id": "per-sw4", "type": "bulletPoint", "content": "Stick with **Default** for everything else"}
         ]},

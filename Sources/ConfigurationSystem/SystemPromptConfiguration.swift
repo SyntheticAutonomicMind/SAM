@@ -130,7 +130,17 @@ public struct SystemPromptConfiguration: Codable, Identifiable, Hashable, Sendab
     /// Standards into Workflow Loop; merged User Data Boundaries into Data Integrity;
     /// trimmed every surviving component to its load-bearing statements. Same title
     /// set mirrored in SAM Minimal. See SAMPromptComponents for the per-rule mapping.
-    public static let currentVersion = 29
+    /// Version 30: Minimal rewrite. v29 was 14 components / 18,808 characters
+    /// (~4.7k tokens) and still carried rule-by-rule restatement and step lists
+    /// written for an earlier model generation. v30 keeps one line per behaviour
+    /// that has actually gone wrong (effort proportionality, math mandate, live
+    /// facts, tool-backed specifics, narration-without-action, tool output
+    /// fidelity, do-don't-narrate, error recovery, completion, loop detection,
+    /// todo integrity, stop means stop, data integrity, user autonomy, scope
+    /// honesty, user lists) in 7 components; the per-tool operations and
+    /// parameter detail live in the tool schemas. SAM Minimal is removed - the
+    /// default prompt is now the minimal one.
+    public static let currentVersion = 30
 
     public init(
         id: UUID = UUID(),
@@ -442,8 +452,8 @@ public struct SystemPromptConfiguration: Codable, Identifiable, Hashable, Sendab
     /// Returns the default SAM system prompt configurations.
     ///
     /// Component content lives in `SAMPromptComponents` so each rule is
-    /// independently auditable. This function wires the components into
-    /// the SAM Default and SAM Minimal configurations in the right order.
+    /// independently auditable. This function wires the components into the
+    /// SAM Default configuration (the only built-in one since v30).
     ///
     /// Use hardcoded UUIDs for default configurations to ensure consistency across app restarts and prevent Picker binding mismatches.
 
@@ -460,220 +470,67 @@ public struct SystemPromptConfiguration: Codable, Identifiable, Hashable, Sendab
         let samDefaultV2 = SystemPromptConfiguration(
             id: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
             name: "SAM Default",
-            description: "Consolidated system prompt: one home per rule, no cross-component restatement",
+            description: "v30 minimal prompt: one line per behaviour that matters, details in the tool schemas",
             components: [
-                // PRIORITY 1 - CRITICAL OPERATIONAL
                 SystemPromptComponent(
                     title: "Current Date Context",
                     content: SAMPromptComponents.currentDateContext(),
                     isEnabled: true,
                     order: 0
                 ),
-
                 SystemPromptComponent(
                     title: "Core Identity",
                     content: SAMPromptComponents.coreIdentity(),
                     isEnabled: true,
                     order: 1
                 ),
-
-                /// Placed immediately after Core Identity and before Tool Usage so
-                /// the model reads its effort budget before it reads any rule that
-                /// mandates a tool call. `sorted(by:)` is stable, so at equal `order`
-                /// this precedes Tool Usage by array position.
+                /// Read before Tool Usage so the model sees its effort budget
+                /// before any rule that mandates a tool call.
                 SystemPromptComponent(
                     title: "Effort Proportionality",
                     content: SAMPromptComponents.effortProportionality(),
                     isEnabled: true,
                     order: 2
                 ),
-
-                /// v29: merges Tool Usage + Tool-Backed Claims + Narration Without
-                /// Action. Title stays "Tool Usage" so the toolsEnabled filter in
-                /// generateSystemPrompt() still drops it when tools are off.
+                /// Title stays "Tool Usage" - the toolsEnabled filter matches it.
                 SystemPromptComponent(
                     title: "Tool Usage",
                     content: SAMPromptComponents.toolUsage(),
                     isEnabled: true,
                     order: 2
                 ),
-
-                /// v29: merges Workflow Loop Principles + Completion Criteria +
-                /// Generation Loop Detection + Todo Integrity + Execution Standards.
                 SystemPromptComponent(
                     title: "Workflow Loop",
                     content: SAMPromptComponents.workflowLoop(),
                     isEnabled: true,
                     order: 2
                 ),
-
                 SystemPromptComponent(
                     title: "Safety",
                     content: SAMPromptComponents.safety(),
                     isEnabled: true,
                     order: 3
                 ),
-
-                /// v29: merges Data Integrity + User Data Boundaries.
+                /// Data Integrity absorbs user autonomy, scope honesty and
+                /// user-controlled lists.
                 SystemPromptComponent(
                     title: "Data Integrity",
                     content: SAMPromptComponents.dataIntegrity(),
                     isEnabled: true,
                     order: 3
                 ),
-
-                SystemPromptComponent(
-                    title: "User Autonomy",
-                    content: SAMPromptComponents.userAutonomy(),
-                    isEnabled: true,
-                    order: 4
-                ),
-
-                SystemPromptComponent(
-                    title: "Scope Honesty",
-                    content: SAMPromptComponents.scopeHonesty(),
-                    isEnabled: true,
-                    order: 4
-                ),
-
-                SystemPromptComponent(
-                    title: "Stop Means Stop",
-                    content: SAMPromptComponents.stopMeansStop(),
-                    isEnabled: true,
-                    order: 4
-                ),
-
-                SystemPromptComponent(
-                    title: "Pre-Response Checklist",
-                    content: SAMPromptComponents.preResponseChecklist(),
-                    isEnabled: true,
-                    order: 6
-                ),
-
-                // PRIORITY 6 - COMMUNICATION
-                SystemPromptComponent(
-                    title: "Communication",
-                    content: SAMPromptComponents.communication(),
-                    isEnabled: true,
-                    order: 8
-                ),
-
-                // PRIORITY 7 - CONTEXT & MEMORY
-                SystemPromptComponent(
-                    title: "Context & Memory",
-                    content: SAMPromptComponents.contextMemory(),
-                    isEnabled: true,
-                    order: 9
-                ),
-
-                // SPECIALIZED MODES (when enabled)
+                // SPECIALIZED MODE (when enabled)
                 SystemPromptComponent(
                     title: "Workflow Mode",
                     content: SAMPromptComponents.workflowMode(),
                     isEnabled: false,  // Disabled by default
                     order: 9
                 ),
-
-                /// Dynamic Iterations removed in v27. The component referenced
-                /// `increase_max_iterations`, which has never been a registered
-                /// MCP tool. The companion ITERATION STATUS message injector
-                /// does not exist either. Telling the model to call a tool
-                /// that does not exist was a Tool-Backed Claims violation -
-                /// promising a tool call the model cannot make. Drop the
-                /// component rather than ship a broken instruction.
-                /// If dynamic iteration controls are reintroduced later, they
-                /// must (a) register the MCP tool, (b) wire the ITERATION
-                /// STATUS injector into AgentOrchestrator, and (c) re-add the
-                /// component to the configuration literal in this file.
-            ]
-        )
-
-        /// SAM Minimal - Ultra-simplified prompt for smaller models
-        /// Removes complex instructions that confuse smaller models.
-        /// v29: mirrors the SAM Default consolidation (same titles, compressed
-        /// content) so the rule-coverage test can compare title sets.
-        let samMinimal = SystemPromptConfiguration(
-            id: UUID(uuidString: "00000000-0000-0000-0000-000000000004")!,
-            name: "SAM Minimal",
-            description: "Minimal prompt for smaller models - essential knowledge only",
-            isDefault: false,
-            source: .builtin,
-            version: 16,
-            components: [
-                SystemPromptComponent(
-                    title: "Current Date",
-                    content: "Current date and time are provided in each user message for accuracy.",
-                    isEnabled: true,
-                    order: 0
-                ),
-
-                SystemPromptComponent(
-                    title: "Identity",
-                    content: SAMMinimalComponents.identity,
-                    isEnabled: true,
-                    order: 1
-                ),
-
-                SystemPromptComponent(
-                    title: "Effort Proportionality",
-                    content: SAMMinimalComponents.effortProportionality,
-                    isEnabled: true,
-                    order: 2
-                ),
-
-                SystemPromptComponent(
-                    title: "Tools",
-                    content: SAMMinimalComponents.toolUsage,
-                    isEnabled: true,
-                    order: 2
-                ),
-
-                SystemPromptComponent(
-                    title: "Data Integrity",
-                    content: SAMMinimalComponents.dataIntegrity,
-                    isEnabled: true,
-                    order: 2
-                ),
-
-                SystemPromptComponent(
-                    title: "User Autonomy",
-                    content: SAMMinimalComponents.userAutonomy,
-                    isEnabled: true,
-                    order: 2
-                ),
-
-                SystemPromptComponent(
-                    title: "Scope Honesty",
-                    content: SAMMinimalComponents.scopeHonesty,
-                    isEnabled: true,
-                    order: 2
-                ),
-
-                SystemPromptComponent(
-                    title: "Workflow Loop",
-                    content: SAMMinimalComponents.workflowLoop,
-                    isEnabled: true,
-                    order: 2
-                ),
-
-                SystemPromptComponent(
-                    title: "Stop Means Stop",
-                    content: SAMMinimalComponents.stopMeansStop,
-                    isEnabled: true,
-                    order: 2
-                ),
-
-                SystemPromptComponent(
-                    title: "Completion Signal",
-                    content: SAMMinimalComponents.completionSignal(),
-                    isEnabled: false,  // Conditional - only when workflow mode enabled
-                    order: 3
-                )
             ]
         )
 
         /// Return all builtin prompts.
-        return [samDefaultV2, samMinimal]
+        return [samDefaultV2]
     }
 
     /// Updates a component by ID.
@@ -772,6 +629,17 @@ public class SystemPromptManager: ObservableObject {
 
     public init() {
         loadConfigurations()
+
+        /// A stored selection can point at a configuration that no longer exists
+        /// (SAM Minimal was removed in v30). Fall back to SAM Default.
+        if let selected = selectedConfigurationId,
+           !allConfigurations.contains(where: { $0.id == selected }) {
+            let samDefaultId = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
+            selectedConfigurationId = samDefaultId
+            configLogger.warning("AUTO-SELECT: stored prompt selection \(selected) no longer exists - using SAM Default")
+            let selection = SelectedSystemPrompt(id: samDefaultId, selectedAt: Date())
+            try? configManager.save(selection, to: selectedConfigFileName, in: configManager.systemPromptsDirectory)
+        }
 
         /// Ensure selectedConfigurationId is always set to SAM Default if none selected This fixes blank UI dropdown and ensures guard rails are always active.
         if selectedConfigurationId == nil {
@@ -902,21 +770,19 @@ public class SystemPromptManager: ObservableObject {
 
     public func generateSystemPrompt(for configurationId: UUID? = nil, toolsEnabled: Bool = true, workflowModeEnabled: Bool = false, model: String? = nil, workingDirectory: String? = nil) -> String {
         /// Search in allConfigurations (defaults + user configs), not just user configs.
-        let configuration = if let configurationId = configurationId {
+        var configuration = if let configurationId = configurationId {
             allConfigurations.first { $0.id == configurationId }
         } else {
             selectedConfiguration
         }
 
-        /// SAM Minimal (00000000-0000-0000-0000-000000000004) - BYPASS verbose wrapper
-        /// Smaller models cannot handle 5000+ token prompts efficiently
-        /// Return ONLY the configuration's minimal components, no wrapper
-        let samMinimalId = UUID(uuidString: "00000000-0000-0000-0000-000000000004")!
-        if configuration?.id == samMinimalId {
-            configLogger.info("Using SAM Minimal - bypassing verbose system prompt wrapper for small-model efficiency")
-            let minimalPrompt = configuration?.generateSystemPrompt(toolsEnabled: toolsEnabled, workflowModeEnabled: workflowModeEnabled) ?? ""
-            configLogger.debug("SAM Minimal prompt length: \(minimalPrompt.count) characters")
-            return minimalPrompt
+        /// A conversation (or the stored selection) can point at a configuration
+        /// that no longer exists - e.g. SAM Minimal, removed in v30. Fall back to
+        /// SAM Default rather than sending the model an empty prompt.
+        if configuration == nil {
+            let samDefaultId = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
+            configuration = allConfigurations.first { $0.id == samDefaultId }
+            configLogger.warning("Requested system prompt \(configurationId?.uuidString ?? "selected") not found - falling back to SAM Default")
         }
 
         /// VS CODE COPILOT PATTERN: Use XML tags for ALL models
@@ -925,26 +791,13 @@ public class SystemPromptManager: ObservableObject {
         /// Get user-configured system prompt components.
         let componentPrompt = configuration?.generateSystemPrompt(toolsEnabled: toolsEnabled, workflowModeEnabled: workflowModeEnabled) ?? ""
 
-        /// VS CODE COPILOT PATTERN: Use XML tags for ALL models (not just Claude)
-        /// VS Code uses <instructions>, <toolUseInstructions>, etc. universally
-        /// This provides consistent structure that all models can leverage
-        ///
-        /// v27: `<toolUseInstructions>` is kept as a static block. The
-        /// dynamic tool listing (per-tool one-liners) is appended to the
-        /// user message by `AgentOrchestrator+RequestPrep` via
-        /// `ToolPromptSummaryRegistry`. Keeping that listing in the user
-        /// message preserves KV-cache stability of the system prompt prefix.
+        /// v30: the `<toolUseInstructions>` block was folded into the Tool Usage
+        /// component (schema requirement, describe-don't-name, repeated calls). The
+        /// `<instructions>` wrapper stays so the prompt has a clear boundary.
         let systemPrompt = """
         <instructions>
         \(componentPrompt)
         </instructions>
-
-        <toolUseInstructions>
-        When using tools:
-        - Follow the tool schema and include ALL required parameters
-        - Call tools repeatedly to gather context as needed until the task is complete
-        - NEVER say the name of a tool to the user (e.g., don't say "I'll use the file_operations tool")
-        </toolUseInstructions>
         """
 
         return systemPrompt
