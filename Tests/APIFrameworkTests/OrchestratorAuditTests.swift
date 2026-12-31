@@ -4,6 +4,7 @@
 import XCTest
 @testable import APIFramework
 @testable import ConfigurationSystem
+@testable import ConversationEngine
 
 /// Regression tests for defects found in the 2026-11-05 orchestrator audit:
 /// - Tool outputs must never drive session naming or workflow markers.
@@ -151,5 +152,62 @@ final class OrchestratorAuditTests: XCTestCase {
 
         let content = try XCTUnwrap(built.first?["content"] as? String)
         XCTAssertEqual(content, "Plain reply")
+    }
+}
+
+// MARK: - Message alternation through tool turns
+
+extension OrchestratorAuditTests {
+
+    @MainActor
+    private func makeOrchestrator() -> AgentOrchestrator {
+        let conversationManager = ConversationManager()
+        let endpointManager = EndpointManager(conversationManager: conversationManager)
+        let sharedService = SharedConversationService(conversationManager: conversationManager)
+        return AgentOrchestrator(
+            endpointManager: endpointManager,
+            conversationService: sharedService,
+            conversationManager: conversationManager
+        )
+    }
+
+    /// A tool result legitimately sits between two assistant messages
+    /// (assistant tool_calls -> tool -> assistant). The alternation pass must
+    /// not treat that as consecutive assistant messages.
+    @MainActor
+    func testAlternationDoesNotFlagAssistantAfterToolResult() {
+        let messages: [OpenAIChatMessage] = [
+            OpenAIChatMessage(role: "system", content: "prompt"),
+            OpenAIChatMessage(role: "user", content: "question"),
+            assistantWithToolCalls(["call_1"]),
+            toolResult("call_1"),
+            assistantWithToolCalls(["call_2", "call_3"]),
+            toolResult("call_2"),
+            toolResult("call_3"),
+            OpenAIChatMessage(role: "user", content: "<system-reminder>Continue.</system-reminder>"),
+        ]
+
+        let orchestrator = makeOrchestrator()
+        let out = orchestrator.ensureMessageAlternation(messages)
+
+        XCTAssertEqual(out.map { $0.role },
+                       ["system", "user", "assistant", "tool", "assistant", "tool", "tool", "user"],
+                       "the message sequence through the tool turn must be preserved")
+    }
+
+    /// Two genuinely consecutive assistant messages still merge.
+    @MainActor
+    func testAlternationStillMergesConsecutiveAssistantMessages() {
+        let messages: [OpenAIChatMessage] = [
+            OpenAIChatMessage(role: "user", content: "question"),
+            OpenAIChatMessage(role: "assistant", content: "first part"),
+            OpenAIChatMessage(role: "assistant", content: "second part"),
+        ]
+
+        let orchestrator = makeOrchestrator()
+        let out = orchestrator.ensureMessageAlternation(messages)
+
+        XCTAssertEqual(out.count, 2, "two consecutive assistant messages merge into one")
+        XCTAssertEqual(out[1].content, "first part\n\nsecond part")
     }
 }

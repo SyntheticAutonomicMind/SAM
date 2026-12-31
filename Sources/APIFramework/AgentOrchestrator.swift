@@ -215,8 +215,12 @@ public class AgentOrchestrator: ObservableObject, IterationController {
 
         for message in fixed {
             if message.role == "system" || message.role == "tool" {
-                /// System and tool messages don't break alternation
+                /// System and tool messages don't participate in alternation.
+                /// A tool result legitimately splits two assistant messages
+                /// (assistant tool_calls -> tool -> assistant), so reset the
+                /// tracker instead of carrying the pre-tool role across it.
                 validated.append(message)
+                if message.role == "tool" { lastNonSystemRole = nil }
                 continue
             }
 

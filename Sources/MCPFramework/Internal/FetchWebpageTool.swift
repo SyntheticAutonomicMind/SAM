@@ -239,35 +239,8 @@ public class FetchWebpageTool: MCPTool, @unchecked Sendable {
             .replacingOccurrences(of: "<script[^>]*>[\\s\\S]*?</script>", with: "", options: .regularExpression, range: nil)
             .replacingOccurrences(of: "<style[^>]*>[\\s\\S]*?</style>", with: "", options: .regularExpression, range: nil)
 
-        /// Check if HTML contains temperature patterns before tag removal.
-        let tempPattern = try? NSRegularExpression(pattern: "\\d+[°F]?\\s*[-–—]\\s*\\d+[°F]?", options: [])
-        if let regex = tempPattern {
-            let matches = regex.matches(in: cleaned, range: NSRange(cleaned.startIndex..., in: cleaned))
-            if !matches.isEmpty {
-                logger.debug("Found \(matches.count) temperature patterns BEFORE tag removal")
-            }
-        }
-
         /// Remove all HTML tags.
         cleaned = cleaned.replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression, range: nil)
-
-        /// Check for temperature patterns after tag removal.
-        if let regex = tempPattern {
-            let matches = regex.matches(in: cleaned, range: NSRange(cleaned.startIndex..., in: cleaned))
-            if !matches.isEmpty {
-                logger.debug("Found \(matches.count) temperature patterns AFTER tag removal")
-            } else {
-                logger.warning("Temperature patterns LOST after tag removal - investigating...")
-                /// Check if we have numbers without hyphens.
-                let numberPattern = try? NSRegularExpression(pattern: "\\d{2}F?\\d{2}F", options: [])
-                if let numRegex = numberPattern {
-                    let numMatches = numRegex.matches(in: cleaned, range: NSRange(cleaned.startIndex..., in: cleaned))
-                    if !numMatches.isEmpty {
-                        logger.error("Found \(numMatches.count) merged number patterns (e.g., '7282F') - hyphens were stripped!")
-                    }
-                }
-            }
-        }
 
         /// Decode HTML entities (basic ones).
         cleaned = cleaned
@@ -287,12 +260,6 @@ public class FetchWebpageTool: MCPTool, @unchecked Sendable {
             .replacingOccurrences(of: "&#8211;", with: "–")
             .replacingOccurrences(of: "&mdash;", with: "—")
             .replacingOccurrences(of: "&#8212;", with: "—")
-
-        /// Final check after entity decoding.
-        if let regex = tempPattern {
-            let matches = regex.matches(in: cleaned, range: NSRange(cleaned.startIndex..., in: cleaned))
-            logger.debug("Found \(matches.count) temperature patterns AFTER entity decoding")
-        }
 
         return cleaned
     }
