@@ -235,8 +235,8 @@ struct MessageRow: View {
                 Text(rawContent)
                     .foregroundColor(.primary)
             }
-        } else {
-            // Full markdown rendering after streaming completes.
+        } else if rawContent.range(of: "```mermaid", options: .caseInsensitive) != nil {
+            // Mermaid diagrams are SwiftUI views - keep the block renderer here.
             MarkdownText(rawContent)
                 .textSelection(.enabled)
                 .environment(\.openURL, OpenURLAction { url in
@@ -247,6 +247,13 @@ struct MessageRow: View {
                     #endif
                     return .handled
                 })
+        } else {
+            // Completed message: a single selectable NSTextView. The SwiftUI
+            // renderer emits one Text per block, and SwiftUI's text selection
+            // cannot span two Text views - dragging selected one paragraph at
+            // a time. The attributed-string path selects the whole message.
+            SelectableMarkdownView(content: rawContent, fontSizeScale: fontSizeScale)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }    // MARK: - Metadata Gutter
 
